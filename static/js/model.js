@@ -588,7 +588,7 @@ export function werewolfProject() {
   p.theme = 'werewolf';
   p.description = 'Pick village and werewolf cards from the four face-up Day cards and lay them as sets: face up by Day for more points (but others can finish lone cards and take them), or face down by Night, safe and secret. Two actions a turn; most points when the Night pile runs out wins.';
   p.players = { min: 3, max: 4, default: 4 };
-  p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT' };
+  p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT', thumb: 'img/weirdwolves/thumbs/back.webp', thumbSmall: 'img/weirdwolves/thumbs/back-m.webp' };
   p.zones = [
     { id: 'nightpile', name: 'Night pile', scope: 'shared', layout: 'stack', faceUp: false, visibility: 'public' },
     { id: 'dayrow', name: 'Day cards', scope: 'shared', layout: 'spread', faceUp: true, visibility: 'public' },
@@ -664,6 +664,12 @@ export function werewolfProject() {
     const c = p.cards.find((x) => x.id === id);
     c.image = `img/weirdwolves/${id}.webp`;
     c.imageMode = 'card';
+  }
+  // Small pictures (no text) for where a card is shown tiny: chips, cheat
+  // sheet, hand fans. thumbSmall is the flatter set made for phones.
+  for (const c of p.cards) {
+    c.thumb = `img/weirdwolves/thumbs/${c.id}.webp`;
+    c.thumbSmall = `img/weirdwolves/thumbs/${c.id}-m.webp`;
   }
   // The standard scoring, then the choices players get before a game.
   const scoring = { sets: werewolfScoringSet(p, 'sets'), every: werewolfScoringSet(p, 'every') };
