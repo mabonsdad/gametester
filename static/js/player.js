@@ -512,8 +512,9 @@ function opponent(p, winners) {
         game.counters.length ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
       h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
         Array.from({ length: fan }, (_, i) => h('span', {
-          class: `pv-mini ${game.cardBack.image ? 'art' : ''}`,
-          style: game.cardBack.image ? { '--i': i, '--n': fan, backgroundImage: `url("${String(game.cardBack.image).replace(/"/g, '%22')}")` } : { '--i': i, '--n': fan, background: game.cardBack.color },
+          class: `pv-mini ${game.cardBack.thumb ? 'thumb' : game.cardBack.image ? 'art' : ''}`,
+          style: game.cardBack.thumb ? { '--i': i, '--n': fan, ...thumbStyle(game.cardBack) }
+            : game.cardBack.image ? { '--i': i, '--n': fan, backgroundImage: `url("${String(game.cardBack.image).replace(/"/g, '%22')}")` } : { '--i': i, '--n': fan, background: game.cardBack.color },
         })),
         h('span', { class: 'pv-count' }, n))),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
@@ -528,16 +529,21 @@ const selOptions = () => (sel && myTurn() ? (legalMoves(game, st, HUMAN)?.option
 // A compact card: the icon (or initial) on the card's colour.
 function chipCard(u) {
   const d = cardDef(game, st, u);
-  if (!isVisibleTo(game, st, u, HUMAN) || !d) return h('span', { class: 'pv-chipcard back', style: { background: game.cardBack.color }, dataset: { card: u } });
+  if (!isVisibleTo(game, st, u, HUMAN) || !d) return h('span', { class: `pv-chipcard back ${game.cardBack.thumb ? 'thumb' : ''}`, style: game.cardBack.thumb ? thumbStyle(game.cardBack) : { background: game.cardBack.color }, dataset: { card: u } });
   const el = defChip(d);
   el.dataset.card = u;
   el.addEventListener('click', (e) => { if (!e.currentTarget.closest('.pv-target')) { e.stopPropagation(); showCardInfo(d); } });
   return el;
 }
 
-// A small card: its icon (clearest at this size), else its art, else initials.
+// A card's small picture (thumb, and thumbSmall for phones) as CSS variables.
+const absUrl = (path) => new URL(path, document.baseURI).href;
+const thumbStyle = (o) => (o?.thumb ? { '--thumb': `url("${absUrl(o.thumb)}")`, '--thumb-m': `url("${absUrl(o.thumbSmall || o.thumb)}")` } : null);
+
+// A small card: its thumbnail picture, else its icon, else its art, else initials.
 function defChip(d) {
   if (!d) return h('span', { class: 'pv-chipcard' }, '?');
+  if (d.thumb) return h('span', { class: 'pv-chipcard thumb', title: cardText(d), style: thumbStyle(d) });
   const art = !d.icon && d.image && (d.imageMode === 'card' || d.imageMode === 'full');
   return h('span', {
     class: `pv-chipcard ${art ? 'art' : ''}`, title: cardText(d),

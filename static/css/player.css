@@ -385,3 +385,13 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* ---------- dragging into another player's Day sets: the cards you would take */
 .pv-take-hl { outline: 3px solid #ff7b7b !important; outline-offset: 1px; transform: translateY(-3px) scale(1.12); box-shadow: 0 0 12px rgba(255,123,123,.7); }
 .pv-opp-zone.pv-drop-over { background: rgba(242,193,78,.2) !important; }
+
+/* ---------- card thumbnails (the detailed set; the flat set on phones) */
+.pv-chipcard.thumb, .pv-mini.thumb { background: var(--thumb) center / 100% 100% no-repeat; border: none; box-shadow: 0 1px 2px rgba(0,0,0,.45); border-radius: 3px; }
+.pv-chipcard.thumb { width: 22px; height: 29px; }
+.pv-sets.compact .pv-chipcard.thumb { width: 21px; height: 28px; }
+.pv-picked .pv-chipcard.thumb { width: 30px; height: 40px; }
+.pv-cheat .pv-chipcard.thumb { width: 24px; height: 32px; }
+@media (max-width: 899px) {
+  .pv-chipcard.thumb, .pv-mini.thumb { background-image: var(--thumb-m); }
+}
