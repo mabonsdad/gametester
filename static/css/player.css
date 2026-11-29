@@ -381,3 +381,7 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-tg.pv-spread { background: rgba(242,193,78,.16); }
 .pv-tg .pv-tg-cards > .card { transition: margin-left .15s ease; }
 .pv-tg.pv-spread .card.pv-drop { outline-offset: 1px; }
+
+/* ---------- dragging into another player's Day sets: the cards you would take */
+.pv-take-hl { outline: 3px solid #ff7b7b !important; outline-offset: 1px; transform: translateY(-3px) scale(1.12); box-shadow: 0 0 12px rgba(255,123,123,.7); }
+.pv-opp-zone.pv-drop-over { background: rgba(242,193,78,.2) !important; }

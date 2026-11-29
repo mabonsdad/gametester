@@ -1150,6 +1150,9 @@ const SETS_DEFAULTS = {
   swapTo: [],
   takeTo: [], // may include 'hand': take a face-up card into your hand
   draw: true, // false: no drawing blind from the draw pile (it only refills the face-up cards)
+  // Where cards put into another player's give zone may come from: 'hand',
+  // and/or the give zone itself (your own lone cards there).
+  giveFrom: ['hand'],
   swap: true, // false: no swapping a hand card for a face-up card
 };
 export const setsCfg = (project) => ({ ...SETS_DEFAULTS, ...(automation(project).sets || {}) });
@@ -1573,11 +1576,17 @@ function setsApply(project, st, a, actor) {
   }
   const c = st.cards[a.card];
   if (!c) throw new Error(`no card "${a.card}"`);
-  if (c.zone !== handZ) throw new Error('Play cards from your own hand.');
+  const ownGive = S.giveZone ? `${actor}.${S.giveZone}` : null;
+  const fromOwnGive = !!ownGive && c.zone === ownGive;
+  if (c.zone !== handZ && !fromOwnGive) throw new Error('Play cards from your own hand.');
   if (!to) throw new Error(`no zone "${a.to}"`);
   const name = cardName(project, st, a.card);
   const zone = st.zones[to];
   const zname = zoneDef(project, zone.defId)?.name || zone.name;
+  if (fromOwnGive) {
+    if (!(zone.owner && zone.owner !== actor && zone.defId === S.giveZone) || !(S.giveFrom || ['hand']).includes(S.giveZone)) throw new Error(`A card from your ${zoneDef(project, st.zones[ownGive].defId)?.name || 'zone'} can only go into another player's ${zoneDef(project, S.giveZone)?.name || 'zone'}.`);
+    if (!zoneTricks(project, st, ownGive).lone.includes(a.card)) throw new Error(`${name} is in one of your sets: only lone cards can be moved.`);
+  }
   if (to === discardZ) {
     if (!H.discarding) throw new Error(`You only discard when you have more than ${limit} cards at the end of your turn.`);
     placeCard(project, st, a.card, to, { faceUp: true });
@@ -1632,7 +1641,7 @@ function setsApply(project, st, a, actor) {
     if (!best && S.giveNeedsTrick !== false) throw new Error(`${name} does not complete a set with the unstacked cards in ${victim}'s ${zname} (stacked sets are safe).`);
     placeCard(project, st, a.card, to, { faceUp: true });
     if (!best) {
-      log(st, actor, 'give', `${who} gave ${name} to ${victim}'s ${zname}.`, { data: { card: a.card, to } });
+      log(st, actor, 'give', `${who} put ${name}${fromOwnGive ? ` from their ${zname}` : ''} into ${victim}'s ${zname} (no set yet: it stays there).`, { data: { card: a.card, to, from: fromOwnGive ? ownGive : `${actor}.hand` } });
     } else {
       const pool = loose.slice();
       const taken = [a.card];
@@ -1842,7 +1851,32 @@ function setsLegal(project, st, pid, out) {
   const giveName = zoneDef(project, S.giveZone)?.name || '';
   const capZ = scoreZones(project).find((z) => z.zone === S.captureZone);
   const opps = S.giveZone ? st.players.filter((o) => o.id !== pid).map((o) => ({ o, zid: `${o.id}.${S.giveZone}` })).filter((x) => st.zones[x.zid]) : [];
-  const oppLoose = opps.map((x) => zoneTricks(project, st, x.zid).lone.map((u) => st.cards[u].defId)); // stacked cards are safe
+  const oppLone = opps.map((x) => zoneTricks(project, st, x.zid).lone); // stacked cards are safe
+  const oppLoose = oppLone.map((l) => l.map((u) => st.cards[u].defId));
+  // Card u into each other player's give zone: the set it completes there (the
+  // most valuable) and the cards that would be taken, or just a gift.
+  const giveOptions = (u, what) => {
+    const d = st.cards[u].defId;
+    opps.forEach((x, i) => {
+      const best = bestTrickWith(C, oppLoose[i], d);
+      if (!best && S.giveNeedsTrick !== false) return;
+      let taking = null;
+      let gain = 0;
+      if (best) {
+        const pool = oppLone[i].slice();
+        const need = best.defIds.slice();
+        need.splice(need.indexOf(d), 1);
+        taking = need.map((n) => pool.splice(pool.findIndex((v) => st.cards[v].defId === n), 1)[0]);
+        const base = S.cardsScore ? best.defIds.reduce((a, n) => a + (C.wild.has(n) ? 0 : C.values[n] || 0), 0) : 0;
+        gain = (best.points + base) * mult(capZ);
+      }
+      out.options.push({
+        kind: 'give', card: u, cards: [u], combo: best?.label, to: x.zid, victim: x.o.id, gain, taking,
+        label: best ? `${what ? `Put ${what} into` : 'Complete'} ${x.o.name}'s ${what ? giveName : best.label}${what ? ` to complete a ${best.label}` : ''} and take it (+${gain})` : `Put ${what || 'it'} into ${x.o.name}'s ${giveName} (no set yet - it stays there as their lone card)`,
+        action: { type: 'move', card: u, to: x.zid },
+      });
+    });
+  };
   for (const u of hand) {
     out.cards[u] = '';
     out.legal.push(u);
@@ -1860,15 +1894,7 @@ function setsLegal(project, st, pid, out) {
       }
       out.options.push({ kind: 'play', card: u, to: x.zid, gain, label: `Play to your ${zname}${up ? '' : ' (face down)'}${stackAs ? ' without stacking' : ''}${gain > 0 ? ` - completes a set: +${gain}` : ''}`, action: { type: 'move', card: u, to: x.zid } });
     });
-    opps.forEach((x, i) => {
-      const best = bestTrickWith(C, oppLoose[i], d);
-      if (!best && S.giveNeedsTrick !== false) return;
-      out.options.push({
-        kind: 'give', card: u, cards: [u], combo: best?.label, to: x.zid, victim: x.o.id, gain: best ? best.points * mult(capZ) : 0,
-        label: best ? `Complete ${x.o.name}'s ${best.label} and take it (+${best.points * mult(capZ)})` : `Give to ${x.o.name}'s ${giveName}`,
-        action: { type: 'move', card: u, to: x.zid },
-      });
-    });
+    if ((S.giveFrom || ['hand']).includes('hand')) giveOptions(u);
     if (S.swap !== false) for (const m of market) out.options.push({ kind: 'swap', card: u, with: m, gain: 0, label: `Swap for ${nm(m)} (${marketName})`, action: { type: 'swap', card: u, with: m } });
     if (S.swap !== false) for (const z of S.swapTo || []) {
       const zid = `${pid}.${z}`;
@@ -1881,6 +1907,11 @@ function setsLegal(project, st, pid, out) {
     if (!st.zones[zid]) continue;
     const into = z === 'hand' ? 'into your hand' : `straight into your ${zoneDef(project, z)?.name}`;
     for (const m of market) out.options.push({ kind: 'take', with: m, to: zid, gain: 0, label: `Take ${nm(m)} from the ${marketName} ${into}`, action: { type: 'take', with: m, to: zid } });
+  }
+  // Your own lone cards in the give zone can be put into another player's too.
+  const ownGiveZ = S.giveZone ? `${pid}.${S.giveZone}` : null;
+  if (ownGiveZ && st.zones[ownGiveZ] && (S.giveFrom || ['hand']).includes(S.giveZone)) {
+    for (const u of zoneTricks(project, st, ownGiveZ).lone) giveOptions(u, `your ${nm(u)} from your ${giveName}`);
   }
   // Steals that need more than one card (one action per card). Single-card
   // steals are the 'give' options above.

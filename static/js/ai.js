@@ -70,7 +70,7 @@ ${S.draw !== false ? `     {"type":"draw"}                                      
 `).join('')}     {"type":"retire","cards":["<id>","<id>"]}                 only when told you have too many sets: move that whole set
      {"type":"move","card":"<your hand card id>","to":"<one of your scoring zones, e.g. ${(S.zones || []).map((z) => z.zone).join(' or ')}>"}
      {"type":"move","card":"<id>","to":"<zone>","stack":true}  also stack the set this card completes (protects it)
-     {"type":"move","card":"<your hand card id>","to":"<another player's zone, e.g. p2.${S.giveZone}>"}   only when it completes a set there (listed in the state)
+     {"type":"move","card":"<your hand card id${(S.giveFrom || ['hand']).includes(S.giveZone) ? ', or one of your own lone cards in your ' + S.giveZone : ''}>","to":"<another player's zone, e.g. p2.${S.giveZone}>"}   ${S.giveNeedsTrick === false ? 'takes the set it completes there with their lone cards; if it completes none, the card stays there as theirs' : 'only when it completes a set there (listed in the state)'}
      {"type":"steal","cards":["<id>","<id>"],"to":"<e.g. p2.${S.giveZone}>"}   put several hand cards there to complete a set with their lone cards; one action per card
      {"type":"move","card":"<your hand card id>","to":"${S.discardZone}"}      only when you are told to discard
      {"type":"endTurn"}                                       to stop before using all your actions
