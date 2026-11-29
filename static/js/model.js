@@ -540,7 +540,7 @@ const WEREWOLF_TURN = {
     '1. Take one of the four Day cards into your hand - or, as the same action, play it straight to your Night sets (face down). The gap is refilled from the Night pile.\n' +
     '2. Play a card from your hand face up to your Day sets.\n' +
     '3. Play a card from your hand face down to your Night sets.\n' +
-    "4. Steal: put cards from your hand into another player's Day sets so that, together with their lone cards, they complete a set - you take that whole set, face down, to your Night sets. Each card you put down is one action.\n" +
+    "4. Put a card from your hand, or one of your own lone Day cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
     'You never draw blind from the Night pile, and there is no swapping.\n' +
     'Your Day cards are grouped into sets automatically, leaving as few cards alone as possible (and, if there is a choice, the least valuable ones). Grouped sets are safe.\n' +
     'At the end of your turn you may hold at most 6 cards: discard any extra.',
@@ -551,7 +551,7 @@ const WEREWOLF_TURN = {
     '2. Swap a card from your hand for one of the Day cards (yours takes its place).\n' +
     '3. Play a card face up to your Day sets.\n' +
     '4. Play a card face down to your Night sets.\n' +
-    "5. Steal: put cards from your hand into another player's Day sets so that, together with their lone cards, they complete a set - you take that whole set, face down, to your Night sets. Each card you put down is one action.\n" +
+    "5. Put a card from your hand, or one of your own lone Day cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
     'Your Day cards are grouped into sets automatically, leaving as few cards alone as possible (and, if there is a choice, the least valuable ones). Grouped sets are safe.\n' +
     'At the end of your turn you may hold at most 6 cards: discard any extra.',
 };
@@ -622,6 +622,10 @@ export function werewolfProject() {
       combos: WEREWOLF_COMBOS.map(([id, label]) => ({ id, label, pattern: '', points: '' })),
       endWhenEmpty: 'round',
       arrange: 'auto',
+      // A card put into another player's Day sets takes the set it completes,
+      // or stays there as their lone card; it can come from your own Day too.
+      giveNeedsTrick: false,
+      giveFrom: ['hand', 'day'],
       // Cards are picked only from the four face-up Day cards: into the hand,
       // or straight to the Night sets as the same action.
       draw: false,
@@ -635,7 +639,7 @@ export function werewolfProject() {
     turnRules: WEREWOLF_TURN.pick,
     endGame: 'The Night pile refills the Day cards. When it runs out, play continues until everyone has had the same number of turns. Then the Night sets are revealed, and the highest total wins.',
     scoring: '',
-    aiHints: 'A Day card left on its own can be taken by another player; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a Day card straight to your Night is safe and costs only one action. Look for steals that use two of your cards. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone Day cards for sets you can complete and take.',
+    aiHints: 'A Day card left on its own can be taken by another player; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a Day card straight to your Night is safe and costs only one action. A card you put into another player\'s Day sets that does not complete a set stays there as theirs; a set that needs two of your cards takes two goes. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone Day cards for sets you can complete and take.',
   };
   const card = (id, name, icon, count, color) => ({
     ...blankCard(p), id, name, icon, count, color, description: '', rules: '', startZone: 'nightpile', stats: { value: 0 },

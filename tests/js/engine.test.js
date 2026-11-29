@@ -442,9 +442,12 @@ test('set collection: actions, swaps, steals, hand limit and the end of the game
   assert.equal(st.cards[vil].zone, `${a}.night`);
   assert.equal(setsBreakdown(p, st, a).hidden, 3);
   assert.equal(st.players[0].counters.score, 0, 'night points stay hidden until the end');
-  // A card that completes nothing cannot be put in someone else's zone.
+  // A card that completes nothing is just offered (the option says so), and only when gifts are allowed.
   const lone = card('Seer', `${a}.hand`);
+  assert.ok(legalMoves(p, st, a).options.some((o) => o.kind === 'give' && o.card === lone && !o.combo && /stays there/.test(o.label)));
+  p.automation.sets.giveNeedsTrick = true;
   assert.match(checkAction(p, st, { type: 'move', card: lone, to: `${b}.day`, actor: a }), /does not complete a set/);
+  p.automation.sets.giveNeedsTrick = false;
   // Swap with a face-up Day card: it takes the card's place.
   const market = st.zones.dayrow.cards[1];
   apply(p, st, { type: 'swap', card: lone, with: market, actor: a });
@@ -521,10 +524,12 @@ test('set collection: stacking protects a trick and fixes how it scores', () => 
   apply(p, st, { type: 'move', card: v, to: 'day', stack: true, actor: 'p1' });
   assert.deepEqual(st.stacks['p1.day'], [[v, w]]);
   assert.equal(st.players[0].counters.score, 6);
-  // A Villager from p2 no longer completes anything with p1's cards.
+  // A Villager from p2 no longer completes anything with p1's cards: it could only be given.
   const v2 = put('Villager', 'p2.hand');
-  assert.ok(!legalMoves(p, st, 'p2').options.some((o) => o.kind === 'give' && o.card === v2 && o.victim === 'p1'));
+  assert.ok(!legalMoves(p, st, 'p2').options.some((o) => o.kind === 'give' && o.card === v2 && o.victim === 'p1' && o.combo));
+  p.automation.sets.giveNeedsTrick = true;
   assert.match(checkAction(p, st, { type: 'move', card: v2, to: 'p1.day', actor: 'p2' }), /stacked sets are safe/);
+  p.automation.sets.giveNeedsTrick = false;
   // Stacking is free and checked: p2 lays a Defender and a Witch unstacked...
   const d = put('Defender', 'p2.day');
   const wi = put('Witch', 'p2.day');
@@ -795,4 +800,43 @@ test('set collection: stack them yourself - rearrange your sets, or play a card 
   const q = normalizeProject(werewolfProject());
   const st2 = createGame(q, { players: players4.slice(0, 3), seed: 1 });
   assert.match(checkAction(q, st2, { type: 'arrange', zone: 'day', groups: [], actor: activePlayer(st2).id }), /not arranged by hand/);
+});
+
+test('Weirdwolves: a card put into another player\'s Day takes the set it completes, or stays there as theirs', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4.slice(0, 3), seed: 14 });
+  const put = (name, zone) => {
+    const u = Object.values(st.cards).find((c) => p.cards.find((d) => d.id === c.defId).name === name && c.zone === 'nightpile').uid;
+    const from = st.zones.nightpile.cards;
+    from.splice(from.indexOf(u), 1);
+    st.zones[zone].cards.push(u);
+    st.cards[u].zone = zone;
+    return u;
+  };
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  // p2 has a lone Vampire and a lone Villager; a Feast needs 2 more Villagers.
+  const vamp = put('Vampire', 'p2.day');
+  put('Villager', 'p2.day');
+  const a = put('Villager', 'p1.hand');
+  const b = put('Villager', 'p1.day'); // one of p1's own lone Day cards
+  const lm = legalMoves(p, st, 'p1');
+  const gift = lm.options.find((o) => o.kind === 'give' && o.card === a && o.victim === 'p2');
+  assert.ok(gift && !gift.combo, 'the first Villager completes nothing: a gift');
+  apply(p, st, gift.action);
+  assert.equal(st.cards[a].zone, 'p2.day', 'it stays there as their lone card');
+  // The second (from p1's own Day) completes the Feast: the set goes to p1's Night.
+  const take = legalMoves(p, st, 'p1').options.find((o) => o.kind === 'give' && o.card === b && o.victim === 'p2');
+  assert.equal(take.combo, 'Feast');
+  assert.equal(take.taking.length, 3);
+  apply(p, st, take.action);
+  assert.equal(st.cards[vamp].zone, 'p1.night');
+  assert.equal(st.zones['p1.night'].cards.length, 4);
+  // Only lone cards can leave your own Day, and only into another player's Day.
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  const w = put('Werewolf', 'p1.day');
+  const v = put('Villager', 'p1.day');
+  assert.match(checkAction(p, st, { type: 'move', card: w, to: 'p2.day', actor: 'p1' }), /./, 'a card in a set (the Dinner) cannot be moved');
+  assert.ok(v);
+  const s1 = put('Sister', 'p1.day');
+  assert.throws(() => apply(p, st, { type: 'move', card: s1, to: 'night', actor: 'p1' }), /only go into another player/);
 });

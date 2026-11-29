@@ -517,7 +517,6 @@ function opponent(p, winners) {
         })),
         h('span', { class: 'pv-count' }, n))),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
-    isSets(game) && st.hand ? stealButtons(p) : null,
     isSets(game) && st.hand ? oppSets(p) : null,
     thinking === p.id ? h('div', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : null);
 }
@@ -529,8 +528,9 @@ const selOptions = () => (sel && myTurn() ? (legalMoves(game, st, HUMAN)?.option
 // A compact card: the icon (or initial) on the card's colour.
 function chipCard(u) {
   const d = cardDef(game, st, u);
-  if (!isVisibleTo(game, st, u, HUMAN) || !d) return h('span', { class: 'pv-chipcard back', style: { background: game.cardBack.color } });
+  if (!isVisibleTo(game, st, u, HUMAN) || !d) return h('span', { class: 'pv-chipcard back', style: { background: game.cardBack.color }, dataset: { card: u } });
   const el = defChip(d);
+  el.dataset.card = u;
   el.addEventListener('click', (e) => { if (!e.currentTarget.closest('.pv-target')) { e.stopPropagation(); showCardInfo(d); } });
   return el;
 }
@@ -610,6 +610,15 @@ function trickGroups(zid, { compact = false } = {}) {
       if (stackSel.includes(u)) el.classList.add('pv-stack-pick');
       el.title = `${cardText(d)}\n${stackSel.includes(u) ? 'Tap to leave it out of the stack' : 'Tap to add it to a stack, or drag it onto a set'}`;
       el.addEventListener('click', (e) => { e.stopPropagation(); stackSel = stackSel.includes(u) ? stackSel.filter((x) => x !== u) : [...stackSel, u]; sel = null; selMarket = null; render(); });
+      return el;
+    }
+    if (own && d && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}` && r.lone.includes(u) && dragOptions(u, 'day').length) {
+      // One of your lone Day cards: it can be put into another player's Day sets.
+      const el = infoOnClick(cardFace(d), d);
+      el.dataset.card = u;
+      el.classList.add('pv-draggable');
+      el.title = `${cardText(d)}\n${dragHint(u, 'day')}`;
+      el.addEventListener('pointerdown', (e) => startPress(e, u, 'day', el));
       return el;
     }
     const el = isVisibleTo(game, st, u, HUMAN) && d ? infoOnClick(cardFace(d), d) : cardBack(game);
@@ -847,7 +856,7 @@ function myArea() {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} Tap the cards to discard.` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => (o.kind === 'give' || o.kind === 'steal') && o.gain > 0) ? ' 🗡 You can take a set from another player - see the buttons on their panel.' : ''}`)
+    ? (sets && lm?.options ? (lm.retiring ? lm.summary : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} Tap the cards to discard.` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
       : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
     : 'Waiting for the other players…';
   const chips = [];
@@ -1006,7 +1015,7 @@ function cheatSheet() {
       wild.length ? h('li', {}, `${wild.map((c) => c.name).join(', ')}: wild - worth as much as the best card it is with.`) : null,
       stackable.length && S.arrange === 'auto' ? h('li', {}, `Your ${stackable.join(' and ')} group themselves into sets (fewest lone cards). Sets are safe; a lone card can be used by others.`) : null,
       stackable.length && S.arrange !== 'auto' ? h('li', {}, `Stack a finished set in your ${stackable.join(' or ')} (free) so nobody can take it.`) : null,
-      S.giveZone ? h('li', {}, `Steal: put cards into another player's ${zoneDef(game, S.giveZone)?.name || 'zone'} to complete a set with their lone cards, and take it (one action per card).`) : null,
+      S.giveZone ? h('li', {}, `Put a card${(S.giveFrom || ['hand']).includes(S.giveZone) ? ` (from your hand or your own lone ${zoneDef(game, S.giveZone)?.name || ''})` : ''} into another player's ${zoneDef(game, S.giveZone)?.name || 'zone'}: if it completes a set with their lone cards you take the set to your ${zoneDef(game, S.captureZone)?.name || 'zone'}${S.giveNeedsTrick === false ? '; if not, it stays there as theirs' : ''}. One action per card.`) : null,
       secret.length ? h('li', {}, `${secret.join(' and ')} stay face down and are scored at the end.`) : null));
 }
 
@@ -1024,7 +1033,8 @@ function dragOptions(u, from) {
   if (!lm?.options || lm.retiring || lm.discarding) return [];
   const opts = from === 'market'
     ? lm.options.filter((o) => o.kind === 'take' && o.with === u)
-    : lm.options.filter((o) => o.card === u && ['play', 'give', 'swap'].includes(o.kind));
+    : from === 'day' ? lm.options.filter((o) => o.card === u && o.kind === 'give')
+      : lm.options.filter((o) => o.card === u && ['play', 'give', 'swap'].includes(o.kind));
   const byPlace = new Map();
   for (const o of opts) {
     const place = o.kind === 'swap' ? `card:${o.with}` : `zone:${o.to}`;
@@ -1133,7 +1143,12 @@ function placeName(o) {
 }
 
 function dragHint(u, from) {
-  if (from === 'day') return 'Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space';
+  if (from === 'day') {
+    const manual = setsCfg(game).arrange === 'manual';
+    const give = dragOptions(u, 'day').length;
+    return [manual ? 'Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space' : '',
+      give ? `${manual ? 'or' : 'Drag it'} into another player's ${zoneDef(game, setsCfg(game).giveZone)?.name || 'zone'}: a set it completes there is yours, otherwise it stays with them` : ''].filter(Boolean).join(', ');
+  }
   const opts = dragOptions(u, from).map((x) => x.option);
   if (!opts.length) return '';
   const mine = [...new Set(opts.filter((o) => o.kind !== 'give').map(placeName))];
@@ -1195,6 +1210,8 @@ function dragMove(e) {
   if (over !== drag.over) {
     drag.over?.el.classList.remove('pv-drop-over');
     over?.el.classList.add('pv-drop-over');
+    for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
+    for (const u of over?.option.taking || []) over.el.querySelector(`[data-card="${u}"]`)?.classList.add('pv-take-hl');
     drag.over = over;
   }
   showDragTip(e.clientX, e.clientY, over ? over.option.label : dragHint(drag.u, drag.from));
@@ -1220,6 +1237,7 @@ function stopDrag() {
   drag.el.classList.remove('pv-drag-source');
   for (const t of drag.targets) t.el.classList.remove('pv-drop', 'pv-drop-over');
   drag.spread?.classList.remove('pv-spread');
+  for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
   document.body.classList.remove('pv-dragging');
   drag = null;
   if (renderWaiting) { renderWaiting = false; render(); }
