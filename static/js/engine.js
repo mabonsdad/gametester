@@ -1225,11 +1225,17 @@ export function zoneTricks(project, st, zid) {
   if (autoArranged(project, st, zid)) {
     // Every trick is protected; only the cards left alone can be used by others.
     // Sets the player arranged by hand stay as they are; the other cards are
-    // grouped automatically (fewest lone cards).
-    const pins = zoneStacks(project, st, zid);
-    const pinned = new Set(pins.flatMap((g) => g.cards));
-    const rest = uids.filter((u) => !pinned.has(u));
-    const r = assignCards(bestTricks(setsC(project), rest.map(defOf), 'cover'), rest, defOf);
+    // grouped automatically (fewest lone cards) - unless breaking the arranged
+    // sets up would leave fewer cards alone (three Dinners, then a Vampire and
+    // an Alpha Wolf: a Feast and a Pack).
+    let pins = zoneStacks(project, st, zid);
+    let pinned = new Set(pins.flatMap((g) => g.cards));
+    let rest = uids.filter((u) => !pinned.has(u));
+    let r = assignCards(bestTricks(setsC(project), rest.map(defOf), 'cover'), rest, defOf);
+    if (pins.length) {
+      const all = assignCards(bestTricks(setsC(project), uids.map(defOf), 'cover'), uids, defOf);
+      if (all.loose.length < r.loose.length) { pins = []; pinned = new Set(); rest = uids; r = all; }
+    }
     const tricks = [...pins.map((g) => ({ ...g, pinned: true })), ...r.tricks.map((t) => ({ ...t, stacked: true }))];
     const total = pins.reduce((a, g) => a + g.points, 0) + r.total;
     return { total: total + cardsBase(project, st, uids, tricks), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
@@ -1262,8 +1268,13 @@ function zonePointsIfSets(project, st, zid, add, stackAs) {
   if (autoArranged(project, st, zid)) {
     const pins = zoneStacks(project, st, zid);
     const pinned = new Set(pins.flatMap((g) => g.cards));
+    const all = [...(st.zones[zid]?.cards || []).map((u) => st.cards[u].defId), ...(add ? [add] : [])];
     const rest = (st.zones[zid]?.cards || []).filter((u) => !pinned.has(u)).map((u) => st.cards[u].defId);
-    return pins.reduce((a, g) => a + g.points, 0) + bestTricks(C, [...rest, ...(add ? [add] : [])], 'cover').total;
+    const kept = bestTricks(C, [...rest, ...(add ? [add] : [])], 'cover');
+    const free = bestTricks(C, all, 'cover');
+    const used = (b) => b.tricks.reduce((a, t) => a + t.defIds.length, 0);
+    if (pins.length && used(free) > used(kept) + pinned.size) return free.total;
+    return pins.reduce((a, g) => a + g.points, 0) + kept.total;
   }
   const t = zoneTricks(project, st, zid);
   const stacked = t.stacks.reduce((a, g) => a + g.points, 0);
@@ -1381,6 +1392,10 @@ export function setsBreakdown(project, st, pid) {
 function setsRescore(project, st) {
   const S = setsCfg(project);
   for (const zid of Object.keys(st.stacks || {})) st.stacks[zid] = zoneStacks(project, st, zid).map((g) => g.cards);
+  // Sets grouped automatically: arranged sets that were broken up for fewer lone cards are forgotten.
+  for (const zid of Object.keys(st.stacks || {})) {
+    if (autoArranged(project, st, zid) && st.stacks[zid].length && !zoneTricks(project, st, zid).tricks.some((t) => t.pinned)) st.stacks[zid] = [];
+  }
   setsSettle(project, st);
   if (!automation(project).autoScore) return;
   for (const p of st.players) {

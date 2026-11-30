@@ -873,10 +873,37 @@ test('set collection: grouped automatically, but sets arranged by hand stay as t
   assert.deepEqual(t.tricks.map((x) => x.label), ['Mob']);
   assert.ok(t.tricks[0].pinned);
   assert.deepEqual(t.lone, [vamp]);
-  // New cards are still grouped automatically, around the pinned set.
-  const w = put('Werewolf', 'p1.day');
-  put('Witch', 'p1.day');
+  // A new card that would not leave fewer cards alone keeps the arranged Mob.
+  put('Sister', 'p1.day');
   t = zoneTricks(p, st, 'p1.day');
   assert.ok(t.tricks.some((x) => x.label === 'Mob' && x.pinned));
-  assert.ok(w);
+  assert.equal(t.lone.length, 2);
+});
+
+test('set collection: arranged sets give way when breaking them up leaves fewer lone cards', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4.slice(0, 3), seed: 16 });
+  const put = (name, zone) => {
+    const u = Object.values(st.cards).find((c) => p.cards.find((d) => d.id === c.defId).name === name && c.zone === 'nightpile').uid;
+    const from = st.zones.nightpile.cards;
+    from.splice(from.indexOf(u), 1);
+    st.zones[zone].cards.push(u);
+    st.cards[u].zone = zone;
+    return u;
+  };
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  const pairs = [1, 2, 3].map(() => [put('Werewolf', 'p1.day'), put('Villager', 'p1.day')]);
+  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: pairs, actor: 'p1' });
+  assert.deepEqual(zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label), ['Dinner', 'Dinner', 'Dinner']);
+  // A Vampire alone does not break them up (Feast + 3 lone Werewolves would be worse).
+  const vamp = put('Vampire', 'p1.hand');
+  apply(p, st, { type: 'move', card: vamp, to: 'day', actor: 'p1' });
+  assert.deepEqual(zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label), ['Dinner', 'Dinner', 'Dinner']);
+  // An Alpha Wolf as well: a Feast and a Pack, nothing alone, and the old arrangement is forgotten.
+  const alpha = put('Alpha Wolf', 'p1.hand');
+  apply(p, st, { type: 'move', card: alpha, to: 'day', actor: 'p1' });
+  const t = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(t.tricks.map((x) => x.label).sort(), ['Feast', 'Pack']);
+  assert.equal(t.lone.length, 0);
+  assert.deepEqual(st.stacks['p1.day'], []);
 });
