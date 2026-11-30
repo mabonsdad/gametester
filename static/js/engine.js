@@ -1224,9 +1224,15 @@ export function zoneTricks(project, st, zid) {
   const defOf = (u) => st.cards[u]?.defId;
   if (autoArranged(project, st, zid)) {
     // Every trick is protected; only the cards left alone can be used by others.
-    const r = assignCards(bestTricks(setsC(project), uids.map(defOf), 'cover'), uids, defOf);
-    const tricks = r.tricks.map((t) => ({ ...t, stacked: true }));
-    return { total: r.total + cardsBase(project, st, uids, tricks), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
+    // Sets the player arranged by hand stay as they are; the other cards are
+    // grouped automatically (fewest lone cards).
+    const pins = zoneStacks(project, st, zid);
+    const pinned = new Set(pins.flatMap((g) => g.cards));
+    const rest = uids.filter((u) => !pinned.has(u));
+    const r = assignCards(bestTricks(setsC(project), rest.map(defOf), 'cover'), rest, defOf);
+    const tricks = [...pins.map((g) => ({ ...g, pinned: true })), ...r.tricks.map((t) => ({ ...t, stacked: true }))];
+    const total = pins.reduce((a, g) => a + g.points, 0) + r.total;
+    return { total: total + cardsBase(project, st, uids, tricks), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
   }
   const stacks = zoneStacks(project, st, zid);
   const inStack = new Set(stacks.flatMap((g) => g.cards));
@@ -1253,7 +1259,12 @@ function zonePointsIf(project, st, zid, add, stackAs) {
 
 function zonePointsIfSets(project, st, zid, add, stackAs) {
   const C = setsC(project);
-  if (autoArranged(project, st, zid)) return bestTricks(C, [...(st.zones[zid]?.cards || []).map((u) => st.cards[u].defId), ...(add ? [add] : [])], 'cover').total;
+  if (autoArranged(project, st, zid)) {
+    const pins = zoneStacks(project, st, zid);
+    const pinned = new Set(pins.flatMap((g) => g.cards));
+    const rest = (st.zones[zid]?.cards || []).filter((u) => !pinned.has(u)).map((u) => st.cards[u].defId);
+    return pins.reduce((a, g) => a + g.points, 0) + bestTricks(C, [...rest, ...(add ? [add] : [])], 'cover').total;
+  }
   const t = zoneTricks(project, st, zid);
   const stacked = t.stacks.reduce((a, g) => a + g.points, 0);
   const lone = t.lone.map((u) => st.cards[u].defId);
@@ -1341,7 +1352,7 @@ function arrangeProblem(project, st, pid, zid, groups) {
   const z = st.zones[zid];
   if (!z) return 'Say which zone to arrange.';
   if (z.owner !== pid) return 'You can only arrange your own sets.';
-  if (setsCfg(project).arrange !== 'manual' || !canStack(project, st, zid)) return `Sets in the ${zoneDef(project, z.defId)?.name || zid} are not arranged by hand.`;
+  if (!['manual', 'auto'].includes(setsCfg(project).arrange) || !canStack(project, st, zid)) return `Sets in the ${zoneDef(project, z.defId)?.name || zid} are not arranged by hand.`;
   if (!Array.isArray(groups) || groups.some((g) => !Array.isArray(g) || !g.length)) return 'Give the sets as lists of cards.';
   const all = groups.flat();
   if (new Set(all).size !== all.length) return 'A card can be in only one set.';
