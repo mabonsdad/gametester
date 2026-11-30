@@ -596,10 +596,11 @@ function trickGroups(zid, { compact = false } = {}) {
   const own = z.owner === HUMAN;
   // "Stack them yourself": on your turn, tap your own lone cards to choose a stack.
   const choosing = own && myTurn() && !compact && setsCfg(game).arrange === 'manual' && canStack(game, st, zid);
+  const arranging = own && myTurn() && !compact && ['manual', 'auto'].includes(setsCfg(game).arrange) && canStack(game, st, zid);
   const card = (u) => {
     if (compact) return chipCard(u);
     const d = cardDef(game, st, u);
-    if (choosing && d && !r.lone.includes(u)) {
+    if (arranging && d && !r.lone.includes(u)) {
       // A card in one of your stacked sets: drag it to move it.
       const el = infoOnClick(cardFace(d), d);
       el.dataset.card = u;
@@ -862,7 +863,7 @@ function myArea() {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} Tap the cards to discard.` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
+    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} Tap the cards to discard.` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
       : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
     : 'Waiting for the other players…';
   const chips = [];
@@ -884,14 +885,15 @@ function myArea() {
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, `${zoneDef(game, st.zones[z].defId).name}: ${st.zones[z].cards.length} card${st.zones[z].cards.length === 1 ? '' : 's'}`))),
     sets ? mySets() : null,
     h('div', { class: 'pv-me-info' },
+      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
     h('div', {
-      class: `pv-hand ${cards.length > 9 ? 'many' : ''} ${handTake ? 'pv-target' : ''}`, dataset: { zone: handZ }, style: { '--n': cards.length },
+      class: `pv-hand ${cards.length > 9 ? 'many' : ''} ${handTake ? 'pv-target' : ''} ${sets && myTurn() && lm?.discarding ? 'pv-discarding' : ''}`, dataset: { zone: handZ }, style: { '--n': cards.length },
       onclick: handTake ? (e) => { if (e.target === e.currentTarget) act(handTake.action); } : null,
-      title: handTake ? handTake.label : '',
-    }, cards.map((u) => {
+      title: handTake ? `${handTake.label}${overLimit(handTake) ? limitNote() : ''}` : '',
+    }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => {
       const d = cardDef(game, st, u);
       const el = cardFace(d);
       el.dataset.card = u;
@@ -1058,7 +1060,8 @@ function dragOptions(u, from) {
 function setTargets(x, from) {
   const S = setsCfg(game);
   const zid = `${HUMAN}.${S.giveZone}`;
-  if (!myTurn() || S.arrange !== 'manual' || !st.zones[zid] || !canStack(game, st, zid)) return [];
+  if (!myTurn() || !['manual', 'auto'].includes(S.arrange) || !st.zones[zid] || !canStack(game, st, zid)) return [];
+  const manual = S.arrange === 'manual';
   const lm = legalMoves(game, st, HUMAN);
   if (!lm?.options || lm.retiring || lm.discarding) return [];
   const fromHand = from === 'hand';
@@ -1072,8 +1075,10 @@ function setTargets(x, from) {
   const defOf = (u) => st.cards[u].defId;
   const valid = (cards) => matchGroup(C, cards.map(defOf));
   const src = stacks.findIndex((g) => g.includes(x));
-  const action = (groups) => {
-    const g = groups.filter(Boolean);
+  // When sets group themselves, only the sets you arrange (and ones arranged
+  // before) are kept as they are; the rest go on grouping automatically.
+  const action = (groups, changed) => {
+    const g = groups.filter((grp, i) => grp && (manual || i >= stacks.length || r.stacks[i]?.pinned || changed.includes(i)));
     return fromHand ? { type: 'move', card: x, to: zid, groups: g } : { type: 'arrange', zone: zid, groups: g };
   };
   // Take x out of its own set; the card it replaces goes there instead if that still makes a set.
@@ -1108,15 +1113,19 @@ function setTargets(x, from) {
       const note = fromSource(groups, o.y);
       return {
         label: o.y ? `${verb} ${cname(x)} in for the ${cname(o.y)}: ${o.m.label}${note || `; the ${cname(o.y)} is left alone`}` : `${verb} ${cname(x)} into the set: ${o.m.label}${note}`,
-        action: action(groups),
+        action: action(groups, [gi, src]),
       };
     };
-    if (opts.length === 1) out.push({ el: groupEl, option: option(opts[0]) });
-    else if (opts.length > 1) {
-      out.push({ el: groupEl, split: true, option: { label: `${cname(x)} could replace ${opts.filter((o) => o.y).map((o) => `the ${cname(o.y)}`).join(' or ')}: drop it on the one to swap out`, action: null } });
-      for (const o of opts.filter((q) => q.y)) {
-        const el = groupEl.querySelector(`[data-card="${o.y}"]`);
-        if (el) out.push({ el, option: option(o) });
+    if (!opts.length) return;
+    // The set spreads out while the card is over it: drop it on the card to swap out
+    // (every card of that kind is a target, so you choose which one is left alone).
+    const swaps = opts.filter((o) => o.y);
+    const addOpt = opts.find((o) => !o.y);
+    out.push({ el: groupEl, split: true, option: addOpt ? option(addOpt) : swaps.length === 1 ? option(swaps[0]) : { label: `${cname(x)} could replace ${swaps.map((o) => `the ${cname(o.y)}`).join(' or ')}: drop it on the one to swap out`, action: null } });
+    for (const o of swaps) {
+      for (const y of G.filter((u) => defOf(u) === defOf(o.y))) {
+        const el = groupEl.querySelector(`[data-card="${y}"]`);
+        if (el) out.push({ el, option: option({ ...o, y, newG: [...G.filter((u) => u !== y), x] }) });
       }
     }
   });
@@ -1129,13 +1138,13 @@ function setTargets(x, from) {
     const groups = stacks.map((g) => g.slice());
     const note = fromSource(groups, null);
     groups.push([x, y]);
-    out.push({ el, option: { label: `${verb} ${cname(x)} with the ${cname(y)}: ${m.label}${note}`, action: action(groups) } });
+    out.push({ el, option: { label: `${verb} ${cname(x)} with the ${cname(y)}: ${m.label}${note}`, action: action(groups, [src]) } });
   }
   // Out of its set, onto empty space in the zone: left alone.
   if (!fromHand && src >= 0) {
     const groups = stacks.map((g) => g.slice());
     const note = fromSource(groups, null);
-    out.push({ el: zoneEl, option: { label: `Take ${cname(x)} out of the ${r.stacks[src].label}: it is left alone${note}`, action: action(groups) } });
+    out.push({ el: zoneEl, option: { label: `Take ${cname(x)} out of the ${r.stacks[src].label}: it is left alone${note}`, action: action(groups, [src]) } });
   }
   return out;
 }
@@ -1163,6 +1172,13 @@ function dragHint(u, from) {
   return `Drag to ${list}${theirs.length ? `${list ? ', or ' : ''}onto ${theirs.length === 1 ? placeName(theirs[0]) : 'a glowing opponent'} to complete their set and take it` : ''}`;
 }
 
+// A card taken into the hand would put it over the hand limit.
+function overLimit(o) {
+  const limit = Number(setsCfg(game).handLimit) || 0;
+  return !!limit && o?.kind === 'take' && st.zones[o.to]?.defId === 'hand' && (st.zones[o.to].cards.length + 1) > limit;
+}
+const limitNote = () => ` - your hand would have ${st.zones[`${HUMAN}.hand`].cards.length + 1} cards: at the end of your turn you must discard down to ${setsCfg(game).handLimit}`;
+
 function startPress(e, u, from, el) {
   if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
   const targets = dragOptions(u, from).map(({ place, option }) => {
@@ -1184,7 +1200,8 @@ function showDragTip(x, y, text) {
   drag.tip.textContent = text;
   const w = drag.tip.offsetWidth;
   drag.tip.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2))}px`;
-  drag.tip.style.top = `${Math.max(8, y - (drag.moved ? 110 : 64))}px`;
+  // While dragging, the card floats above the pointer and the tip sits below it.
+  drag.tip.style.top = `${drag.moved ? Math.min(window.innerHeight - drag.tip.offsetHeight - 8, y + 28) : Math.max(8, y - 64)}px`;
 }
 
 function dragMove(e) {
@@ -1195,7 +1212,9 @@ function dragMove(e) {
     const r = drag.el.getBoundingClientRect();
     drag.ghost = drag.el.cloneNode(true);
     drag.ghost.classList.add('pv-ghost');
-    Object.assign(drag.ghost.style, { width: `${r.width}px`, height: `${r.height}px` });
+    // A smaller copy that floats just above the pointer (or finger), so what is under it stays visible.
+    const k = Math.min(1, 64 / r.width);
+    Object.assign(drag.ghost.style, { width: `${r.width * k}px`, height: `${r.height * k}px`, '--cw': `${r.width * k}px` });
     document.body.append(drag.ghost);
     drag.el.classList.add('pv-drag-source');
     for (const t of drag.targets) t.el.classList.add('pv-drop');
@@ -1204,7 +1223,7 @@ function dragMove(e) {
   e.preventDefault();
   const r = drag.ghost.getBoundingClientRect();
   drag.ghost.style.left = `${e.clientX - r.width / 2}px`;
-  drag.ghost.style.top = `${e.clientY - r.height * 0.6}px`;
+  drag.ghost.style.top = `${e.clientY - r.height - 14}px`;
   const hit = document.elementFromPoint(e.clientX, e.clientY);
   // The innermost target under the pointer (a card in a set before the set, the set before the zone).
   const over = (hit && drag.targets.filter((t) => t.el === hit || t.el.contains(hit))
@@ -1214,13 +1233,17 @@ function dragMove(e) {
   const splitting = group && drag.targets.some((t) => t.split && t.el === group) ? group : null;
   if (splitting !== drag.spread) { drag.spread?.classList.remove('pv-spread'); splitting?.classList.add('pv-spread'); drag.spread = splitting; }
   if (over !== drag.over) {
-    drag.over?.el.classList.remove('pv-drop-over');
+    drag.over?.el.classList.remove('pv-drop-over', 'pv-limit');
     over?.el.classList.add('pv-drop-over');
+    const full = overLimit(over?.option);
+    over?.el.classList.toggle('pv-limit', full);
+    drag.ghost.classList.toggle('pv-limit', full);
     for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
     for (const u of over?.option.taking || []) over.el.querySelector(`[data-card="${u}"]`)?.classList.add('pv-take-hl');
     drag.over = over;
   }
-  showDragTip(e.clientX, e.clientY, over ? over.option.label : dragHint(drag.u, drag.from));
+  showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${over.option.label}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
+  drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
 }
 
 function dragEnd() {
@@ -1241,7 +1264,7 @@ function stopDrag() {
   drag.ghost?.remove();
   drag.tip?.remove();
   drag.el.classList.remove('pv-drag-source');
-  for (const t of drag.targets) t.el.classList.remove('pv-drop', 'pv-drop-over');
+  for (const t of drag.targets) t.el.classList.remove('pv-drop', 'pv-drop-over', 'pv-limit');
   drag.spread?.classList.remove('pv-spread');
   for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
   document.body.classList.remove('pv-dragging');

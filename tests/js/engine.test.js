@@ -796,8 +796,9 @@ test('set collection: stack them yourself - rearrange your sets, or play a card 
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
   assert.throws(() => apply(p, st, { type: 'move', card: s1, to: 'day', groups: [[s1, v]], actor: 'p1' }), /is not a set/);
   assert.equal(st.cards[s1].zone, 'p1.hand');
-  // Only when stacking by hand.
+  // Not when sets lock as they form.
   const q = normalizeProject(werewolfProject());
+  q.automation.sets.arrange = 'lock';
   const st2 = createGame(q, { players: players4.slice(0, 3), seed: 1 });
   assert.match(checkAction(q, st2, { type: 'arrange', zone: 'day', groups: [], actor: activePlayer(st2).id }), /not arranged by hand/);
 });
@@ -839,4 +840,43 @@ test('Weirdwolves: a card put into another player\'s Day takes the set it comple
   assert.ok(v);
   const s1 = put('Sister', 'p1.day');
   assert.throws(() => apply(p, st, { type: 'move', card: s1, to: 'night', actor: 'p1' }), /only go into another player/);
+});
+
+
+test('set collection: grouped automatically, but sets arranged by hand stay as they are', () => {
+  const p = normalizeProject(werewolfProject());
+  assert.equal(p.automation.sets.arrange, 'auto');
+  const st = createGame(p, { players: players4.slice(0, 3), seed: 15 });
+  const put = (name, zone) => {
+    const u = Object.values(st.cards).find((c) => p.cards.find((d) => d.id === c.defId).name === name && c.zone === 'nightpile').uid;
+    const from = st.zones.nightpile.cards;
+    from.splice(from.indexOf(u), 1);
+    st.zones[zone].cards.push(u);
+    st.cards[u].zone = zone;
+    return u;
+  };
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  // A Vampire and 4 Villagers: grouped automatically, a Feast and a lone Villager (the least valuable).
+  const vamp = put('Vampire', 'p1.day');
+  const vs = [1, 2, 3, 4].map(() => put('Villager', 'p1.day'));
+  let t = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Feast']);
+  assert.equal(st.cards[t.lone[0]].defId, 'villager');
+  // The player would rather leave the Vampire alone (it needs 3 Villagers to take): no set for it.
+  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [], actor: 'p1' });
+  t = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Feast'], 'with nothing pinned it is grouped automatically again');
+  // Pin a Mob-less arrangement: a 5th Villager arrives; pin the Mob, the Vampire stays alone.
+  const v5 = put('Villager', 'p1.day');
+  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [[...vs, v5]], actor: 'p1' });
+  t = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Mob']);
+  assert.ok(t.tricks[0].pinned);
+  assert.deepEqual(t.lone, [vamp]);
+  // New cards are still grouped automatically, around the pinned set.
+  const w = put('Werewolf', 'p1.day');
+  put('Witch', 'p1.day');
+  t = zoneTricks(p, st, 'p1.day');
+  assert.ok(t.tricks.some((x) => x.label === 'Mob' && x.pinned));
+  assert.ok(w);
 });
