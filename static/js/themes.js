@@ -22,7 +22,7 @@ export const THEMES = {
     feedShort: 'Chronicle',
     start: 'Enter the village 🌕',
     tagline: 'The moon is rising over the village. Gather your folk by Day, hunt by Night - and keep what is yours.',
-    yourTurn: 'Your move',
+    yourTurn: 'Your turn',
   },
 };
 

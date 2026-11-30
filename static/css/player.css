@@ -481,3 +481,28 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-no-top .pv-hand { --cw: clamp(96px, 14vh, 150px); }
   .pv-no-top .pv-hand:not(.many) .pv-card + .pv-card { margin-left: calc(var(--cw) * clamp(-0.6, 0.45 - var(--n, 4) * 0.13, -0.06)); }
 }
+
+/* ---------- menu button: centred icon (Firefox too), floating over the table */
+.pv-burger { display: grid; place-items: center; padding: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+@media (min-width: 900px) {
+  .pv-no-top .pv-opps { padding: 8px 58px 0; }
+}
+/* With nothing above the opponents, speech bubbles sit over the top of their panel. */
+.pv-no-top .pv-bubble { bottom: auto; top: 4px; transform: translate(-50%, -20%); z-index: 5; }
+.pv-no-top .pv-bubble::after { display: none; }
+
+/* ---------- the table box fits the piles and the Day cards */
+.pv-no-top .pv-table { align-self: center; width: fit-content; max-width: 100%; padding-left: 18px; padding-right: 18px; }
+
+/* ---------- labels on the piles: near the bottom edge, the figure's head left clear */
+.pv-pile-count { justify-content: flex-end; padding-bottom: calc(var(--cw) * .12); }
+.pv-pile-count b { font-size: calc(var(--cw) * .24); line-height: 1; }
+.pv-pile-count small { font-size: calc(var(--cw) * .09); margin-top: 2px; }
+.pv-pile-count.pale { color: #e9e3d4; opacity: .8; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+/* The discard pile: as big as the draw pile, greyed out and set apart. */
+.pv-no-top .pv-role-discard { --cw: inherit; opacity: .85; align-self: flex-start; }
+.pv-role-discard .pv-pile { position: relative; }
+.pv-role-discard .card.empty-slot { border: 2px dashed rgba(255,255,255,.28); }
+
+/* ---------- raised hand cards are not cut off at the top */
+.pv-no-top .pv-hand { padding-top: 26px; margin-top: -18px; }

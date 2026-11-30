@@ -769,7 +769,8 @@ function zoneView(zid) {
       el.addEventListener('click', () => (isAutomated(game) ? act({ type: 'draw' }) : act({ type: 'draw', from: zid })));
     }
     body = h('div', { class: 'pv-pile', style: { '--depth': Math.min(6, Math.ceil(z.cards.length / 8)) }, title: `${z.name}: ${z.cards.length} card${z.cards.length === 1 ? '' : 's'}` }, el,
-      isSets(game) && drawPile ? h('span', { class: 'pv-pile-count' }, h('b', {}, z.cards.length), h('small', {}, z.cards.length === 1 ? 'card left' : 'cards left')) : null);
+      isSets(game) && drawPile ? h('span', { class: 'pv-pile-count' }, h('b', {}, z.cards.length), h('small', {}, z.cards.length === 1 ? 'card left' : 'cards left')) : null,
+      discard ? h('span', { class: 'pv-pile-count pale' }, h('b', {}, z.cards.length), h('small', {}, 'discarded')) : null);
   } else if (market) {
     const swaps = selOptions().filter((o) => o.kind === 'swap');
     const takes = !sel && lm?.options && !lm.discarding ? lm.options.filter((o) => o.kind === 'take') : [];
@@ -793,7 +794,7 @@ function zoneView(zid) {
     body = z.cards.length ? z.cards.map(cardEl) : h('div', { class: 'pv-empty' }, 'empty');
   }
   const role = isSets(game) ? (drawPile ? 'pv-role-draw' : market ? 'pv-role-market' : discard ? 'pv-role-discard' : '') : '';
-  const label = isSets(game) && (drawPile || market) ? null : h('div', { class: 'pv-zone-label' }, z.name, def.layout === 'stack' ? h('span', { class: 'pv-count' }, z.cards.length) : null);
+  const label = isSets(game) && (drawPile || market || discard) ? null : h('div', { class: 'pv-zone-label' }, z.name, def.layout === 'stack' ? h('span', { class: 'pv-count' }, z.cards.length) : null);
   const extra = isShedding(game) && H && zid === automation(game).shedding.discardZone && H.colour
     ? h('div', { class: 'colour-chip', style: { background: colourHex(H.colour) } }, `Colour: ${H.colour}`) : null;
   return h('div', { class: `pv-zone pv-zone-def-${z.defId} layout-${def.layout || 'spread'} ${trickZone ? 'trick' : ''} ${role}`, dataset: { zone: zid } },
@@ -966,12 +967,12 @@ function turnBar(lm, tip) {
   const playing = st.status === 'playing' && !st.pending;
   const a = playing ? activePlayer(st) : null;
   const mine = myTurn() && lm?.options;
+  const step = mine ? (lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Action ${lm.actionsPerTurn - lm.actionsLeft}/${lm.actionsPerTurn}`) : '';
   const whose = !playing ? (st.status === 'playing' ? '' : 'Game over')
-    : a.id === HUMAN ? theme.yourTurn : thinking === a.id ? `${a.name} is thinking…` : `${a.name}'s turn`;
+    : a.id === HUMAN ? `${theme.yourTurn}${step ? ` · ${step}` : ''}` : thinking === a.id ? `${a.name}'s turn · thinking…` : `${a.name}'s turn`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
   return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
     whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''}` }, whose) : null,
-    mine ? h('span', { class: 'pv-chip gold' }, lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Actions left: ${lm.actionsLeft} of ${lm.actionsPerTurn}`) : null,
     help ? h('span', { class: 'pv-help-wrap' },
       h('button', { class: `btn small ${helpOpen ? 'primary' : ''}`, title: help, onclick: () => { helpOpen = !helpOpen; render(); } }, 'Available actions?'),
       helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
