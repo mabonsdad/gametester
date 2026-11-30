@@ -24,6 +24,8 @@ const app = document.getElementById('app');
 const HUMAN = 'p1';
 let theme = themeOf(null); // the look (themes.js): opponents, words, stylesheet
 let cheatOpen = false;
+let burgerOpen = false; // set-collection games: the menu that replaces the top bar
+let helpOpen = false; // the 'Available actions?' pop-up
 // The list of what everyone did is a panel the player opens and closes; the
 // choice is remembered. feedSeen counts the entries they have already seen.
 const FEED_KEY = 'cgtb.player.feedOpen';
@@ -460,8 +462,8 @@ function render() {
   if (feedOpen) feedSeen = feedTotal;
   if (selMarket && (!myTurn() || !takeOptions(selMarket).length)) selMarket = null;
   if (stackSel.length && (!myTurn() || stackSel.some((u) => st.cards[u]?.zone !== `${HUMAN}.${setsCfg(game).giveZone}`))) stackSel = [];
-  app.replaceChildren(h('div', { class: `pv ${feedOpen ? 'feed-open' : ''}` },
-    topBar(),
+  app.replaceChildren(h('div', { class: `pv ${feedOpen ? 'feed-open' : ''} ${isSets(game) ? 'pv-no-top' : ''}` },
+    isSets(game) ? burgerMenu() : topBar(),
     h('div', { class: 'pv-main' },
       h('div', { class: 'pv-opps' }, st.players.filter((p) => p.id !== HUMAN).map((p) => opponent(p, winners))),
       tableArea(),
@@ -469,6 +471,31 @@ function render() {
     feedOpen ? feedPanel() : null,
     cheatOpen && isSets(game) ? cheatSheet() : null));
   drawTakeArrows();
+}
+
+// Set-collection games: no top bar, a menu button in the corner instead.
+function burgerMenu() {
+  const unread = feedOpen ? 0 : feedTotal - feedSeen;
+  const close = (then) => () => { burgerOpen = false; then?.(); render(); };
+  const c0 = game.counters[0];
+  const btn = h('button', { class: `pv-burger ${burgerOpen ? 'open' : ''}`, title: 'Menu', 'aria-expanded': String(burgerOpen), onclick: () => { burgerOpen = !burgerOpen; render(); } },
+    burgerOpen ? '✕' : '☰', !burgerOpen && unread > 0 ? h('span', { class: 'pv-unread' }, unread > 9 ? '9+' : String(unread)) : null);
+  if (!burgerOpen) return btn;
+  return h('div', {},
+    h('div', { class: 'pv-burger-shade', onclick: close() }),
+    btn,
+    h('nav', { class: 'pv-burger-menu' },
+      h('div', { class: 'pv-burger-title' }, h('b', {}, game.name), h('span', { class: 'muted small' }, `Turn ${st.turn.number}`)),
+      c0 ? h('div', { class: 'pv-burger-scores' }, competitors(st).map((c) => {
+        const mine = c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id;
+        return h('span', { class: `pv-score ${mine ? 'mine' : ''}` }, mine ? 'You' : c.name.split(' (')[0], ' ', h('b', {}, player(st, c.rep).counters[c0.id]));
+      })) : null,
+      h('button', { class: `btn ${cheatOpen ? 'primary' : ''}`, onclick: close(() => { cheatOpen = !cheatOpen; if (cheatOpen) tele('cheatOpened'); }) }, '📜 Sets & scores'),
+      h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
+        `📖 ${theme.feedTitle}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
+      h('button', { class: 'btn', onclick: close(showRules) }, '? Rules'),
+      h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
+      h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, 'Change options / quit')));
 }
 
 function topBar() {
@@ -694,7 +721,8 @@ function oppSets(p) {
     return h('div', {
       class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''}`, title: o ? o.label : '', dataset: { zone: zid },
       onclick: o ? () => act(o.action) : null,
-    }, h('span', { class: 'pv-zone-label' }, name, o ? h('b', { class: 'pv-target-hint' }, ` ← ${o.label}`) : null), trickGroups(zid, { compact: true }));
+    }, h('span', { class: 'pv-zone-label' }, h('b', {}, name), ` ×${Number(z.multiplier) || 1} · ${zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1)} pts`,
+      o ? h('b', { class: 'pv-target-hint' }, ` ← ${o.label}`) : null), trickGroups(zid, { compact: true }));
   }));
 }
 
@@ -792,7 +820,7 @@ function statusLine() {
 function tableArea() {
   const shared = st.zoneOrder.filter((z) => !st.zones[z].owner);
   return h('section', { class: 'pv-table' },
-    statusLine(),
+    isSets(game) ? null : statusLine(),
     h('div', { class: 'pv-zones' }, shared.map(zoneView)),
     pauseBanner());
 }
@@ -875,6 +903,25 @@ function myArea() {
     if (b.hidden) chips.push(h('span', { class: 'pv-chip', title: 'Points in your face-down zones: only you know about them until the end' }, `+${b.hidden} hidden`));
   }
   const manualScore = !(automation(game).autoScore && automation(game).scoring.length);
+  const handEl = h('div', {
+    class: `pv-hand ${cards.length > 9 ? 'many' : ''} ${handTake ? 'pv-target' : ''} ${sets && myTurn() && lm?.discarding ? 'pv-discarding' : ''}`, dataset: { zone: handZ }, style: { '--n': cards.length },
+    onclick: handTake ? (e) => { if (e.target === e.currentTarget) act(handTake.action); } : null,
+    title: handTake ? `${handTake.label}${overLimit(handTake) ? limitNote() : ''}` : '',
+  }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => handCard(u, lm, sets)));
+  if (sets) {
+    // Your name above the hand; prompts that need you now; the hand; then whose turn it is.
+    const context = myTurn() && lm?.options && (sel || selMarket || lm.retiring) ? tip : '';
+    return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
+      mySets(),
+      h('div', { class: 'pv-me-info' },
+        h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name)),
+        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
+        sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
+        context ? h('p', { class: 'pv-tip' }, context) : null,
+        actions.filter((b) => !/End turn/.test(b.textContent)).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !/End turn/.test(b.textContent))) : null),
+      handEl,
+      turnBar(lm, tip));
+  }
   return h('section', { class: `pv-me ${myTurn() ? 'turn' : ''} ${sets ? 'pv-me-sets' : ''}` },
     h('div', { class: 'pv-me-head' },
       h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]),
@@ -889,30 +936,47 @@ function myArea() {
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
-    h('div', {
-      class: `pv-hand ${cards.length > 9 ? 'many' : ''} ${handTake ? 'pv-target' : ''} ${sets && myTurn() && lm?.discarding ? 'pv-discarding' : ''}`, dataset: { zone: handZ }, style: { '--n': cards.length },
-      onclick: handTake ? (e) => { if (e.target === e.currentTarget) act(handTake.action); } : null,
-      title: handTake ? `${handTake.label}${overLimit(handTake) ? limitNote() : ''}` : '',
-    }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => {
-      const d = cardDef(game, st, u);
-      const el = cardFace(d);
-      el.dataset.card = u;
-      el.classList.add('pv-card');
-      if (sel === u) el.classList.add('picked');
-      if (lm) {
-        if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }
-      } else if (myTurn()) {
-        el.classList.add('ok');
-      }
-      if (myTurn()) {
-        el.addEventListener('click', () => playCard(u));
-        if (sets && lm?.options && !lm.discarding && !lm.cards[u]) {
-          el.classList.add('pv-draggable');
-          el.addEventListener('pointerdown', (e) => startPress(e, u, 'hand', el));
-        }
-      } else infoOnClick(el, d);
-      return el;
-    })));
+    handEl);
+}
+
+function handCard(u, lm, sets) {
+  const d = cardDef(game, st, u);
+  const el = cardFace(d);
+  el.dataset.card = u;
+  el.classList.add('pv-card');
+  if (sel === u) el.classList.add('picked');
+  if (lm) {
+    if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }
+  } else if (myTurn()) {
+    el.classList.add('ok');
+  }
+  if (myTurn()) {
+    el.addEventListener('click', () => playCard(u));
+    if (sets && lm?.options && !lm.discarding && !lm.cards[u]) {
+      el.classList.add('pv-draggable');
+      el.addEventListener('pointerdown', (e) => startPress(e, u, 'hand', el));
+    }
+  } else infoOnClick(el, d);
+  return el;
+}
+
+// Below the hand: whose turn it is; on your turn, the actions left, what you
+// can do ("Available actions?") and ending the turn early.
+function turnBar(lm, tip) {
+  const playing = st.status === 'playing' && !st.pending;
+  const a = playing ? activePlayer(st) : null;
+  const mine = myTurn() && lm?.options;
+  const whose = !playing ? (st.status === 'playing' ? '' : 'Game over')
+    : a.id === HUMAN ? theme.yourTurn : thinking === a.id ? `${a.name} is thinking…` : `${a.name}'s turn`;
+  const help = mine && !lm.discarding && !lm.retiring ? tip : '';
+  return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
+    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''}` }, whose) : null,
+    mine ? h('span', { class: 'pv-chip gold' }, lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Actions left: ${lm.actionsLeft} of ${lm.actionsPerTurn}`) : null,
+    help ? h('span', { class: 'pv-help-wrap' },
+      h('button', { class: `btn small ${helpOpen ? 'primary' : ''}`, title: help, onclick: () => { helpOpen = !helpOpen; render(); } }, 'Available actions?'),
+      helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
+    mine && !lm.discarding && !lm.retiring && !sel && !selMarket
+      ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
 }
 
 function sortHand(cards) {

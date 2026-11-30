@@ -411,3 +411,73 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* ---------- an empty hand: a card-shaped space to drop into */
 .pv-hand-slot { width: var(--cw); height: calc(var(--cw) * 1.4); border: 2px dashed rgba(255,255,255,.4); border-radius: calc(var(--cw) * .07); display: grid; place-items: center; color: rgba(255,255,255,.65); font-size: 13px; text-align: center; }
 .pv-hand.pv-drop .pv-hand-slot, .pv-hand.pv-target .pv-hand-slot { border-color: #f2c14e; color: #f2c14e; background: rgba(242,193,78,.08); }
+
+/* ---------- no top bar: a menu button in the corner */
+.pv.pv-no-top { grid-template-rows: 1fr; }
+.pv-burger { position: fixed; top: 8px; right: 10px; z-index: 72; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: rgba(10,14,30,.75); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+.pv-burger:hover, .pv-burger.open { background: #f2c14e; color: #2b2100; }
+.pv-burger .pv-unread { top: -4px; right: -4px; }
+.pv-burger-shade { position: fixed; inset: 0; z-index: 70; }
+.pv-burger-menu { position: fixed; top: 58px; right: 10px; z-index: 71; width: min(280px, calc(100vw - 20px)); display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px; background: var(--pv-panel); color: #1f2328; box-shadow: 0 18px 50px rgba(0,0,0,.5); animation: pv-in .15s ease-out; }
+.pv-burger-menu .btn { justify-content: flex-start; text-align: left; }
+.pv-burger-title { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 4px; }
+.pv-burger-scores { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 4px; }
+.pv-burger-scores .pv-score { background: #ece6d8; color: #1f2328; }
+.pv-burger-scores .pv-score.mine { background: #f2c14e; }
+.pv-unread.inline { position: static; display: inline-block; margin-left: 6px; }
+.pv-no-top .pv-feed-head { padding-right: 52px; }
+
+/* ---------- your name above the hand; whose turn below it */
+.pv-me-name { display: flex; align-items: center; gap: 8px; justify-content: center; }
+.pv-me-name b { font-size: 15px; }
+.pv-turnbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding-top: 4px; position: relative; }
+.pv-turnbar .pv-whose { font-size: 14px; }
+.pv-help-wrap { position: relative; }
+.pv-help-pop { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: min(360px, 86vw); background: #fffdf8; color: #1f2328; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0,0,0,.45); z-index: 30; text-align: left; }
+@media (min-width: 900px) {
+  .pv-me.pv-me-sets { grid-template-areas: "left info right" "left hand right" "left turn right"; }
+  .pv-me-sets .pv-turnbar { grid-area: turn; }
+}
+
+/* ---------- opponents get the space the top bar used: wider panels, bigger cards */
+@media (min-width: 900px) {
+  .pv-opps { padding-top: 46px; gap: 12px; }
+  .pv-opp { flex: 1 1 260px; max-width: 400px; }
+  .pv-opp .pv-sets.compact .pv-chipcard.thumb { width: 32px; height: 42px; }
+  .pv-opp .pv-sets.compact .pv-tg-label { font-size: 11px; }
+  .pv-opp .pv-zone-label { font-size: 11.5px; }
+}
+@media (min-width: 900px) and (min-height: 780px) {
+  .pv-opp .pv-sets.compact .pv-chipcard.thumb { width: 38px; height: 50px; }
+  .pv-opp-head .pv-avatar { width: 42px; height: 42px; font-size: 24px; }
+  .pv-opp-head .pv-opp-hand { width: 76px; height: 42px; }
+  .pv-opp-head .pv-mini { width: 26px; height: 36px; }
+}
+
+/* ---------- spare height goes to bigger cards, not an empty table */
+.pv-no-top .pv-table { flex: none; }
+.pv-no-top .pv-main { justify-content: space-between; }
+@media (min-width: 900px) {
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 6.6vh, 84px); width: auto; aspect-ratio: .76; }
+  .pv-body .pv-no-top { --cw: clamp(70px, 10vh, 118px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, 14vh, 150px); }
+}
+/* iPad upright and other mid-width screens: larger than phones */
+@media (min-width: 700px) and (max-width: 899px) {
+  .pv-body .pv-no-top { --cw: 76px; }
+  .pv-no-top .pv-hand { --cw: 104px; justify-content: center; }
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(36px, 4.4vh, 60px); width: auto; aspect-ratio: .76; }
+  .pv-no-top .pv-opp { flex: 1 1 220px; }
+}
+@media (min-width: 900px) {
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 8vh, 90px); }
+  .pv-body .pv-no-top { --cw: clamp(70px, 12vh, 124px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, 16vh, 160px); }
+}
+@media (min-width: 900px) {
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 6.8vh, 76px); }
+  .pv-no-top .pv-opp .pv-sets.compact { gap: 6px; }
+  .pv-body .pv-no-top { --cw: clamp(70px, 11.5vh, 124px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, 14vh, 150px); }
+  .pv-no-top .pv-hand:not(.many) .pv-card + .pv-card { margin-left: calc(var(--cw) * clamp(-0.6, 0.45 - var(--n, 4) * 0.13, -0.06)); }
+}
