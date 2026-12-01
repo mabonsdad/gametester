@@ -127,7 +127,7 @@ ${harness}
 
 # Game: ${project.name}
 ${project.description || ''}
-${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', r.turnRules)}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Strategy hints', r.aiHints)}
+${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Set-up', r.setup)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', r.turnRules)}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Strategy hints', r.aiHints)}
 ## Zones
 ${zones}
 ${counters ? `\n## Counters (per player)\n${counters}\n` : ''}
