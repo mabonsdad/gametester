@@ -21,7 +21,7 @@ export const THEMES = {
     feedTitle: 'Village chronicle',
     feedShort: 'Chronicle',
     start: 'Enter the village 🌕',
-    tagline: 'The moon is rising over the village. Gather your folk by Day, hunt by Night - and keep what is yours.',
+    tagline: 'The moon is rising over the mountain villages, and the spirits are restless.',
     yourTurn: 'Your turn',
   },
 };

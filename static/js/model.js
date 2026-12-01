@@ -145,7 +145,9 @@ export function blankProject(name = 'Untitled game') {
       direction: 'clockwise',
     },
     rules: {
+      intro: '', // optional story, shown first without a heading
       overview: '',
+      setup: '',
       objective: '',
       turnRules: '',
       endGame: '',
@@ -494,19 +496,19 @@ export const WEREWOLF_SCORING = {
       hunter: 'Hunt: a Hunter + a Werewolf.', cannibal: 'Banquet: a Cannibal + 5 Villagers.',
     },
     scoring:
-      "Only cards in a set score. A set is worth the sum of its cards' values - doubled in your Day sets, single in your Night sets. Each card counts in one set only. Night sets are arranged for the most points; Day sets for the fewest lone cards.\n" +
-      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf. All the others are Day characters.\n' +
-      'Mob: 5 Villagers (5).\n' +
-      'Vision: a Seer + 3 different Night characters other than a Seer (Witch, Werewolf, Vampire, Alpha Wolf), e.g. Seer, Witch, Werewolf, Vampire (11).\n' +
-      'Dinner: a Werewolf + a Villager (3).\n' +
-      'Potions: a Witch + a Villager + a Werewolf (6).\n' +
-      "Lovers: Cupid + 2 different cards (the two cards' values).\n" +
-      'Pack: the Alpha Wolf + 3 Werewolves (12).\n' +
-      'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter (2 to 6). The Defender is wild: it is worth as much as the card it is with.\n' +
-      'Feast: a Vampire + 3 Villagers (8).\n' +
-      'Sisters: a pair of Sisters (6).\n' +
-      'Hunt: a Hunter + a Werewolf (4).\n' +
-      'Banquet: a Cannibal + 5 Villagers (13).',
+      'You score for every card in a set; lone cards score nothing. Each card counts in one set only. The points below are for your Night sets: your Day sets score double.\n' +
+      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
+      'Mob: 5 Villagers get together in an angry mob (5).\n' +
+      'Dinner: a Werewolf eats a Villager (3).\n' +
+      'Vision: a Seer sees 3 different other Night characters - a Witch, Werewolf, Vampire or Alpha Wolf (11 to 15).\n' +
+      'Potions: a Witch saves a Villager and poisons a Werewolf (6).\n' +
+      "Lovers: Cupid makes 2 different characters fall in love (the two cards' values).\n" +
+      'Pack: the Alpha Wolf gathers 3 Werewolves (12).\n' +
+      'Defend: a Defender guards a Villager, Seer, Witch, Sister or Hunter, and is worth as much as the card it guards (e.g. a Defender and a Sister: 6).\n' +
+      'Feast: a Vampire drinks from 3 Villagers (8).\n' +
+      'Sisters: a pair of Sisters find each other (6).\n' +
+      'Hunt: a Hunter shoots a Werewolf (4).\n' +
+      'Banquet: a Cannibal eats 5 Villagers (13).',
   },
   every: {
     label: 'Every card scores (+ set bonuses)',
@@ -526,8 +528,8 @@ export const WEREWOLF_SCORING = {
     },
     scoring:
       'Every card scores its value, in a set or not: triple in your Day sets, single in your Night sets. A set adds its bonus on top (multiplied the same way). Each card counts in one set only.\n' +
-      'A lone Day card still scores, but another player can use it to complete a set and take it.\n' +
-      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf. All the others are Day characters.\n' +
+      'A lone card still scores, but another player can use it to complete a set and take it.\n' +
+      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
       'Card values: Villager 0, Cupid 0, Seer 1, Sister 1, Witch 2, Werewolf 2, Hunter 2, Alpha Wolf 3, Vampire 4, Cannibal 4; the Defender is worth the best card in its set (nothing alone).\n' +
       'Set bonuses: Mob (5 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Potions (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Pack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Feast (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Hunt (Hunter + Werewolf) +2; Banquet (Cannibal + 5 Villagers) +10.',
   },
@@ -535,25 +537,20 @@ export const WEREWOLF_SCORING = {
 
 const WEREWOLF_TURN = {
   pick:
-    'Setup: everyone gets 3 cards. Four cards are turned face up as the Day cards; the rest form the Night pile.\n' +
-    'On your turn take two actions (the same one twice is fine):\n' +
-    '1. Take one of the four Day cards into your hand - or, as the same action, play it straight to your Night sets (face down). The gap is refilled from the Night pile.\n' +
-    '2. Play a card from your hand face up to your Day sets.\n' +
-    '3. Play a card from your hand face down to your Night sets.\n' +
-    "4. Put a card from your hand, or one of your own lone Day cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
-    'You never draw blind from the Night pile, and there is no swapping.\n' +
-    'Your Day cards are grouped into sets automatically, leaving as few cards alone as possible (and, if there is a choice, the least valuable ones). Grouped sets are safe.\n' +
-    'At the end of your turn you may hold at most 6 cards: discard any extra.',
+    'Take two actions (the same action twice is fine). Each card you take or play is one action:\n' +
+    '1. Take one of the four face-up cards: add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
+    '2. Play a card from your hand face down to your Night sets (on your right).\n' +
+    '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically, leaving as few cards out as possible, and a stacked set is safe. A face-up card in no set is a lone card. On your turn you can also change which cards are in which set, without using an action: drag a card onto the one it should replace.\n' +
+    "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
+    'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
   draw:
-    'Setup: everyone gets 3 cards. Four cards are turned face up as the Day cards; the rest form the Night pile.\n' +
-    'On your turn take two actions (the same one twice is fine):\n' +
-    '1. Draw a card from the Night pile.\n' +
-    '2. Swap a card from your hand for one of the Day cards (yours takes its place).\n' +
-    '3. Play a card face up to your Day sets.\n' +
-    '4. Play a card face down to your Night sets.\n' +
-    "5. Put a card from your hand, or one of your own lone Day cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
-    'Your Day cards are grouped into sets automatically, leaving as few cards alone as possible (and, if there is a choice, the least valuable ones). Grouped sets are safe.\n' +
-    'At the end of your turn you may hold at most 6 cards: discard any extra.',
+    'Take two actions (the same action twice is fine). Each card you draw, swap or play is one action:\n' +
+    '1. Draw a card from the deck.\n' +
+    '2. Swap a card from your hand for one of the face-up cards (yours takes its place).\n' +
+    '3. Play a card from your hand face down to your Night sets (on your right).\n' +
+    '4. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically, leaving as few cards out as possible, and a stacked set is safe. A face-up card in no set is a lone card. On your turn you can also change which cards are in which set, without using an action: drag a card onto the one it should replace.\n' +
+    "5. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
+    'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
 };
 
 const WEREWOLF_COMBOS = [
@@ -586,12 +583,12 @@ function werewolfScoringSet(p, sys) {
 export function werewolfProject() {
   const p = blankProject('Weirdwolves');
   p.theme = 'werewolf';
-  p.description = 'Pick village and werewolf cards from the four face-up Day cards and lay them as sets: face up by Day for more points (but others can finish lone cards and take them), or face down by Night, safe and secret. Two actions a turn; most points when the Night pile runs out wins.';
+  p.description = 'Collect sets of werewolf-village characters from four face-up cards: face down in your Night sets, secret and safe, or face up in your Day sets for double points - where other players can use your lone cards to take a set. Two actions a turn; most points when the deck runs out wins.';
   p.players = { min: 3, max: 4, default: 4 };
   p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT', thumb: 'img/weirdwolves/thumbs/back.webp', thumbSmall: 'img/weirdwolves/thumbs/back-m.webp' };
   p.zones = [
-    { id: 'nightpile', name: 'Night pile', scope: 'shared', layout: 'stack', faceUp: false, visibility: 'public' },
-    { id: 'dayrow', name: 'Day cards', scope: 'shared', layout: 'spread', faceUp: true, visibility: 'public' },
+    { id: 'nightpile', name: 'Deck', scope: 'shared', layout: 'stack', faceUp: false, visibility: 'public' },
+    { id: 'dayrow', name: 'Face-up cards', scope: 'shared', layout: 'spread', faceUp: true, visibility: 'public' },
     { id: 'discard', name: 'Discard pile', scope: 'shared', layout: 'stack', faceUp: true, visibility: 'public' },
     { id: 'hand', name: 'Hand', scope: 'player', layout: 'hand', faceUp: true, visibility: 'owner', builtin: true },
     { id: 'day', name: 'Day sets', scope: 'player', layout: 'spread', faceUp: true, visibility: 'public' },
@@ -626,7 +623,7 @@ export function werewolfProject() {
       // or stays there as their lone card; it can come from your own Day too.
       giveNeedsTrick: false,
       giveFrom: ['hand', 'day'],
-      // Cards are picked only from the four face-up Day cards: into the hand,
+      // Cards are picked only from the four face-up cards: into the hand,
       // or straight to the Night sets as the same action.
       draw: false,
       swap: false,
@@ -634,12 +631,14 @@ export function werewolfProject() {
     },
   };
   p.rules = {
-    overview: 'A village by Day, a hunt by Night. Pick cards from the four face-up Day cards and lay them in front of you as sets: groups of cards that match the rule printed on a card.\nDay sets are laid face up and score more. Your Day cards group themselves into sets; finished sets are safe, but a card left on its own can be used by another player to complete a set - which they then take.\nNight sets are laid face down: they are safe, score single points and stay secret until the end.',
-    objective: 'Have the most points when the Night pile runs out.',
+    intro: 'In the remote villages of the Varkolak Mountains, chaotic spirits play with the lives and sanity of the inhabitants, cursing some to become creatures of the night and blessing others with the powers to fight them. From village to village the spirits collect moments of hope and hunger, desire and destruction, competing to see which can sow the most chaos.',
+    overview: 'A tricksy card game built on the roles loved by players of the social game Werewolves. Collect sets of character cards that fulfil the power of one of the characters - the rule printed on its card - and score for every complete set.\nLay your sets face down as Night sets, secret and safe, or face up as Day sets for double points - but other players can use your face-up cards that are not yet in a set to complete a set and take it.',
+    setup: 'Each player starts with a hand of 3 cards. Four cards are laid face up in the centre of the table; the rest form the deck, which refills any gap among the face-up cards.',
+    objective: '',
     turnRules: WEREWOLF_TURN.pick,
-    endGame: 'The Night pile refills the Day cards. When it runs out, play continues until everyone has had the same number of turns. Then the Night sets are revealed, and the highest total wins.',
+    endGame: 'When the deck runs out, the face-up cards are no longer refilled (the ones left can still be taken). Play goes on until everyone has had the same number of turns. Then the Night sets are revealed, and the player with the most points wins.',
     scoring: '',
-    aiHints: 'A Day card left on its own can be taken by another player; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a Day card straight to your Night is safe and costs only one action. A card you put into another player\'s Day sets that does not complete a set stays there as theirs; a set that needs two of your cards takes two goes. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone Day cards for sets you can complete and take.',
+    aiHints: 'A lone card in your Day sets can be used by another player to take a set; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a face-up card straight to your Night sets is safe and costs only one action. A card you put into another player\'s Day sets that does not complete a set stays there as theirs; a set that needs two of your cards takes two goes. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone cards for sets you can complete and take.',
   };
   const card = (id, name, icon, count, color) => ({
     ...blankCard(p), id, name, icon, count, color, description: '', rules: '', startZone: 'nightpile', stats: { value: 0 },
@@ -680,8 +679,8 @@ export function werewolfProject() {
       { label: WEREWOLF_SCORING.every.label, set: scoring.every },
     ] },
     { id: 'pickup', label: 'Picking up cards', description: 'Where your cards come from.', default: 0, choices: [
-      { label: 'From the four Day cards (into your hand, or straight to Night)', set: { 'automation.sets.draw': false, 'automation.sets.swap': false, 'automation.sets.takeTo': ['hand', 'night'], 'rules.turnRules': WEREWOLF_TURN.pick } },
-      { label: 'Draw from the Night pile, or swap with a Day card (old rules)', set: { 'automation.sets.draw': true, 'automation.sets.swap': true, 'automation.sets.takeTo': [], 'rules.turnRules': WEREWOLF_TURN.draw } },
+      { label: 'From the four face-up cards (into your hand, or straight to Night)', set: { 'automation.sets.draw': false, 'automation.sets.swap': false, 'automation.sets.takeTo': ['hand', 'night'], 'rules.turnRules': WEREWOLF_TURN.pick } },
+      { label: 'Draw from the deck, or swap with a face-up card (old rules)', set: { 'automation.sets.draw': true, 'automation.sets.swap': true, 'automation.sets.takeTo': [], 'rules.turnRules': WEREWOLF_TURN.draw } },
     ] },
     { id: 'actions', label: 'Actions per turn', description: 'How many actions each player takes on their turn.', default: 0, choices: [
       { label: '2 actions (standard)', set: { 'automation.sets.actions': 2 } },
@@ -691,7 +690,7 @@ export function werewolfProject() {
       { label: 'Grouped automatically (fewest lone cards)', set: { 'automation.sets.arrange': 'auto' } },
       { label: 'Stack them yourself', set: { 'automation.sets.arrange': 'manual' } },
     ] },
-    { id: 'end', label: 'When the Night pile runs out', description: 'How the game ends.', default: 0, choices: [
+    { id: 'end', label: 'When the deck runs out', description: 'How the game ends.', default: 0, choices: [
       { label: 'Finish the round (everyone gets equal turns)', set: { 'automation.sets.endWhenEmpty': 'round' } },
       { label: 'Stop after that turn', set: { 'automation.sets.endWhenEmpty': 'now' } },
     ] },

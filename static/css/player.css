@@ -23,6 +23,7 @@ html.pv-html { background: #143f30; }
 .pv-howto summary { cursor: pointer; font-weight: 600; }
 .pv-rules { font-size: 14px; }
 .pv-rules h4 { margin: 12px 0 4px; }
+.pv-rules-intro { font-style: italic; opacity: .85; margin: 0 0 8px; }
 .pv-rules ul { padding-left: 18px; margin: 4px 0; }
 .pv-rules li.sub { list-style: none; }
 .pv-form { display: flex; flex-direction: column; gap: 12px; }

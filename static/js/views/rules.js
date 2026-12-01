@@ -77,7 +77,9 @@ export async function renderRules(root, ctx) {
       section('Automation: legal moves & scoring', 'Optional. Let the test bench check which moves are allowed, keep the score and end the game, so testers and AI players can concentrate on playing.', automationEditor()),
 
       section('Rulebook', 'Write it as you would for a new player. AI seats receive all of this plus the card list.', h('div', { class: 'stack' },
+        field('Story (optional, shown first)', area(project.rules, 'intro', 2, 'Set the scene in a sentence or two.')),
         field('Overview / theme', area(project.rules, 'overview', 3, 'What is the game about?')),
+        field('Set-up', area(project.rules, 'setup', 2, 'What each player starts with, what is on the table.')),
         field('Objective', area(project.rules, 'objective', 2, 'How do you win?')),
         field('What you can do on your turn', area(project.rules, 'turnRules', 7, 'The core rules of play, step by step.')),
         field('When the game ends', area(project.rules, 'endGame', 2, 'e.g. When the draw pile runs out…')),

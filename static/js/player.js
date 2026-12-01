@@ -159,9 +159,10 @@ function rulesContent(project, brief = false) {
   const r = project.rules || {};
   const sec = (title, text) => (text && String(text).trim() ? [h('h4', {}, title), h('p', { class: 'pre' }, text)] : null);
   const auto = describeAutomation(project).filter((l) => !/^Legal-move checking/.test(l));
-  const any = ['overview', 'objective', 'turnRules', 'endGame', 'scoring'].some((k) => r[k]?.trim());
+  const any = ['intro', 'overview', 'setup', 'objective', 'turnRules', 'endGame', 'scoring'].some((k) => r[k]?.trim());
   return h('div', { class: `pv-rules ${brief ? 'brief' : ''}` },
-    sec('The game', r.overview), sec('How to win', r.objective), sec('On your turn', r.turnRules),
+    r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
+    sec('The game', r.overview), sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', r.turnRules),
     [sec('End of the game', r.endGame), sec('Scoring', r.scoring)],
     !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
     !brief && auto.length ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
@@ -647,7 +648,7 @@ function trickGroups(zid, { compact = false } = {}) {
       return el;
     }
     if (own && d && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}` && r.lone.includes(u) && dragOptions(u, 'day').length) {
-      // One of your lone Day cards: it can be put into another player's Day sets.
+      // One of your lone cards: it can be put into another player's Day sets.
       const el = infoOnClick(cardFace(d), d);
       el.dataset.card = u;
       el.classList.add('pv-draggable');
@@ -1093,7 +1094,7 @@ function cheatSheet() {
 }
 
 // ================================================================ drag and drop
-// Hand cards and the face-up Day cards can be dragged to where they go (a tap
+// Hand cards and the four face-up cards can be dragged to where they go (a tap
 // still works: pick the card up, then tap a zone). Pointer events, so a finger
 // works as well as a mouse.
 let drag = null; // { u, from, el, targets: [{ el, option }], sx, sy, moved, over, ghost, tip }
