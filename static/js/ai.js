@@ -221,7 +221,7 @@ Other players' powers: ${st.players.filter((o) => o.id !== pid).map((o) => `${o.
 ${powers}Actions left this turn: ${lm.actionsLeft ?? 0} of ${S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${st.hand.lastSeat != null ? ` The draw pile is empty: the game ends after ${st.players[st.hand.lastSeat].name}'s turn.` : ''}
 ${lm.summary}
 Your hand (${(st.zones[`${pid}.hand`]?.cards || []).length}, limit ${S.handLimit || 'none'}): ${nmList(st.zones[`${pid}.hand`]?.cards || [])}
-Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}
+Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}${(lm.options || []).some((o) => o.reserve) ? `\nTop of the ${deck?.name || 'deck'} (only you can see it; take it like a face-up card): ${nm(lm.options.find((o) => o.reserve).with)}` : ''}
 ${lm.retiring ? `You have too many sets: move one of these (it does not use an action):\n${lm.options.filter((o) => o.kind === 'retire').map((o) => `- ${JSON.stringify(o.action)}: ${o.label}`).join('\n')}\n` : ''}
 Your sets (the best arrangement, worked out by the harness):
 ${mine.zones.map((z) => '- ' + zoneText(pid, z, true)).join('\n')}

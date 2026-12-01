@@ -801,6 +801,19 @@ function zoneView(zid) {
       el.title = lm?.takeCount ? `Take ${lm.takeCount} cards` : 'Draw a card';
       el.addEventListener('click', () => (isAutomated(game) ? act({ type: 'draw' }) : act({ type: 'draw', from: zid })));
     }
+    // A power that sees the top of the deck (Fortune Spirit): take it like a face-up card.
+    const reserve = drawPile && top && !sel && lm?.options && !lm.discarding && lm.options.some((o) => o.kind === 'take' && o.with === top);
+    if (reserve) {
+      el.dataset.card = top;
+      el.classList.add('pv-drawable', 'pv-draggable', 'pv-reserve');
+      el.title = `${cname(top)} (top of the deck - only you can see it): ${dragHint(top, 'market')}`;
+      if (selMarket === top) el.classList.add('picked');
+      el.addEventListener('click', () => { selMarket = selMarket === top ? null : top; sel = null; stackSel = []; render(); });
+      el.addEventListener('pointerdown', (e) => startPress(e, top, 'market', el));
+    } else if (drawPile && top && isSets(game) && isVisibleTo(game, st, top, HUMAN)) {
+      el.classList.add('pv-reserve');
+      el.title = `${cname(top)}: the top of the deck (only you can see it)`;
+    }
     body = h('div', { class: 'pv-pile', style: { '--depth': Math.min(6, Math.ceil(z.cards.length / 8)) }, title: `${z.name}: ${z.cards.length} card${z.cards.length === 1 ? '' : 's'}` }, el,
       isSets(game) && drawPile ? h('span', { class: 'pv-pile-count' }, h('b', {}, z.cards.length), h('small', {}, z.cards.length === 1 ? 'card left' : 'cards left')) : null,
       discard ? h('span', { class: 'pv-pile-count pale' }, h('b', {}, z.cards.length), h('small', {}, 'discarded')) : null);

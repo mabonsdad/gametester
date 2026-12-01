@@ -68,6 +68,7 @@ export function isVisibleTo(project, st, uid, pid) {
   const z = st.zones[c.zone];
   const def = zoneDef(project, z.defId) || {};
   if (def.visibility === 'owner') return (!!pid && z.owner === pid) || (!!st.revealed?.includes(z.defId) && def.layout !== 'hand');
+  if (!c.faceUp && pid && isSets(project) && reserveOf(project, st, pid) === uid) return true; // a power that sees the top of the deck
   if (!c.faceUp) return st.revealed?.includes(z.defId) || false;
   if (def.layout === 'stack') return z.cards[z.cards.length - 1] === uid; // only the top of a pile
   return true;
@@ -1215,7 +1216,9 @@ const SETS_DEFAULTS = {
   // power (fixed ones as given). A power changes the sets for that player only
   // (values, combos, bonus: see compileSets in sets.js); deck: { cardId: n }
   // extra cards shuffled into the draw pile while it is in play; start:
-  // [cardId] cards that player starts with (from the draw pile, on top of the deal).
+  // [cardId] cards that player starts with (from the draw pile, on top of the deal);
+  // reserve: true - that player sees the top card of the draw pile and may
+  // take it as if it were one more face-up card.
   powers: null,
 };
 export const setsCfg = (project) => ({ ...SETS_DEFAULTS, ...(automation(project).sets || {}) });
@@ -1227,6 +1230,13 @@ export function playerPower(project, st, pid) {
   const id = st?.powers?.[pid];
   const list = setsCfg(project).powers?.list;
   return id && Array.isArray(list) ? list.find((x) => x.id === id) || null : null;
+}
+
+// The top card of the draw pile, if pid's power lets them see and take it.
+function reserveOf(project, st, pid) {
+  if (!playerPower(project, st, pid)?.reserve) return null;
+  const deck = st.zones[setsCfg(project).drawZone]?.cards;
+  return deck?.length ? deck[deck.length - 1] : null;
 }
 
 // The compiled set rules for a zone (or, given a player id, for that player):
@@ -1650,16 +1660,24 @@ function setsApply(project, st, a, actor) {
     const theirs = st.cards[a.with];
     const market = st.zones[S.marketZone];
     const dest = resolveZone(st, a.to, actor);
-    if (!theirs || theirs.zone !== S.marketZone) throw new Error(`Take one of the face-up cards in the ${market?.name || 'market'}.`);
+    const reserve = !!theirs && a.with === reserveOf(project, st, actor); // the top of the deck (a power)
+    if (!theirs || (theirs.zone !== S.marketZone && !reserve)) throw new Error(`Take one of the face-up cards in the ${market?.name || 'market'}.`);
     if (!dest || st.zones[dest]?.owner !== actor || !(S.takeTo || []).includes(st.zones[dest].defId)) throw new Error(`A card taken without a swap goes to your ${(S.takeTo || []).map((z) => zoneDef(project, z)?.name).join(' or ') || '(not allowed)'}.`);
     const name = cardName(project, st, a.with);
     placeCard(project, st, a.with, dest);
     const deck = st.zones[S.drawZone];
-    const top = deck?.cards[deck.cards.length - 1];
-    if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
     const zname = zoneDef(project, st.zones[dest].defId)?.name;
     const faceUp = isPublicZone(project, st, dest);
     const into = st.zones[dest].defId === 'hand' ? 'into their hand' : `straight into their ${zname}${faceUp ? '' : ' (face down)'}`;
+    if (reserve) {
+      // Nothing to refill: the next card of the deck is the new top.
+      const text = `${who} took the top card of the ${deck.name} (${playerPower(project, st, actor).name}) ${into}`;
+      log(st, actor, 'take', `${text}: ${name}.`, { publicText: faceUp ? `${text}: ${name}.` : `${text}.`, data: { with: a.with, to: dest, reserve: true } });
+      setsUsed(project, st, actor);
+      return;
+    }
+    const top = deck?.cards[deck.cards.length - 1];
+    if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
     log(st, actor, 'take', `${who} took ${name} from the ${market.name} ${into}${top ? `; ${cardName(project, st, top)} replaces it` : ''}.`, { data: { with: a.with, to: dest, refill: top || null } });
     setsUsed(project, st, actor);
     return;
@@ -2018,6 +2036,8 @@ function setsLegal(project, st, pid, out) {
     if (!st.zones[zid]) continue;
     const into = z === 'hand' ? 'into your hand' : `straight into your ${zoneDef(project, z)?.name}`;
     for (const m of market) out.options.push({ kind: 'take', with: m, to: zid, gain: 0, label: `Take ${nm(m)} from the ${marketName} ${into}`, action: { type: 'take', with: m, to: zid } });
+    const top = reserveOf(project, st, pid);
+    if (top) out.options.push({ kind: 'take', with: top, to: zid, gain: 0, reserve: true, label: `Take ${nm(top)} from the top of the ${st.zones[S.drawZone].name} ${into}`, action: { type: 'take', with: top, to: zid } });
   }
   // Your own lone cards in the give zone can be put into another player's too.
   const ownGiveZ = S.giveZone ? `${pid}.${S.giveZone}` : null;
