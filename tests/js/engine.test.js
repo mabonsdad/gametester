@@ -947,7 +947,7 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
     const hand = st.zones['p1.hand'].cards.map((u) => st.cards[u].defId);
     assert.equal(hand.length, 4, 'the Defender Spirit starts with an extra card');
     assert.ok(hand.includes('defender'));
-    for (const o of ['p2', 'p3', 'p4']) assert.equal(st.zones[`${o}.hand`].cards.length, st.powers[o] === 'vampire' ? 4 : 3);
+    for (const o of ['p2', 'p3', 'p4']) assert.equal(st.zones[`${o}.hand`].cards.length, 3 + (playerPower(p, st, o).start || []).length);
   }
 });
 
@@ -956,9 +956,10 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   const p = applyVariants(base, { spirits: 1 });
   const st = createGame(p, { players: players4, seed: 11 });
   st.powers = { p1: 'cannibal', p2: 'villager', p3: 'defender', p4: 'vampire' };
+  // Any card of that kind not yet in someone's sets (the deck, face-up cards or a hand).
   const put = (def, zone) => {
-    const c = Object.values(st.cards).find((x) => x.defId === def && x.zone === 'nightpile');
-    const z = st.zones.nightpile.cards;
+    const c = Object.values(st.cards).find((x) => x.defId === def && !/\.(day|night)$/.test(x.zone) && x.zone !== zone);
+    const z = st.zones[c.zone].cards;
     z.splice(z.indexOf(c.uid), 1);
     st.zones[zone].cards.push(c.uid);
     c.zone = zone;
@@ -971,11 +972,12 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   put('vampire', 'p4.night'); put('sister', 'p4.night'); put('seer', 'p4.night');
   const total = (pid) => setsBreakdown(p, st, pid).total;
   assert.equal(total('p1'), 18, 'Cannibal + 1 Villager is a Banquet (9), doubled');
-  assert.equal(total('p2'), 7 + 4, 'Dinner +1 after doubling in Day (7); +1 in Night (4)');
+  assert.equal(total('p2'), 8 + 4, 'Dinner +1 before doubling in Day (8); +1 in Night (4)');
   assert.equal(total('p3'), 9, 'Defend is 3 times the card');
   assert.equal(total('p4'), 9, 'a Feast with 2 victims: Vampire 5 + Sister 3 + Seer 1');
   // The same cards score normally for a player without that power.
-  assert.equal(setsCompiled(p, st, 'p2.day').flatOf(['villager']), 1);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.day'), ['werewolf', 'villager']).points, 4);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.day'), ['werewolf', 'villager']).points, 3, 'only for the Villager Spirit');
   assert.equal(matchGroup(setsCompiled(p, st, 'p3.day'), ['cannibal', 'villager']), null);
   // p3 (Defender Spirit) has a lone Villager in Day; p1 (Cannibal Spirit) can take it with a Cannibal.
   const lone = put('villager', 'p3.day');
