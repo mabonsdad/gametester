@@ -558,8 +558,8 @@ const WEREWOLF_TURN = {
 // set-collection settings). Made for the "Sets score" scoring.
 export const WEREWOLF_SPIRITS = [
   { id: 'villager', name: 'Villager Spirit', card: 'villager',
-    text: 'Every set with a Villager in it scores 1 more point (before Day sets are doubled).',
-    bonus: [{ card: 'villager', points: 1 }] },
+    text: 'Every Villager in a set scores 1 more point (before Day sets are doubled): a Mob is worth 10, a Dinner 4.',
+    bonus: [{ card: 'villager', points: 1, perCard: true }] },
   { id: 'hunter', name: 'Hunter Spirit', card: 'hunter',
     text: 'A Villager with a Werewolf becomes a Hunter and scores 2. A Hunt is a Hunter (or a Villager) with a Werewolf or an Alpha Wolf.',
     combos: { bullet: { pattern: 'hunter/villager + werewolf/alpha wolf', values: { villager: 2 } } } },
@@ -572,9 +572,8 @@ export const WEREWOLF_SPIRITS = [
     bonus: [{ card: 'werewolf', points: 1 }],
     combos: { pack: { pattern: 'alpha wolf + 2-3 werewolves' } } },
   { id: 'alpha-wolf', name: 'Alpha Wolf Spirit', card: 'alpha-wolf',
-    text: 'A Pack is an Alpha Wolf and any number of Werewolves (at least one); one Villager may join it and scores as a Werewolf (2). You start with an Alpha Wolf.',
-    combos: { pack: { pattern: 'alpha wolf + 1 or more werewolves + 0-1 villager', values: { villager: 2 } } },
-    start: ['alpha-wolf'] },
+    text: 'A Pack is an Alpha Wolf and any number of Werewolves (at least one); one Villager may join it and scores as a Werewolf (2).',
+    combos: { pack: { pattern: 'alpha wolf + 1 or more werewolves + 0-1 villager', values: { villager: 2 } } } },
   { id: 'cannibal', name: 'Cannibal Spirit', card: 'cannibal',
     text: 'A Banquet is a Cannibal and any number of Villagers (at least one). An extra Cannibal is shuffled into the deck.',
     combos: { banquet: { pattern: 'cannibal + 1 or more villagers' } },
@@ -592,9 +591,8 @@ export const WEREWOLF_SPIRITS = [
     deck: { defender: 1 },
     start: ['defender'] },
   { id: 'witch', name: 'Witch Spirit', card: 'witch',
-    text: 'Potions: a Witch saves any good character (a Villager, Seer, Hunter, Sister, or a Defender worth 3) and poisons any bad one (a Werewolf, Alpha Wolf, Vampire or Cannibal). You start with a Witch.',
-    combos: { potion: { pattern: 'witch + villager/seer/hunter/sister/defender + werewolf/alpha wolf/vampire/cannibal', values: { defender: 3 } } },
-    start: ['witch'] },
+    text: 'Potions: a Witch saves any good character (a Villager, Seer, Hunter, Sister, or a Defender worth 2) and poisons any bad one (a Werewolf, Alpha Wolf, Vampire or Cannibal).',
+    combos: { potion: { pattern: 'witch + villager/seer/hunter/sister/defender + werewolf/alpha wolf/vampire/cannibal', values: { defender: 2 } } } },
 ];
 
 const WEREWOLF_COMBOS = [

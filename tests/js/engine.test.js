@@ -927,6 +927,10 @@ test('sets: ranges ("1 or more", "0-1"), values inside a set and bonuses', () =>
   const day = compileSets(p, S, { power: { bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }, multiplier: 2 });
   assert.equal(bestTricks(day, ['werewolf', 'villager']).total * 2, 7);
   assert.equal(day.flatOf(['werewolf', 'villager']), 1);
+  // Per card: +1 for each Villager in the set.
+  const per = compileSets(p, S, { power: { bonus: [{ card: 'villager', points: 1, perCard: true }] } });
+  assert.equal(matchGroup(per, ['villager', 'villager', 'villager', 'villager', 'villager']).points, 10);
+  assert.equal(matchGroup(per, ['werewolf', 'villager']).points, 4);
 });
 
 test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {

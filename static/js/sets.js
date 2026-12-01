@@ -87,7 +87,8 @@ export function parsePattern(pattern, cards) {
 //   { values: { cupid: 4 },                       card values for this player
 //     combos: { feast: { pattern, points, values }, ... },  changed combos (by id; a new id adds one)
 //     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }
-// A bonus adds points to every set with that card in it; afterMultiplier: the
+// A bonus adds points to every set with that card in it (perCard: for each
+// copy of that card in the set); afterMultiplier: the
 // points are added after the zone's multiplier (pass the zone's `multiplier`).
 const compiled = new Map();
 export function compileSets(project, cfg, { power = null, multiplier = 1 } = {}) {
@@ -115,12 +116,13 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
     combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots });
   }
-  const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier }));
+  const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
+  const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
   const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
   // Points of a set before the zone's multiplier. A bonus added after the
   // multiplier counts here as points / multiplier (so the zone total comes out right);
   // flatOf says how much of the multiplied points came from such bonuses.
-  C.flatOf = (defIds) => bonus.filter((b) => b.after && defIds.includes(b.card)).reduce((a, b) => a + b.points, 0);
+  C.flatOf = (defIds) => bonus.filter((b) => b.after).reduce((a, b) => a + bonusOf(b, defIds), 0);
   C.pointsOf = (cb, defIds) => {
     const key = cb.id + '|' + defIds.slice().sort().join(',');
     if (C.ptsCache.has(key)) return C.ptsCache.get(key);
@@ -133,7 +135,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (cb.points && cb.points !== 'sum') {
       try { pts = Number(runExpr(cb.points, { sum, count: defIds.length })) || 0; } catch { pts = 0; }
     }
-    if (pts > 0) for (const b of bonus) if (defIds.includes(b.card)) pts += b.after ? b.points / m : b.points;
+    if (pts > 0) for (const b of bonus) pts += b.after ? bonusOf(b, defIds) / m : bonusOf(b, defIds);
     C.ptsCache.set(key, pts);
     return pts;
   };
