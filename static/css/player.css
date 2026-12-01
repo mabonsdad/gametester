@@ -507,3 +507,14 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 
 /* ---------- raised hand cards are not cut off at the top */
 .pv-no-top .pv-hand { padding-top: 26px; margin-top: -18px; }
+
+/* Spirit powers: a chip by each player's name; the list in the rules */
+.pv-spirit { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 8px 1px 2px; border-radius: 999px; font: inherit; font-size: 12px; line-height: 1.2; color: inherit; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28); cursor: pointer; vertical-align: middle; white-space: nowrap; }
+.pv-spirit .pv-chipcard { width: 15px; height: 20px; }
+.pv-opp-id .pv-spirit { margin: 2px 0 0; font-size: 11px; }
+.pv-spirit-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 14px; }
+.pv-spirit-row { display: flex; gap: 8px; align-items: flex-start; opacity: .7; }
+.pv-spirit-row.in-play { opacity: 1; }
+.pv-spirit-row .pv-chipcard { width: 26px; height: 35px; flex: none; }
+.pv-spirit-row p { margin: 2px 0 0; }
+.pv-spirit-row .pv-chip { margin-left: 6px; }

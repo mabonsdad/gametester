@@ -907,3 +907,105 @@ test('set collection: arranged sets give way when breaking them up leaves fewer 
   assert.equal(t.lone.length, 0);
   assert.deepEqual(st.stacks['p1.day'], []);
 });
+
+// ------------------------------------------------------------------ player powers (Weirdwolves spirits)
+import { playerPower, setsCompiled } from '../../static/js/engine.js';
+import { matchGroup } from '../../static/js/sets.js';
+
+test('sets: ranges ("1 or more", "0-1"), values inside a set and bonuses', () => {
+  const p = normalizeProject(werewolfProject());
+  const S = p.automation.sets;
+  assert.deepEqual(parsePattern('cannibal + 1 or more villagers', p.cards).slots.map((s) => [s.min, s.max]), [[1, 1], [1, 20]]);
+  assert.deepEqual(parsePattern('alpha wolf + 0-1 villager', p.cards).slots.map((s) => [s.min, s.max]), [[1, 1], [0, 1]]);
+  const C = compileSets(p, S, { power: { combos: { pack: { pattern: 'alpha wolf + 1 or more werewolves + 0-1 villager', values: { villager: 2 } } } } });
+  assert.equal(matchGroup(C, ['alpha-wolf', 'werewolf']).points, 8);
+  assert.equal(matchGroup(C, ['alpha-wolf', 'werewolf', 'villager']).points, 10, 'the Villager scores as a Werewolf');
+  assert.equal(matchGroup(C, ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'only one Villager');
+  assert.equal(matchGroup(C, ['alpha-wolf', 'villager']), null, 'at least one Werewolf');
+  assert.equal(matchGroup(compileSets(p, S), ['alpha-wolf', 'werewolf']), null, 'without the power a Pack needs 3');
+  // A bonus after the multiplier: +1 on a doubled Dinner is 7, not 8.
+  const day = compileSets(p, S, { power: { bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }, multiplier: 2 });
+  assert.equal(bestTricks(day, ['werewolf', 'villager']).total * 2, 7);
+  assert.equal(day.flatOf(['werewolf', 'villager']), 1);
+});
+
+test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
+  const base = normalizeProject(werewolfProject());
+  const off = createGame(applyVariants(base, {}), { players: players4, seed: 3 });
+  assert.equal(off.powers, undefined);
+  assert.equal(Object.keys(off.cards).length, 82);
+  const ids = base.automation.sets.powers.list.map((x) => x.id);
+  const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Defender Spirit/.test(c.label));
+  for (let seed = 1; seed <= 8; seed++) {
+    const p = applyVariants(base, { spirits: pick });
+    const st = createGame(p, { players: players4, seed });
+    assert.equal(st.powers.p1, 'defender', 'your choice');
+    assert.equal(new Set(Object.values(st.powers)).size, 4, 'all different');
+    assert.ok(Object.values(st.powers).every((id) => ids.includes(id)));
+    const extra = Object.values(st.powers).reduce((a, id) => a + Object.values(playerPower(p, st, Object.keys(st.powers).find((k) => st.powers[k] === id)).deck || {}).reduce((x, y) => x + y, 0), 0);
+    assert.equal(Object.keys(st.cards).length, 82 + extra);
+    const hand = st.zones['p1.hand'].cards.map((u) => st.cards[u].defId);
+    assert.equal(hand.length, 4, 'the Defender Spirit starts with an extra card');
+    assert.ok(hand.includes('defender'));
+    for (const o of ['p2', 'p3', 'p4']) assert.equal(st.zones[`${o}.hand`].cards.length, st.powers[o] === 'vampire' ? 4 : 3);
+  }
+});
+
+test('Weirdwolves spirits: each player\'s sets follow their own power, and a thief uses theirs', () => {
+  const base = normalizeProject(werewolfProject());
+  const p = applyVariants(base, { spirits: 1 });
+  const st = createGame(p, { players: players4, seed: 11 });
+  st.powers = { p1: 'cannibal', p2: 'villager', p3: 'defender', p4: 'vampire' };
+  const put = (def, zone) => {
+    const c = Object.values(st.cards).find((x) => x.defId === def && x.zone === 'nightpile');
+    const z = st.zones.nightpile.cards;
+    z.splice(z.indexOf(c.uid), 1);
+    st.zones[zone].cards.push(c.uid);
+    c.zone = zone;
+    c.faceUp = !zone.endsWith('.night');
+    return c.uid;
+  };
+  put('cannibal', 'p1.day'); put('villager', 'p1.day');
+  put('werewolf', 'p2.day'); put('villager', 'p2.day'); put('werewolf', 'p2.night'); put('villager', 'p2.night');
+  put('defender', 'p3.night'); put('sister', 'p3.night');
+  put('vampire', 'p4.night'); put('sister', 'p4.night'); put('seer', 'p4.night');
+  const total = (pid) => setsBreakdown(p, st, pid).total;
+  assert.equal(total('p1'), 18, 'Cannibal + 1 Villager is a Banquet (9), doubled');
+  assert.equal(total('p2'), 7 + 4, 'Dinner +1 after doubling in Day (7); +1 in Night (4)');
+  assert.equal(total('p3'), 9, 'Defend is 3 times the card');
+  assert.equal(total('p4'), 9, 'a Feast with 2 victims: Vampire 5 + Sister 3 + Seer 1');
+  // The same cards score normally for a player without that power.
+  assert.equal(setsCompiled(p, st, 'p2.day').flatOf(['villager']), 1);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p3.day'), ['cannibal', 'villager']), null);
+  // p3 (Defender Spirit) has a lone Villager in Day; p1 (Cannibal Spirit) can take it with a Cannibal.
+  const lone = put('villager', 'p3.day');
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  const c = put('cannibal', 'p1.hand');
+  const take = legalMoves(p, st, 'p1').options.find((o) => o.kind === 'give' && o.card === c && o.victim === 'p3');
+  assert.equal(take.combo, 'Banquet');
+  apply(p, st, take.action);
+  assert.equal(st.cards[lone].zone, 'p1.night');
+  // p2 (no Cannibal power) could not have made a set from that Villager with a Cannibal.
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['cannibal', 'villager']), null);
+});
+
+test('Weirdwolves spirits: whole bot games with spirits keep every card and end', () => {
+  const base = normalizeProject(werewolfProject());
+  for (let seed = 1; seed <= 3; seed++) {
+    const p = applyVariants(base, { spirits: 1 });
+    const st = createGame(p, { players: players4, seed });
+    const n = Object.keys(st.cards).length;
+    let guard = 0;
+    while (st.status === 'playing' && guard++ < 3000) {
+      const pid = activePlayer(st).id;
+      for (const a of setsBotTurn(p, st, pid)) {
+        assert.equal(checkAction(p, st, { ...a, actor: pid }), null, JSON.stringify(a));
+        apply(p, st, { ...a, actor: pid });
+        if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
+      }
+    }
+    assert.equal(st.status, 'ended');
+    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), n);
+    for (const x of st.players) assert.equal(x.counters.score, setsBreakdown(p, st, x.id).total);
+  }
+});

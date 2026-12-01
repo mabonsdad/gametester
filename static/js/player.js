@@ -10,15 +10,15 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, competitors, createGame,
-  describeAutomation, isAutomated, isSets, isShedding, isTricks, isVisibleTo, legalMoves, player, setsBreakdown, setsCfg, shedColours, shedTop,
-  teamOf, zoneTricks,
+  describeAutomation, isAutomated, isSets, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
+  shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
 import { finishTurn, rollAiCatch, takeAiTurn } from './turns.js';
 import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
 import { applyTheme, themeOf } from './themes.js';
-import { compileSets, isWildValue, matchGroup } from './sets.js';
+import { isWildValue, matchGroup } from './sets.js';
 
 const app = document.getElementById('app');
 const HUMAN = 'p1';
@@ -537,6 +537,7 @@ function opponent(p, winners) {
       h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂'),
       h('div', { class: 'pv-opp-id' },
         h('div', { class: 'pv-opp-name' }, p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null),
+        spiritChip(p.id),
         game.counters.length ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
       h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
         Array.from({ length: fan }, (_, i) => h('span', {
@@ -567,6 +568,31 @@ function chipCard(u) {
 // A card's small picture (thumb, and thumbSmall for phones) as CSS variables.
 const absUrl = (path) => new URL(path, document.baseURI).href;
 const thumbStyle = (o) => (o?.thumb ? { '--thumb': `url("${absUrl(o.thumb)}")`, '--thumb-m': `url("${absUrl(o.thumbSmall || o.thumb)}")` } : null);
+
+// A player's power (Weirdwolves spirit): its name, and its card's picture; tap for what it does.
+function spiritChip(pid) {
+  const pw = st && playerPower(game, st, pid);
+  if (!pw) return null;
+  const who = pid === HUMAN ? 'Your power' : `${player(st, pid).name}'s power`;
+  return h('button', {
+    class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
+    onclick: (e) => { e.stopPropagation(); modal(pw.name, h('div', {}, h('p', { class: 'muted small' }, who), h('p', {}, pw.text)), [{ label: 'OK', kind: 'primary' }]); },
+  }, defChip(game.cards.find((c) => c.id === pw.card)), h('span', {}, pw.name));
+}
+
+// Every power in this game and who has it (for the rules).
+function spiritsSection() {
+  if (!st?.powers) return null;
+  const list = setsCfg(game).powers?.list || [];
+  const holder = (id) => st.players.filter((x) => st.powers[x.id] === id).map((x) => (x.id === HUMAN ? 'you' : x.name));
+  return [h('h4', {}, 'Spirit powers'),
+    h('p', { class: 'small muted' }, 'Each player is a spirit with a power over their own sets. To take a set from another player you use your own power.'),
+    h('div', { class: 'pv-spirit-list' }, list.map((pw) => {
+      const who = holder(pw.id);
+      return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, defChip(game.cards.find((c) => c.id === pw.card)),
+        h('div', {}, h('b', {}, pw.name), who.length ? h('span', { class: 'pv-chip gold' }, who.join(', ')) : null, h('p', { class: 'small' }, pw.text)));
+    }))];
+}
 
 // A small card: its thumbnail picture, else its icon, else its art, else initials.
 function defChip(d) {
@@ -663,7 +689,13 @@ function trickGroups(zid, { compact = false } = {}) {
   // Stacking applies to face-up zones that allow it; secret zones are always safe.
   const canStackHere = !cfg?.secret && (r.stacks.length > 0 || (setsCfg(game).stackZones || [setsCfg(game).giveZone]).includes(z.defId));
   const stackOpts = own && myTurn() ? (legalMoves(game, st, HUMAN)?.options || []).filter((o) => o.kind === 'stack' && o.zone === zid) : [];
-  const pts = (t) => `${t.points}${m !== 1 ? ` ×${m} = ${t.points * m}` : ''}`;
+  const Cz = setsCompiled(game, st, zid);
+  const pts = (t) => {
+    const all = Math.round(t.points * m * 100) / 100;
+    const flat = Cz.flatOf ? Cz.flatOf(t.cards.map((u) => st.cards[u].defId)) : 0;
+    if (m === 1) return `${all}`;
+    return flat ? `${(all - flat) / m} ×${m} +${flat} = ${all}` : `${t.points} ×${m} = ${all}`;
+  };
   return h('div', { class: `pv-sets ${compact ? 'compact' : ''}` },
     r.tricks.map((t) => {
       const o = stackOpts.find((x) => x.cards.length === t.cards.length && x.cards.every((u) => t.cards.includes(u)));
@@ -683,7 +715,7 @@ function trickGroups(zid, { compact = false } = {}) {
 
 // The cards chosen to stack: which set they make, and the button that stacks them.
 function stackChooser() {
-  const m = matchGroup(compileSets(game, setsCfg(game)), stackSel.map((u) => st.cards[u].defId));
+  const m = matchGroup(setsCompiled(game, st, st.cards[stackSel[0]]?.zone), stackSel.map((u) => st.cards[u].defId));
   const names = stackSel.map(cname).join(' + ');
   return h('div', { class: 'pv-stack-chooser' },
     h('span', {}, names, ': ', m ? h('b', {}, m.label) : h('i', {}, 'not a set (yet)')),
@@ -916,7 +948,7 @@ function myArea() {
     return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
       mySets(),
       h('div', { class: 'pv-me-info' },
-        h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name)),
+        h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name), spiritChip(HUMAN)),
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
         context ? h('p', { class: 'pv-tip' }, context) : null,
@@ -1043,30 +1075,47 @@ function trickPoints(C, cb) {
     return out;
   };
   let fills = [[]];
+  let open = false; // "1 or more": the points have no top
   for (const s of cb.slots) {
     const next = [];
-    for (const pre of fills) for (const pick of choose([...s.ids], s.count, s.distinct)) next.push([...pre, ...pick]);
-    fills = next.slice(0, 400);
+    const lo = s.min ?? s.count;
+    const hi = Math.min(s.max ?? s.count, lo + 5);
+    if ((s.max ?? s.count) > hi) open = true;
+    for (let k = lo; k <= hi; k++) for (const pre of fills) for (const pick of choose([...s.ids], k, s.distinct)) next.push([...pre, ...pick]);
+    fills = next.filter((f) => f.length).slice(0, 400);
   }
   // Only sets the deck can actually make (no more copies of a card than it has).
   const possible = (ids) => ids.every((id) => ids.filter((x) => x === id).length <= (inDeck[id] ?? 99));
   const pts = fills.filter(possible).map((ids) => C.pointsOf(cb, ids)).filter((n) => n > 0);
-  return pts.length ? [Math.min(...pts), Math.max(...pts)] : null;
+  return pts.length ? [Math.min(...pts), Math.max(...pts), open] : null;
 }
+
+// How many cards a slot takes when it is a range: "1+" or "2-3".
+const slotRange = (s) => ((s.min ?? s.count) === (s.max ?? s.count) ? null : s.max >= 20 ? `${s.min}+` : `${s.min}-${s.max}`);
 
 function cheatSheet() {
   const S = setsCfg(game);
-  const C = compileSets(game, S);
+  const C = setsCompiled(game, st, HUMAN); // your sets: with your power, if you have one
+  const pw = st && playerPower(game, st, HUMAN);
   const byId = Object.fromEntries(game.cards.map((c) => [c.id, c]));
   const chip = (id) => defChip(byId[id]);
   const slotView = (s) => {
     const ids = s.ids ? [...s.ids] : null;
     if (!ids) return h('span', { class: 'pv-cs-slot' }, Array.from({ length: Math.min(s.count, 3) }, () => h('span', { class: 'pv-chipcard any' }, '?')), h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : s.count === 1 ? 'any card' : `any ${s.count}`));
     const one = ids.length === 1 ? chip(ids[0]) : h('span', { class: 'pv-cs-alt' }, ids.map((id, i) => [i ? h('span', { class: 'pv-cs-or' }, 'or') : null, chip(id)]));
+    const many = slotRange(s);
+    if (many) return h('span', { class: 'pv-cs-slot' }, one, h('span', { class: 'pv-cs-x' }, `×${many}`));
     return h('span', { class: 'pv-cs-slot' }, one, s.count > 1 ? h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : `×${s.count}`) : null);
   };
   const zones = (S.zones || []).filter((z) => zoneDef(game, z.zone));
-  const range = (r, m = 1) => (r ? (r[0] === r[1] ? `${r[0] * m}` : `${r[0] * m}-${r[1] * m}`) : null);
+  const range = (r, m = 1, flat = 0) => (r ? (r[2] ? `${r[0] * m + flat}+` : r[0] === r[1] ? `${r[0] * m + flat}` : `${r[0] * m + flat}-${r[1] * m + flat}`) : null);
+  // Points per zone (a bonus added after the multiplier is counted once).
+  const zonePts = (cb, z) => {
+    const m = Number(z.multiplier) || 1;
+    const Cz = setsCompiled(game, st, `${HUMAN}.${z.zone}`);
+    const r = trickPoints(Cz, Cz.combos.find((x) => x.id === cb.id) || cb);
+    return r ? `${S.cardsScore ? '+' : ''}${range(r, m)}` : `sum ×${m}`;
+  };
   const wild = game.cards.filter((c) => isWildValue(c.stats?.[S.valueStat || 'value']));
   const stackable = (Array.isArray(S.stackZones) ? S.stackZones : S.giveZone ? [S.giveZone] : []).map((z) => zoneDef(game, z)?.name).filter(Boolean);
   const secret = zones.filter((z) => z.secret).map((z) => zoneDef(game, z.zone).name);
@@ -1079,11 +1128,12 @@ function cheatSheet() {
         return h('tr', {},
           h('td', { class: 'pv-cs-name' }, cb.label),
           h('td', {}, h('span', { class: 'pv-cs-cards' }, cb.slots.map((s, i) => [i ? h('span', { class: 'pv-cs-plus' }, '+') : null, slotView(s)]))),
-          zones.map((z) => h('td', { class: 'num' }, r ? `${S.cardsScore ? '+' : ''}${range(r, Number(z.multiplier) || 1)}` : `sum ×${Number(z.multiplier) || 1}`)));
+          zones.map((z) => h('td', { class: 'num' }, r ? zonePts(cb, z) : `sum ×${Number(z.multiplier) || 1}`)));
       }))),
     h('div', { class: 'pv-cs-values' }, h('span', { class: 'muted small' }, S.cardsScore ? 'Card values (every card scores):' : 'Card values:'),
-      game.cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('span', {}, isWildValue(c.stats?.[S.valueStat || 'value']) ? 'wild' : String(c.stats?.[S.valueStat || 'value'] ?? 0))))),
+      game.cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('span', {}, C.wild.has(c.id) ? 'wild' : String(C.values[c.id] ?? 0))))),
     h('ul', { class: 'pv-cs-notes' },
+      pw ? h('li', {}, h('b', {}, `You are the ${pw.name}: `), pw.text, ' (included above).') : null,
       h('li', {}, S.cardsScore ? 'Every card scores its value, in a set or not; a set adds its bonus on top. Each card counts in one set.' : 'Only cards in a set score; each card counts in one set.'),
       (S.takeTo || []).length ? h('li', {}, `Pick up only from the ${st?.zones[S.marketZone]?.name || 'face-up cards'}: into your hand${S.takeTo.filter((z) => z !== 'hand').length ? `, or straight to your ${S.takeTo.filter((z) => z !== 'hand').map((z) => zoneDef(game, z)?.name).join(' or ')} as the same action` : ''}.`) : null,
       wild.length ? h('li', {}, `${wild.map((c) => c.name).join(', ')}: wild - worth as much as the best card it is with.`) : null,
@@ -1135,7 +1185,7 @@ function setTargets(x, from) {
   if (!fromHand && from !== 'day') return [];
   const zoneEl = app.querySelector(`.pv-my-zone[data-zone="${zid}"]`);
   if (!zoneEl) return [];
-  const C = compileSets(game, S);
+  const C = setsCompiled(game, st, zid);
   const r = zoneTricks(game, st, zid);
   const stacks = r.stacks.map((t) => t.cards.slice());
   const defOf = (u) => st.cards[u].defId;
@@ -1348,6 +1398,7 @@ function showRules() {
   const cardTypes = game.cards.filter((c) => c.rules || c.stats?.effect);
   modal(`${game.name}: rules`, h('div', {},
     rulesContent(game),
+    spiritsSection(),
     session?.options?.choices && Object.keys(session.options.choices).length ? [h('h4', {}, 'Options in this game'), h('ul', {}, Object.entries(session.options.choices).map(([k, v]) => h('li', {}, `${k}: ${v}`)))] : null,
     cardTypes.length ? [h('h4', {}, 'Special cards'), h('div', { class: 'pv-cardlist' }, cardTypes.map((c) => h('div', { class: 'pv-cardrow' }, cardFace(c, { size: 64 }), h('div', {}, h('b', {}, c.name), h('p', { class: 'small' }, c.rules || c.description)))))] : null),
   [{ label: 'Back to the game', kind: 'primary' }], { wide: true });

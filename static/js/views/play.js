@@ -542,8 +542,9 @@ export async function renderPlay(root, ctx, args) {
         const stackOpts = lm?.options && !isAI(activePlayer(st).controller) ? lm.options.filter((o) => o.kind === 'stack' && o.zone === zid) : [];
         const openTricks = !sc.secret && r.tricks.some((t) => !t.stacked);
         el.append(h('div', { class: 'set-summary small' },
-          r.tricks.length ? r.tricks.map((t) => `${t.stacked ? '🔒' : ''}${t.label} ${t.points}`).join(' · ') : 'no sets yet',
-          ` → ${r.total}${m !== 1 ? ` ×${m} = ${r.total * m}` : ''} pts`,
+          // Points after the zone's multiplier (a power's bonus can be added after it).
+          r.tricks.length ? r.tricks.map((t) => `${t.stacked ? '🔒' : ''}${t.label} ${Math.round(t.points * m * 100) / 100}`).join(' · ') : 'no sets yet',
+          ` → ${Math.round(r.total * m * 100) / 100}${m !== 1 ? ` (×${m})` : ''} pts`,
           r.loose.length ? h('span', { class: 'muted' }, ` · ${r.loose.length} lone`) : null,
           openTricks && r.stacks.length + r.tricks.length ? h('span', { class: 'muted' }, ' · unstacked sets can be taken') : null,
           stackOpts.map((o) => h('button', { class: 'mini stack-btn', title: o.label, onclick: () => commit(o.action) }, `🔒 Stack ${o.label.match(/the (\S+(?: \S+)?) in/)?.[1] || ''}`))));

@@ -7,11 +7,17 @@
 //   "seer + 3 any distinct"       a Seer and three cards of different types
 //   "defender + villager/seer"    a Defender and one Villager or Seer
 //   "cupid + 2 any"               a Cupid and any two cards
+//   "cannibal + 1 or more villagers"   a Cannibal and at least one Villager
+//   "alpha wolf + 0-1 villager"   at most one Villager (a range: 0-1, 2-3, ...)
 // A slot names a card (by name or id, plural allowed), several alternatives
 // separated by "/", "tag:<tag>", or "any". "distinct" (or "different") means
 // the cards in that slot must all be different card types.
 // A combo scores the sum of its cards' value stat, or a formula using
-// `sum` and `count` (e.g. "sum * 2"). A card whose value is "same" (or
+// `sum` and `count` (e.g. "sum * 2"). A combo may give some cards another
+// value inside it (values: { villager: 2 }).
+//
+// Player powers (e.g. Weirdwolves spirits) change the combos for one player:
+// see compileSets. A card whose value is "same" (or
 // "wild" / "copy") is wild: in a trick it is worth as much as the most
 // valuable other card in that trick, so its worth depends on what it is
 // combined (stacked) with.
@@ -47,13 +53,19 @@ export function parsePattern(pattern, cards) {
   const slots = [];
   for (const part of parts) {
     let rest = part;
-    let count = 1;
-    const m = rest.match(/^(\d+)\s*(?:x\s+|×\s*)?(.*)$/i);
-    if (m) { count = Number(m[1]); rest = m[2].trim(); }
+    let min = 1;
+    let max = 1;
+    const m = rest.match(/^(\d+)\s*(?:-\s*(\d+)|(or more))?\s*(?:x\s+|×\s*)?(.*)$/i);
+    if (m) {
+      min = Number(m[1]);
+      max = m[2] ? Number(m[2]) : m[3] ? 20 : min;
+      rest = m[4].trim();
+    }
+    const count = max;
     let distinct = false;
     rest = rest.replace(/\b(distinct|different)\b/gi, () => { distinct = true; return ''; }).replace(/\s+/g, ' ').trim();
     if (!rest || /^(any|cards?|other|others)$/i.test(rest)) rest = 'any';
-    if (count < 1 || count > 20) return { slots: [], error: `"${part}": the number of cards must be 1-20.` };
+    if (max < 1 || max > 20 || min > max) return { slots: [], error: `"${part}": the number of cards must be 1-20 (or a range such as 0-1 or "1 or more").` };
     let ids = null;
     if (rest !== 'any') {
       ids = new Set();
@@ -63,36 +75,65 @@ export function parsePattern(pattern, cards) {
         found.forEach((id) => ids.add(id));
       }
     }
-    slots.push({ count, ids, distinct, text: part });
+    slots.push({ count, min, max, ids, distinct, text: part });
   }
   return { slots, error: '' };
 }
 
 // Compiled combos for a project, cached by their definition.
+//
+// `power` (optional) is one player's power, which changes the combos for that
+// player only:
+//   { values: { cupid: 4 },                       card values for this player
+//     combos: { feast: { pattern, points, values }, ... },  changed combos (by id; a new id adds one)
+//     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }
+// A bonus adds points to every set with that card in it; afterMultiplier: the
+// points are added after the zone's multiplier (pass the zone's `multiplier`).
 const compiled = new Map();
-export function compileSets(project, cfg) {
+export function compileSets(project, cfg, { power = null, multiplier = 1 } = {}) {
   const valueStat = cfg.valueStat || 'value';
-  const sig = JSON.stringify([valueStat, cfg.combos, project.cards.map((c) => [c.id, c.name, c.tags, c.stats?.[valueStat]])]);
+  const pw = power ? { values: power.values || {}, combos: power.combos || {}, bonus: power.bonus || [] } : null;
+  const m = Number(multiplier) || 1;
+  const sig = JSON.stringify([valueStat, cfg.combos, project.cards.map((c) => [c.id, c.name, c.tags, c.stats?.[valueStat]]), pw, pw?.bonus.some((b) => b.afterMultiplier) ? m : 1]);
   if (compiled.has(sig)) return compiled.get(sig);
-  const values = Object.fromEntries(project.cards.map((c) => [c.id, Number(c.stats?.[valueStat]) || 0]));
-  const wild = new Set(project.cards.filter((c) => isWildValue(c.stats?.[valueStat])).map((c) => c.id));
+  const raw = Object.fromEntries(project.cards.map((c) => [c.id, c.stats?.[valueStat]]));
+  if (pw) Object.assign(raw, pw.values);
+  const values = Object.fromEntries(Object.entries(raw).map(([id, v]) => [id, Number(v) || 0]));
+  const wild = new Set(Object.entries(raw).filter(([, v]) => isWildValue(v)).map(([id]) => id));
   const combos = [];
   const errors = [];
-  for (const [i, cb] of (cfg.combos || []).entries()) {
+  const defs = (cfg.combos || []).map((cb, i) => ({ ...cb, id: cb.id || `combo${i + 1}` }));
+  if (pw) {
+    for (const [id, ch] of Object.entries(pw.combos)) {
+      const i = defs.findIndex((d) => d.id === id);
+      if (i >= 0) defs[i] = { ...defs[i], ...ch };
+      else defs.push({ id, ...ch });
+    }
+  }
+  for (const [i, cb] of defs.entries()) {
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
-    combos.push({ id: cb.id || `combo${i + 1}`, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), slots });
+    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots });
   }
-  const C = { combos, errors, values, wild, cache: new Map(), ptsCache: new Map() };
+  const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier }));
+  const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  // Points of a set before the zone's multiplier. A bonus added after the
+  // multiplier counts here as points / multiplier (so the zone total comes out right);
+  // flatOf says how much of the multiplied points came from such bonuses.
+  C.flatOf = (defIds) => bonus.filter((b) => b.after && defIds.includes(b.card)).reduce((a, b) => a + b.points, 0);
   C.pointsOf = (cb, defIds) => {
     const key = cb.id + '|' + defIds.slice().sort().join(',');
     if (C.ptsCache.has(key)) return C.ptsCache.get(key);
-    const top = Math.max(0, ...defIds.filter((d) => !wild.has(d)).map((d) => values[d] || 0));
-    const sum = defIds.reduce((s, d) => s + (wild.has(d) ? top : values[d] || 0), 0);
+    const own = cb.values || {};
+    const isWild = (d) => (d in own ? isWildValue(own[d]) : wild.has(d));
+    const val = (d) => (d in own ? Number(own[d]) || 0 : values[d] || 0);
+    const top = Math.max(0, ...defIds.filter((d) => !isWild(d)).map(val));
+    const sum = defIds.reduce((s, d) => s + (isWild(d) ? top : val(d)), 0);
     let pts = sum;
     if (cb.points && cb.points !== 'sum') {
       try { pts = Number(runExpr(cb.points, { sum, count: defIds.length })) || 0; } catch { pts = 0; }
     }
+    if (pts > 0) for (const b of bonus) if (defIds.includes(b.card)) pts += b.after ? b.points / m : b.points;
     C.ptsCache.set(key, pts);
     return pts;
   };
@@ -110,12 +151,14 @@ function forEachFill(slots, c, must, cb) {
   const chosen = [];
   const rec = (si) => {
     if (si === slots.length) {
-      if (must < 0 || chosen.includes(must)) cb(chosen);
+      if (chosen.length && (must < 0 || chosen.includes(must))) cb(chosen);
       return;
     }
     const s = slots[si];
+    // Each multiset of k cards (min <= k <= max) once: cards are picked in order.
     const pick = (k, from) => {
-      if (k === s.count) { rec(si + 1); return; }
+      if (k >= s.min) rec(si + 1);
+      if (k >= s.max) return;
       for (let p = from; p < s.allowed.length; p++) {
         const i = s.allowed[p];
         if (c[i] <= 0) continue;
@@ -136,8 +179,8 @@ function prepare(C, defIds) {
   for (const d of defIds) counts[idx.get(d)]++;
   const combos = C.combos.map((cb) => ({
     cb,
-    slots: cb.slots.map((s) => ({ count: s.count, distinct: s.distinct, allowed: types.map((_, i) => i).filter((i) => !s.ids || s.ids.has(types[i])) })),
-  })).filter((x) => x.slots.every((s) => s.allowed.length >= (s.distinct ? s.count : 1)));
+    slots: cb.slots.map((s) => ({ count: s.count, min: s.min ?? s.count, max: s.max ?? s.count, distinct: s.distinct, allowed: types.map((_, i) => i).filter((i) => !s.ids || s.ids.has(types[i])) })),
+  })).filter((x) => x.slots.every((s) => s.allowed.length >= (s.distinct ? s.min : Math.min(1, s.min))));
   return { types, idx, counts, combos };
 }
 

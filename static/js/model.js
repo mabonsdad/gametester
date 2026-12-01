@@ -553,6 +553,52 @@ const WEREWOLF_TURN = {
     'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
 };
 
+// Spirit powers (an advanced option): each player is a spirit whose power
+// changes how their sets are made and scored (see `powers` in the engine's
+// set-collection settings). Made for the "Sets score" scoring.
+export const WEREWOLF_SPIRITS = [
+  { id: 'villager', name: 'Villager Spirit', card: 'villager',
+    text: 'Every set with a Villager in it scores 1 more point (added after Day sets are doubled).',
+    bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] },
+  { id: 'hunter', name: 'Hunter Spirit', card: 'hunter',
+    text: 'A Villager with a Werewolf becomes a Hunter and scores 2. A Hunt is a Hunter (or a Villager) with a Werewolf or an Alpha Wolf.',
+    combos: {
+      bullet: { pattern: 'hunter/villager + werewolf/alpha wolf', values: { villager: 2 } },
+      potion: { values: { villager: 2 } },
+    } },
+  { id: 'seer', name: 'Seer Spirit', card: 'seer',
+    text: 'Seers are worth 2. A Vision is a Seer and any 3 different other cards (not another Seer).',
+    values: { seer: 2 },
+    combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
+  { id: 'werewolf', name: 'Werewolf Spirit', card: 'werewolf',
+    text: 'Every set with a Werewolf in it scores 1 more point (before Day sets are doubled). Hunters are worth only 1 to you.',
+    values: { hunter: 1 },
+    bonus: [{ card: 'werewolf', points: 1 }] },
+  { id: 'alpha-wolf', name: 'Alpha Wolf Spirit', card: 'alpha-wolf',
+    text: 'A Pack is an Alpha Wolf and any number of Werewolves (at least one); one Villager may join it and scores as a Werewolf (2). An extra Alpha Wolf is shuffled into the deck.',
+    combos: { pack: { pattern: 'alpha wolf + 1 or more werewolves + 0-1 villager', values: { villager: 2 } } },
+    deck: { 'alpha-wolf': 1 } },
+  { id: 'cannibal', name: 'Cannibal Spirit', card: 'cannibal',
+    text: 'A Banquet is a Cannibal and any number of Villagers (at least one). An extra Cannibal is shuffled into the deck.',
+    combos: { banquet: { pattern: 'cannibal + 1 or more villagers' } },
+    deck: { cannibal: 1 } },
+  { id: 'vampire', name: 'Vampire Spirit', card: 'vampire',
+    text: 'A Feast is a Vampire and 2 or 3 Villagers, Sisters, Hunters or Seers. You start with a Vampire.',
+    combos: { feast: { pattern: 'vampire + 2-3 villager/sister/hunter/seer' } },
+    start: ['vampire'] },
+  { id: 'cupid', name: 'Cupid Spirit', card: 'cupid',
+    text: 'Cupids are worth 4.',
+    values: { cupid: 4 } },
+  { id: 'defender', name: 'Defender Spirit', card: 'defender',
+    text: 'Your Defender is worth twice the card it guards, so a Defend scores 3 times that card. You start with a Defender, and an extra one is shuffled into the deck.',
+    combos: { guard: { points: 'sum * 3 / 2' } },
+    deck: { defender: 1 },
+    start: ['defender'] },
+  { id: 'witch', name: 'Witch Spirit', card: 'witch',
+    text: 'Potions: a Witch saves any good character (a Villager, Seer, Hunter, Sister, or a Defender worth 3) and poisons any bad one (a Werewolf, Alpha Wolf, Vampire or Cannibal).',
+    combos: { potion: { pattern: 'witch + villager/seer/hunter/sister/defender + werewolf/alpha wolf/vampire/cannibal', values: { defender: 3 } } } },
+];
+
 const WEREWOLF_COMBOS = [
   ['mob', 'Mob'], ['vision', 'Vision'], ['hunt', 'Dinner'], ['potion', 'Potions'], ['lovers', 'Lovers'], ['pack', 'Pack'],
   ['guard', 'Defend'], ['feast', 'Feast'], ['sisters', 'Sisters'], ['bullet', 'Hunt'], ['banquet', 'Banquet'],
@@ -628,6 +674,7 @@ export function werewolfProject() {
       draw: false,
       swap: false,
       takeTo: ['hand', 'night'],
+      powers: { mode: 'off', fixed: {}, list: WEREWOLF_SPIRITS.map((x) => JSON.parse(JSON.stringify(x))) },
     },
   };
   p.rules = {
@@ -693,6 +740,11 @@ export function werewolfProject() {
     { id: 'end', label: 'When the deck runs out', description: 'How the game ends.', default: 0, choices: [
       { label: 'Finish the round (everyone gets equal turns)', set: { 'automation.sets.endWhenEmpty': 'round' } },
       { label: 'Stop after that turn', set: { 'automation.sets.endWhenEmpty': 'now' } },
+    ] },
+    { id: 'spirits', label: 'Spirit powers (advanced)', description: 'Each player is a different spirit with its own power over the sets. Made for "Sets score".', default: 0, choices: [
+      { label: 'Off', set: { 'automation.sets.powers.mode': 'off', 'automation.sets.powers.fixed': {} } },
+      { label: 'On: every player gets a random spirit', set: { 'automation.sets.powers.mode': 'random', 'automation.sets.powers.fixed': {} } },
+      ...WEREWOLF_SPIRITS.map((x) => ({ label: `On: you are the ${x.name}`, set: { 'automation.sets.powers.mode': 'random', 'automation.sets.powers.fixed': { p1: x.id } } })),
     ] },
   ];
   return p;

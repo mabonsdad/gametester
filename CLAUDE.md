@@ -37,3 +37,6 @@ put data under the public site bucket: it is world-readable.
 * `python3 -m unittest discover -s tests` and `node --test tests/js/*.test.js`
 * `node --check static/js/**/*.js` for syntax
 * Run `python3 server.py` and drive it with Playwright (Chromium is preinstalled)
+* Weirdwolves spirit balance (bot games, win rate per spirit):
+  `node tools/spirit_balance.mjs 100 1 --json a.json` (run a few copies with
+  different seeds in parallel, then `--merge a.json b.json ...`)

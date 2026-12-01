@@ -191,6 +191,7 @@ export function createGame(project, { players, seed, options } = {}) {
       st.zones[zid].cards.push(id);
     }
   }
+  if (isSets(project)) n += setupPowers(project, st, fallback, n);
   log(st, 'system', 'setup', `New game: ${players.length} players, ${n} cards, seed ${seed}.`);
   st.teams = makeTeams(project, st);
   if (st.teams.length) log(st, 'system', 'setup', `Teams: ${st.teams.map((t) => t.name).join(' vs ')}.`);
@@ -211,6 +212,60 @@ export function createGame(project, { players, seed, options } = {}) {
   if (project.turn.firstPlayer === 'random') st.turn.active = Math.floor(rand(st) * st.players.length);
   startTurn(project, st);
   return st;
+}
+
+// Player powers (set collection): who has which, and the extra cards they
+// bring into the deck. -> the number of cards added
+function setupPowers(project, st, fallback, n) {
+  const P = setsCfg(project).powers;
+  const list = Array.isArray(P?.list) ? P.list.filter((x) => x?.id) : [];
+  if (!P || P.mode !== 'random' || !list.length) return 0;
+  const fixed = P.fixed || {};
+  const free = list.filter((x) => !Object.values(fixed).includes(x.id));
+  shuffleArray(st, free);
+  st.powers = {};
+  for (const p of st.players) {
+    const want = list.find((x) => x.id === fixed[p.id]);
+    st.powers[p.id] = (want || free.shift() || list[Math.floor(rand(st) * list.length)]).id;
+  }
+  let added = 0;
+  for (const p of st.players) {
+    for (const [defId, k] of Object.entries(playerPower(project, st, p.id).deck || {})) {
+      const def = project.cards.find((c) => c.id === defId);
+      if (!def) continue;
+      const zid = st.zones[def.startZone] ? def.startZone : fallback;
+      for (let i = 0; i < (Number(k) || 0); i++) {
+        const id = 'c' + (n + ++added);
+        st.cards[id] = { uid: id, defId, zone: zid, faceUp: !!zoneDef(project, st.zones[zid].defId)?.faceUp };
+        st.zones[zid].cards.push(id);
+      }
+    }
+  }
+  log(st, 'system', 'setup', `Powers: ${st.players.map((p) => `${p.name} - ${playerPower(project, st, p.id).name}`).join('; ')}.`,
+    { data: { powers: { ...st.powers } } });
+  return added;
+}
+
+// After the deal: the cards a player's power lets them start with, from the
+// draw pile (or, if none is left there, the face-up cards, refilled).
+function powerStartCards(project, st) {
+  const S = setsCfg(project);
+  for (const p of st.players) {
+    const pw = playerPower(project, st, p.id);
+    const hand = `${p.id}.hand`;
+    if (!pw?.start?.length || !st.zones[hand]) continue;
+    for (const defId of pw.start) {
+      const find = (zid) => (st.zones[zid]?.cards || []).slice().reverse().find((u) => st.cards[u].defId === defId);
+      let u = find(S.drawZone);
+      if (u) placeCard(project, st, u, hand);
+      else if ((u = find(S.marketZone))) {
+        placeCard(project, st, u, hand);
+        const top = st.zones[S.drawZone]?.cards.at(-1);
+        if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
+      }
+      if (u) log(st, 'system', 'setup', `${p.name} starts with a ${cardName(project, st, u)} (${pw.name}).`, { data: { player: p.id, card: u } });
+    }
+  }
 }
 
 function runSetupStep(project, st, step) {
@@ -1154,12 +1209,42 @@ const SETS_DEFAULTS = {
   // and/or the give zone itself (your own lone cards there).
   giveFrom: ['hand'],
   swap: true, // false: no swapping a hand card for a face-up card
+  // Player powers (e.g. Weirdwolves spirits): { mode: 'off' | 'random',
+  // list: [{ id, name, card, text, values, combos, bonus, deck, start }],
+  // fixed: { p1: '<power id>' } }. With 'random' every player gets a different
+  // power (fixed ones as given). A power changes the sets for that player only
+  // (values, combos, bonus: see compileSets in sets.js); deck: { cardId: n }
+  // extra cards shuffled into the draw pile while it is in play; start:
+  // [cardId] cards that player starts with (from the draw pile, on top of the deal).
+  powers: null,
 };
 export const setsCfg = (project) => ({ ...SETS_DEFAULTS, ...(automation(project).sets || {}) });
-const setsC = (project) => compileSets(project, setsCfg(project));
-export const setsCompiled = setsC;
 const scoreZones = (project) => (setsCfg(project).zones || []).filter((z) => zoneDef(project, z.zone));
 const mult = (z) => Number(z?.multiplier) || 1;
+
+// The power (e.g. Weirdwolves spirit) player pid has in this game, or null.
+export function playerPower(project, st, pid) {
+  const id = st?.powers?.[pid];
+  const list = setsCfg(project).powers?.list;
+  return id && Array.isArray(list) ? list.find((x) => x.id === id) || null : null;
+}
+
+// The compiled set rules for a zone (or, given a player id, for that player):
+// the game's sets, changed by the zone owner's power if they have one.
+function setsC(project, st, where) {
+  const S = setsCfg(project);
+  if (!st?.powers || !where) return compileSets(project, S);
+  const z = st.zones[where];
+  const pid = z ? z.owner : String(where).split('.')[0];
+  const pw = pid && playerPower(project, st, pid);
+  if (!pw) return compileSets(project, S);
+  const sz = z ? scoreZones(project).find((x) => x.zone === z.defId) : null;
+  return compileSets(project, S, { power: pw, multiplier: mult(sz) });
+}
+export const setsCompiled = setsC;
+// The rules a player uses to complete a set in another player's zone and take
+// it: their own, as scored in their capture zone.
+const thiefC = (project, st, pid) => setsC(project, st, `${pid}.${setsCfg(project).captureZone}`);
 
 function scoreZoneOf(project, st, zid) {
   const z = st.zones[zid];
@@ -1180,9 +1265,9 @@ const zoneLimit = (project, st, zid) => {
 const zonePlays = (st, zid) => st.hand.zonePlays?.[zid] || 0;
 // cardsScore: what the cards themselves are worth - wild cards are worth the
 // best other card in their set, and nothing on their own.
-function cardsBase(project, st, uids, tricks) {
+function cardsBase(project, st, uids, tricks, zid) {
   if (!setsCfg(project).cardsScore) return 0;
-  const C = setsC(project);
+  const C = setsC(project, st, zid);
   const inSet = new Map();
   for (const t of tricks) {
     const top = Math.max(0, ...t.cards.filter((u) => !C.wild.has(st.cards[u].defId)).map((u) => C.values[st.cards[u].defId] || 0));
@@ -1203,7 +1288,7 @@ function overSetLimit(project, st, pid) {
 
 // The zone's stacks that are still valid (all cards there, still a trick).
 function zoneStacks(project, st, zid) {
-  const C = setsC(project);
+  const C = setsC(project, st, zid);
   return (st.stacks?.[zid] || []).map((g) => {
     if (!g.length || !g.every((u) => st.cards[u]?.zone === zid)) return null;
     const m = matchGroup(C, g.map((u) => st.cards[u].defId));
@@ -1231,22 +1316,22 @@ export function zoneTricks(project, st, zid) {
     let pins = zoneStacks(project, st, zid);
     let pinned = new Set(pins.flatMap((g) => g.cards));
     let rest = uids.filter((u) => !pinned.has(u));
-    let r = assignCards(bestTricks(setsC(project), rest.map(defOf), 'cover'), rest, defOf);
+    let r = assignCards(bestTricks(setsC(project, st, zid), rest.map(defOf), 'cover'), rest, defOf);
     if (pins.length) {
-      const all = assignCards(bestTricks(setsC(project), uids.map(defOf), 'cover'), uids, defOf);
+      const all = assignCards(bestTricks(setsC(project, st, zid), uids.map(defOf), 'cover'), uids, defOf);
       if (all.loose.length < r.loose.length) { pins = []; pinned = new Set(); rest = uids; r = all; }
     }
     const tricks = [...pins.map((g) => ({ ...g, pinned: true })), ...r.tricks.map((t) => ({ ...t, stacked: true }))];
     const total = pins.reduce((a, g) => a + g.points, 0) + r.total;
-    return { total: total + cardsBase(project, st, uids, tricks), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
+    return { total: total + cardsBase(project, st, uids, tricks, zid), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
   }
   const stacks = zoneStacks(project, st, zid);
   const inStack = new Set(stacks.flatMap((g) => g.cards));
   const lone = uids.filter((u) => !inStack.has(u));
-  const r = assignCards(bestTricks(setsC(project), lone.map(defOf)), lone, defOf);
+  const r = assignCards(bestTricks(setsC(project, st, zid), lone.map(defOf)), lone, defOf);
   const tricks = [...stacks, ...r.tricks.map((t) => ({ ...t, stacked: false }))];
   return {
-    total: stacks.reduce((a, g) => a + g.points, 0) + r.total + cardsBase(project, st, uids, tricks),
+    total: stacks.reduce((a, g) => a + g.points, 0) + r.total + cardsBase(project, st, uids, tricks, zid),
     tricks,
     loose: r.loose,
     lone,
@@ -1257,14 +1342,14 @@ export function zoneTricks(project, st, zid) {
 // Raw points of a zone if card type `add` were played there, optionally
 // stacked as the trick `stackAs` ({ defIds, points }).
 function zonePointsIf(project, st, zid, add, stackAs) {
-  const C = setsC(project);
+  const C = setsC(project, st, zid);
   // cardsScore: the cards' own values (wild cards counted as nothing here).
   const base = setsCfg(project).cardsScore ? [...(st.zones[zid]?.cards || []).map((u) => st.cards[u].defId), ...(add ? [add] : [])].reduce((a, d) => a + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) : 0;
   return base + zonePointsIfSets(project, st, zid, add, stackAs);
 }
 
 function zonePointsIfSets(project, st, zid, add, stackAs) {
-  const C = setsC(project);
+  const C = setsC(project, st, zid);
   if (autoArranged(project, st, zid)) {
     const pins = zoneStacks(project, st, zid);
     const pinned = new Set(pins.flatMap((g) => g.cards));
@@ -1299,7 +1384,7 @@ function stealPlan(project, st, pid, cards, to) {
   if (H.discarding) return { error: 'Discard first.' };
   if (cards.length > left) return { error: `That needs ${cards.length} actions; you have ${left} left (each card you put down is one action).` };
   const lone = zoneTricks(project, st, to).lone;
-  const best = bestTrickUsing(setsC(project), lone.map((u) => st.cards[u].defId), cards.map((u) => st.cards[u].defId));
+  const best = bestTrickUsing(thiefC(project, st, pid), lone.map((u) => st.cards[u].defId), cards.map((u) => st.cards[u].defId));
   if (!best) return { error: `${cards.map((u) => cardName(project, st, u)).join(' and ')} do not complete a set with ${player(st, z.owner).name}'s lone cards.` };
   const pool = lone.slice();
   const need = best.defIds.slice();
@@ -1314,7 +1399,7 @@ function stealPlan(project, st, pid, cards, to) {
 function stealChoices(project, st, pid, max) {
   const S = setsCfg(project);
   if (!S.giveZone || max < 1) return [];
-  const C = setsC(project);
+  const C = thiefC(project, st, pid);
   const hand = st.zones[`${pid}.hand`]?.cards || [];
   const capZ = scoreZones(project).find((z) => z.zone === S.captureZone);
   const out = [];
@@ -1353,7 +1438,7 @@ function stackProblem(project, st, pid, cards) {
   if (autoArranged(project, st, zid) || locking(project, st, zid)) return 'Sets there are grouped automatically - no need to stack them.';
   const lone = zoneTricks(project, st, zid).lone;
   if (cards.some((u) => !lone.includes(u))) return 'Some of those cards are already in a stack.';
-  if (!matchGroup(setsC(project), cards.map((u) => st.cards[u].defId))) return `${cards.map((u) => cardName(project, st, u)).join(', ')} is not a set.`;
+  if (!matchGroup(setsC(project, st, zid), cards.map((u) => st.cards[u].defId))) return `${cards.map((u) => cardName(project, st, u)).join(', ')} is not a set.`;
   return null;
 }
 
@@ -1368,7 +1453,7 @@ function arrangeProblem(project, st, pid, zid, groups) {
   const all = groups.flat();
   if (new Set(all).size !== all.length) return 'A card can be in only one set.';
   if (all.some((u) => !z.cards.includes(u))) return `Those cards are not all in your ${zoneDef(project, z.defId)?.name || 'zone'}.`;
-  const C = setsC(project);
+  const C = setsC(project, st, zid);
   const bad = groups.find((g) => !matchGroup(C, g.map((u) => st.cards[u].defId)));
   if (bad) return `${bad.map((u) => cardName(project, st, u)).join(', ')} is not a set.`;
   return null;
@@ -1380,7 +1465,7 @@ export function setsBreakdown(project, st, pid) {
     const zid = `${pid}.${s.zone}`;
     const r = zoneTricks(project, st, zid);
     // A zone may also score cards in no set: s.lone x their value (not multiplied).
-    const C = setsC(project);
+    const C = setsC(project, st, zid);
     const loneValue = Number(s.lone) > 0 ? r.loose.reduce((a, u) => a + (C.wild.has(st.cards[u].defId) ? 0 : C.values[st.cards[u].defId] || 0), 0) * Number(s.lone) : 0;
     return { zid, defId: s.zone, name: zoneDef(project, s.zone).name, multiplier: mult(s), secret: !!s.secret, raw: r.total, loneValue, points: r.total * mult(s) + loneValue, tricks: r.tricks, loose: r.loose };
   });
@@ -1409,7 +1494,6 @@ function setsRescore(project, st) {
 // move every set whose combo has moveTo (e.g. to the Night sets).
 function setsSettle(project, st) {
   const S = setsCfg(project);
-  const C = setsC(project);
   const moving = new Map((S.combos || []).filter((c) => c.moveTo).map((c, i) => [c.id || `combo${i + 1}`, c.moveTo]));
   for (let round = 0; round < 20; round++) {
     let changed = false;
@@ -1418,7 +1502,7 @@ function setsSettle(project, st) {
       if (locking(project, st, zid)) {
         const lone = zoneTricks(project, st, zid).lone;
         const defOf = (u) => st.cards[u].defId;
-        for (const t of assignCards(bestTricks(C, lone.map(defOf), 'cover'), lone, defOf).tricks) addStack(st, zid, t.cards);
+        for (const t of assignCards(bestTricks(setsC(project, st, zid), lone.map(defOf), 'cover'), lone, defOf).tricks) addStack(st, zid, t.cards);
       }
       if (!moving.size) continue;
       const owner = st.zones[zid].owner;
@@ -1461,6 +1545,7 @@ function startSets(project, st) {
   st.turn.active = nextSeat(project, st, st.dealer);
   st.turn.phase = 0;
   H.firstSeat = st.turn.active;
+  powerStartCards(project, st);
   setsRescore(project, st);
   log(st, 'system', 'turn', `Turn 1: ${activePlayer(st).name}.`);
 }
@@ -1521,7 +1606,7 @@ function setsApply(project, st, a, actor) {
     const why = stackProblem(project, st, actor, a.cards);
     if (why) throw new Error(why);
     const zid = st.cards[a.cards[0]].zone;
-    const m = matchGroup(setsC(project), a.cards.map((u) => st.cards[u].defId));
+    const m = matchGroup(setsC(project, st, zid), a.cards.map((u) => st.cards[u].defId));
     addStack(st, zid, a.cards);
     const zname = zoneDef(project, st.zones[zid].defId)?.name || zid;
     log(st, actor, 'stack', `${who} stacked a ${m.label} (${a.cards.map((u) => cardName(project, st, u)).join(', ')}) in their ${zname}: it is safe now.`,
@@ -1631,7 +1716,7 @@ function setsApply(project, st, a, actor) {
     H.zonePlays[to] = zonePlays(st, to) + 1;
     const before = zoneTricks(project, st, to);
     // "stack": true also stacks the trick this card completes.
-    const stackAs = a.stack && canStack(project, st, to) && !autoArranged(project, st, to) ? bestTrickWith(setsC(project), before.lone.map((u) => st.cards[u].defId), c.defId) : null;
+    const stackAs = a.stack && canStack(project, st, to) && !autoArranged(project, st, to) ? bestTrickWith(setsC(project, st, to), before.lone.map((u) => st.cards[u].defId), c.defId) : null;
     placeCard(project, st, a.card, to);
     if (a.groups) {
       // Played straight into a chosen arrangement of the zone's stacked sets.
@@ -1660,7 +1745,7 @@ function setsApply(project, st, a, actor) {
     return;
   }
   if (zone.owner && zone.owner !== actor && zone.defId === S.giveZone) {
-    const C = setsC(project);
+    const C = thiefC(project, st, actor);
     const loose = zoneTricks(project, st, to).lone; // stacked cards are safe
     const best = bestTrickWith(C, loose.map((u) => st.cards[u].defId), c.defId);
     const victim = player(st, zone.owner).name;
@@ -1819,7 +1904,7 @@ function setsFinish(project, st, reason) {
 function setsLegal(project, st, pid, out) {
   const S = setsCfg(project);
   const H = st.hand;
-  const C = setsC(project);
+  const C = thiefC(project, st, pid); // completing other players' sets uses your own rules
   const hand = st.zones[`${pid}.hand`]?.cards || [];
   const limit = Number(S.handLimit) || 0;
   const nm = (u) => cardName(project, st, u);
@@ -1913,7 +1998,7 @@ function setsLegal(project, st, pid, out) {
       if (cap && zonePlays(st, x.zid) >= cap) return; // already played the most allowed there this turn
       const up = isPublicZone(project, st, x.zid);
       const gain = (zonePointsIf(project, st, x.zid, d) - ownBase[i]) * mult(x.s);
-      const stackAs = canStack(project, st, x.zid) && !locking(project, st, x.zid) ? bestTrickWith(C, ownLone[i], d) : null;
+      const stackAs = canStack(project, st, x.zid) && !locking(project, st, x.zid) ? bestTrickWith(setsC(project, st, x.zid), ownLone[i], d) : null;
       if (stackAs) {
         const g = (zonePointsIf(project, st, x.zid, d, stackAs) - ownBase[i]) * mult(x.s);
         out.options.push({ kind: 'play', card: u, to: x.zid, gain: g, stack: true, label: `Play to your ${zname} and stack the ${stackAs.label} (safe)${g > 0 ? `: +${g}` : ''}`, action: { type: 'move', card: u, to: x.zid, stack: true } });
@@ -2009,7 +2094,7 @@ function checkSets(project, st, action, actor) {
 export function setsBotTurn(project, st, pid) {
   const sim = clone({ ...st, log: [], timeline: [] });
   const out = [];
-  const ctx = botContext(project);
+  const ctx = botContext(project, st, pid);
   for (let k = 0; k < 12; k++) {
     if (sim.status !== 'playing' || activePlayer(sim).id !== pid) break;
     const a = setsBotChoice(project, sim, pid, ctx);
@@ -2021,11 +2106,13 @@ export function setsBotTurn(project, st, pid) {
   return out;
 }
 
-function botContext(project) {
+function botContext(project, st, pid) {
   const total = project.cards.reduce((a, c) => a + (Number(c.count) || 0), 0) || 1;
   // Chance that at least one of the other players holds a card of each type.
   const odds = Object.fromEntries(project.cards.map((c) => [c.id, 1 - (1 - (Number(c.count) || 0) / total) ** 13]));
-  return { C: setsC(project), types: project.cards.map((c) => c.id), odds };
+  // The rules other players would use to take pid's lone cards (each different set once).
+  const thieves = [...new Set((st?.players || []).filter((o) => o.id !== pid).map((o) => thiefC(project, st, o.id)))];
+  return { C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds };
 }
 
 const botSim = (project, st, pid, a) => {
@@ -2039,20 +2126,22 @@ function botExposure(project, st, pid, ctx) {
   const S = setsCfg(project);
   const zid = `${pid}.${S.giveZone}`;
   if (!S.giveZone || !st.zones[zid]) return 0;
-  const { C, types, odds } = ctx;
+  const { types, odds } = ctx;
   const lone = zoneTricks(project, st, zid).lone.map((u) => st.cards[u].defId);
   if (!lone.length) return 0;
-  const base = S.cardsScore ? (ids) => ids.reduce((a, d) => a + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) : () => 0;
   const common = types.slice().sort((a, b) => odds[b] - odds[a]).slice(0, 4);
   let worst = 0;
-  for (const t of types) {
-    const b = bestTrickUsing(C, lone, [t]);
-    if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t]);
-  }
-  if (S.actions > 1) {
-    for (const t of common) for (const u of common) {
-      const b = bestTrickUsing(C, lone, [t, u]);
-      if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t] * odds[u] * 0.7);
+  for (const C of ctx.thieves) {
+    const base = S.cardsScore ? (ids) => ids.reduce((a, d) => a + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) : () => 0;
+    for (const t of types) {
+      const b = bestTrickUsing(C, lone, [t]);
+      if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t]);
+    }
+    if (S.actions > 1) {
+      for (const t of common) for (const u of common) {
+        const b = bestTrickUsing(C, lone, [t, u]);
+        if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t] * odds[u] * 0.7);
+      }
     }
   }
   return worst * 1.6; // the owner loses the cards, another player gains the set
@@ -2063,7 +2152,6 @@ function botExposure(project, st, pid, ctx) {
 // or in the safe zone.
 function botPotential(project, st, pid, ctx, safeZ) {
   const S = setsCfg(project);
-  const { C } = ctx;
   const hand = st.zones[`${pid}.hand`].cards.map((u) => st.cards[u].defId);
   const zones = scoreZones(project);
   const dayZ = `${pid}.${S.giveZone}`;
@@ -2072,7 +2160,7 @@ function botPotential(project, st, pid, ctx, safeZ) {
   if (dayS && st.zones[dayZ]) {
     const lone = zoneTricks(project, st, dayZ).lone.map((u) => st.cards[u].defId);
     const limit = Number(S.zoneLimits?.[S.giveZone]) || 99;
-    for (const t of bestTricks(C, [...lone, ...hand]).tricks) {
+    for (const t of bestTricks(setsC(project, st, dayZ), [...lone, ...hand]).tricks) {
       const pool = lone.slice();
       const k = t.defIds.filter((d) => { const i = pool.indexOf(d); if (i >= 0) { pool.splice(i, 1); return false; } return true; }).length;
       const turns = Math.ceil(k / Math.max(1, Math.min(limit, S.actions || 2)));
@@ -2081,7 +2169,8 @@ function botPotential(project, st, pid, ctx, safeZ) {
   }
   let nightPot = 0;
   const safeS = safeZ && zones.find((z) => `${pid}.${z.zone}` === safeZ);
-  if (safeS) nightPot = bestTricks(C, [...zoneTricks(project, st, safeZ).loose.map((u) => st.cards[u].defId), ...hand]).total * mult(safeS) * 0.8;
+  if (safeS) nightPot = bestTricks(setsC(project, st, safeZ), [...zoneTricks(project, st, safeZ).loose.map((u) => st.cards[u].defId), ...hand]).total * mult(safeS) * 0.8;
+  const C = setsC(project, st, pid);
   const handBase = S.cardsScore ? hand.reduce((a, d) => a + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) : 0;
   return Math.max(dayPot, nightPot) + handBase;
 }
@@ -2094,7 +2183,7 @@ function botValue(project, st, pid, ctx, safeZ) {
   return v;
 }
 
-function setsBotChoice(project, st, pid, ctx = botContext(project)) {
+function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   const lm = legalMoves(project, st, pid);
   if (!lm) return null;
   const zones = scoreZones(project);

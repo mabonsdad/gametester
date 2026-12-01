@@ -7,7 +7,7 @@
 import * as api from './api.js';
 import {
   activePlayer, announcementRules, announcementsDue, automation, cardDef, cardEffects, describeAutomation, isSets, isShedding, isTricks,
-  isVisibleTo, legalMoves, player, resolveZone, setsBotTurn, setsBreakdown, setsCfg, shedTop, teamOf,
+  isVisibleTo, legalMoves, player, playerPower, resolveZone, setsBotTurn, setsBreakdown, setsCfg, shedTop, teamOf,
 } from './engine.js';
 import { zoneDef } from './model.js';
 
@@ -121,13 +121,21 @@ You may only move cards you can see (your own private zones, face-up public card
   const annDoc = anns.length
     ? `\nAnnouncements: to say one, add "announce" to your move action, e.g. {"type":"move","card":"c12","to":"${tricks ? A.tricks.zone : A.shedding?.discardZone || 'discard'}","announce":["${anns[0].id}"]}. Ids: ${anns.map((r) => `${r.id} = "${r.label}" (required when ${r.when}, checked ${r.check === 'beforePlay' ? 'before' : 'after'} your play)`).join('; ')}. Nobody will remind you - forgetting can be penalised.`
     : '';
+  // Player powers (set collection, e.g. Weirdwolves spirits): every possible one.
+  function powersDoc(pr) {
+    const P = setsCfg(pr).powers;
+    if (!isSets(pr) || P?.mode !== 'random' || !(P.list || []).length) return '';
+    return 'Each player has a different power that changes how THEIR OWN sets are made and scored (you are told yours below). '
+      + 'To complete a set in another player\'s zone and take it, you use your own power. The harness applies every power for you.\n'
+      + P.list.map((x) => `- ${x.name}: ${x.text}`).join('\n');
+  }
   return `You are an AI play-tester controlling one seat in a prototype card game running in a test harness.
 Play to win according to the rules, the way a thoughtful human player would. The rules may be incomplete or ambiguous: choose a sensible interpretation, keep playing, and mention the problem in "designerNotes".
 ${harness}
 
 # Game: ${project.name}
 ${project.description || ''}
-${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Set-up', r.setup)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', r.turnRules)}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Strategy hints', r.aiHints)}
+${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Set-up', r.setup)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', r.turnRules)}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Spirit powers', powersDoc(project))}${sec('Strategy hints', r.aiHints)}
 ## Zones
 ${zones}
 ${counters ? `\n## Counters (per player)\n${counters}\n` : ''}
@@ -192,7 +200,7 @@ ${wilds.length ? `For a wild card, add "choose" with one of: ${lm.colours.join('
     const lm = legalMoves(project, st, pid);
     const nmList = (uids) => uids.length ? uids.map(nm).join(', ') : 'none';
     const zoneText = (pidZ, z, mineView) => {
-      const tricks = z.tricks.map((t) => `${t.stacked ? 'STACKED ' : ''}${t.label} [${t.cards.join(' ')}] = ${t.points}`).join('; ') || 'no sets';
+      const tricks = z.tricks.map((t) => `${t.stacked ? 'STACKED ' : ''}${t.label} [${t.cards.join(' ')}] = ${Math.round(t.points * z.multiplier * 100) / 100}${z.multiplier !== 1 ? ` after ×${z.multiplier}` : ''}`).join('; ') || 'no sets';
       const lone = z.tricks.filter((t) => !t.stacked).flatMap((t) => t.cards).concat(z.loose);
       const risk = !z.secret && lone.length ? (mineView ? ' (UNSTACKED, at risk: others can complete sets with these - stack your sets)' : ' (unstacked: you may be able to complete a set with these)') : '';
       return `${z.name} (×${z.multiplier}${z.secret ? ', face down' : ''}): ${tricks}; cards in no set: ${nmList(z.loose)}${risk} → ${z.points} points`;
@@ -205,8 +213,12 @@ ${wilds.length ? `For a wild card, add "choose" with one of: ${lm.colours.join('
     const hits = (lm.options || []).filter((o) => o.gain > 0).map((o) => `- ${JSON.stringify(o.action)}: ${o.label.replace(/^Play/, `play ${nm(o.card)}`)}`);
     const stacks = (lm.options || []).filter((o) => o.kind === 'stack').map((o) => `- ${JSON.stringify(o.action)}: ${o.label}`);
     const deck = st.zones[S.drawZone];
+    const myPower = playerPower(project, st, pid);
+    const powers = myPower ? `Your power: ${myPower.name} - ${myPower.text} Set points below already include it.
+Other players' powers: ${st.players.filter((o) => o.id !== pid).map((o) => `${o.name} ${playerPower(project, st, o.id)?.name || 'none'}`).join(', ')}.
+` : '';
     trickInfo = `
-Actions left this turn: ${lm.actionsLeft ?? 0} of ${S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${st.hand.lastSeat != null ? ` The draw pile is empty: the game ends after ${st.players[st.hand.lastSeat].name}'s turn.` : ''}
+${powers}Actions left this turn: ${lm.actionsLeft ?? 0} of ${S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${st.hand.lastSeat != null ? ` The draw pile is empty: the game ends after ${st.players[st.hand.lastSeat].name}'s turn.` : ''}
 ${lm.summary}
 Your hand (${(st.zones[`${pid}.hand`]?.cards || []).length}, limit ${S.handLimit || 'none'}): ${nmList(st.zones[`${pid}.hand`]?.cards || [])}
 Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}
