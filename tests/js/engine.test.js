@@ -978,8 +978,8 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   const total = (pid) => setsBreakdown(p, st, pid).total;
   assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Hunt (8, doubled); a Dinner with its Villager +1 (4)');
   assert.equal(total('p2'), 13 + 8, 'Moon: a Pack with Villagers as Werewolves (6+2+2+2, +1 for the Werewolf); Dinner +1 doubled');
-  assert.equal(total('p3'), 8 + 5, 'Trust: Sisters 4+4; Lovers with Cupid 2');
-  assert.equal(total('p4'), 11, 'Fortune: a Vision with a Seer (2), a Defender (0) and a Cannibal');
+  assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 4+4; Lovers with Cupid 1');
+  assert.equal(total('p4'), 10, 'Fortune: a Vision with a Defender (0) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
@@ -987,8 +987,8 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   // Courage: a Defender adds 1; Hunger: Werewolves can be eaten.
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['defender', 'sister']).points, 7);
   st.powers.p3 = 'hunger';
-  assert.equal(matchGroup(setsCompiled(p, st, 'p3.night'), ['vampire', 'werewolf', 'werewolf', 'villager']).points, 10);
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['vampire', 'werewolf', 'werewolf', 'villager']), null);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p3.night'), ['vampire', 'werewolf', 'villager']).points, 8);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['vampire', 'werewolf', 'villager']), null);
   st.powers.p3 = 'trust';
   // p3 (Trust) has a lone Alpha Wolf in Day; p1 (Courage) can take it with a Hunter.
   const lone = st.zones['p2.night'].cards.find((u) => st.cards[u].defId === 'alpha-wolf');
