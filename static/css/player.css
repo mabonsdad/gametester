@@ -518,3 +518,7 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-spirit-row .pv-chipcard { width: 26px; height: 35px; flex: none; }
 .pv-spirit-row p { margin: 2px 0 0; }
 .pv-spirit-row .pv-chip { margin-left: 6px; }
+
+/* Fortune Spirit: the top of the deck, seen only by you */
+.pv-pile .pv-reserve { box-shadow: 0 0 0 2px #e9c46a, 0 0 14px rgba(233,196,106,.65); }
+.pv-pile .pv-reserve + .pv-pile-count { opacity: .55; }
