@@ -4,8 +4,8 @@
 //   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json] [--spoilers k]
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
-// --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+bank,
-// spoiler+bank). The table then also shows the win rate by style.
+// --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+nobank,
+// spoiler+nobank). The table then also shows the win rate by style.
 //
 // A 4-player game takes a few seconds; run several copies with different
 // seeds side by side for more games (and merge their --json files with
