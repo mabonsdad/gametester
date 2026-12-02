@@ -190,6 +190,7 @@ function start() {
   } catch (e) {
     return message('This game cannot start yet', h('p', {}, e.message));
   }
+  handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
   const picksText = Object.fromEntries((base.variants || []).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
   session = {
@@ -935,6 +936,7 @@ function myArea() {
   const lm = myTurn() ? legalMoves(game, st, HUMAN) : null;
   const handZ = `${HUMAN}.hand`;
   const cards = sortHand(st.zones[handZ]?.cards || []);
+  noteArrivals(cards);
   const wonZone = isTricks(game) ? `${HUMAN}.${automation(game).tricks.wonZone}` : null;
   const sets = isSets(game) && st.hand;
   const setZones = sets ? setsCfg(game).zones.map((z) => `${HUMAN}.${z.zone}`) : [];
@@ -1013,11 +1015,27 @@ function myArea() {
     handEl);
 }
 
+// Cards that have just come into your hand: they glow and rise for a moment,
+// so a card sorted next to its twin (two Sisters) is not lost behind it.
+let handSeen = null; // the hand at the last render
+const arrived = new Map(); // uid -> time its arrival highlight ends
+function noteArrivals(cards) {
+  const now = Date.now();
+  if (handSeen) for (const u of cards) if (!handSeen.has(u)) arrived.set(u, now + 2000);
+  handSeen = new Set(cards);
+  for (const [u, t] of arrived) if (t < now || !handSeen.has(u)) arrived.delete(u);
+}
+
 function handCard(u, lm, sets) {
   const d = cardDef(game, st, u);
   const el = cardFace(d);
   el.dataset.card = u;
   el.classList.add('pv-card');
+  const until = arrived.get(u);
+  if (until) {
+    el.classList.add('pv-new');
+    el.style.animationDuration = `${Math.max(200, until - Date.now())}ms`; // a redraw does not restart it
+  }
   if (sel === u) el.classList.add('picked');
   if (lm) {
     if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }

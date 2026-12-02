@@ -530,3 +530,11 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* The spirit reminder: one column, yours first */
 .pv-spirit-list.one { grid-template-columns: 1fr; }
 .pv-spirit-row.mine { padding: 6px 8px; border-radius: 8px; background: rgba(242,193,78,.14); }
+
+/* A card that has just come into your hand rises and glows for a moment */
+.pv-hand .pv-card.pv-new { position: relative; z-index: 4; animation: pv-arrive 2s ease-out; }
+@keyframes pv-arrive {
+  0% { transform: translateY(-12%) scale(1.04); box-shadow: 0 0 0 4px #f2c14e, 0 0 26px 6px rgba(242,193,78,.9); }
+  70% { transform: translateY(-8%); box-shadow: 0 0 0 3px #f2c14e, 0 0 18px 4px rgba(242,193,78,.6); }
+  100% { transform: none; box-shadow: 0 0 0 0 rgba(242,193,78,0); }
+}
