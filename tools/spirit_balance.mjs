@@ -1,7 +1,10 @@
 // Weirdwolves spirit balance: quick-bot games with every player a random
 // different spirit, then win rate, score and sets per spirit.
 //
-//   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json]
+//   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json] [--spoilers k]
+//
+// --spoilers k: the first k seats are spoiler bots (the rest quick bots); the
+// table then also shows the win rate by kind of bot.
 //
 // A 4-player game takes a few seconds; run several copies with different
 // seeds side by side for more games (and merge their --json files with
@@ -15,6 +18,7 @@ const { createGame, apply, activePlayer, setsBotTurn, setsBreakdown, clone } = a
 const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const jsonOut = flag('--json');
+const spoilers = Number(flag('--spoilers')) || 0;
 let games = [];
 const mergeAt = args.indexOf('--merge');
 if (mergeAt >= 0) {
@@ -29,7 +33,7 @@ if (mergeAt >= 0) {
     let guard = 0;
     while (st.status === 'playing' && guard++ < 3000) {
       const pid = activePlayer(st).id;
-      for (const a of setsBotTurn(p, st, pid)) {
+      for (const a of setsBotTurn(p, st, pid, Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard')) {
         apply(p, st, { ...a, actor: pid });
         if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
       }
@@ -38,7 +42,7 @@ if (mergeAt >= 0) {
     delete plain.powers; // the same cards scored without any power
     games.push({ seed, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
-      return { spirit: st.powers[x.id], score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)) };
+      return { spirit: st.powers[x.id], bot: Number(x.id.slice(1)) <= spoilers ? 'spoiler' : 'quick', score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)) };
     }) });
     process.stderr.write(`\rgame ${seed - seed0 + 1}/${n}`);
   }
@@ -60,4 +64,16 @@ for (const [sp, rows] of Object.entries(by).sort((a, b) => mean(b[1].map((x) => 
   for (const r of rows) for (const s of r.sets) count[s] = (count[s] || 0) + 1;
   const sets = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${(v / rows.length).toFixed(1)}`).join(', ');
   console.log(`${sp.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)} ${('+' + mean(rows.map((x) => x.score - x.plain)).toFixed(1)).padStart(6)}  ${sets}`);
+}
+
+// By kind of bot, when some seats were spoiler bots.
+const byBot = {};
+for (const g of games) {
+  const top = Math.max(...g.players.map((x) => x.score));
+  const winners = g.players.filter((x) => x.score === top).length;
+  for (const x of g.players) if (x.bot) (byBot[x.bot] ||= []).push({ win: x.score === top ? 1 / winners : 0, score: x.score });
+}
+if (Object.keys(byBot).length > 1) {
+  console.log('\nbot          seats  win%  score');
+  for (const [k, rows] of Object.entries(byBot)) console.log(`${k.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)}`);
 }

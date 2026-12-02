@@ -27,7 +27,7 @@ export async function takeAiTurn(project, st, { ui = {}, onStatus = () => {}, be
   const sets = isSets(project);
   const automated = tricks || shedding || sets;
   // Set-collection turns come in parts: after a draw (or when a discard is due) the seat is asked again.
-  const maxAsks = sets ? (p.controller === 'ai-random' ? 10 : 4) : shedding ? 3 : tricks ? 2 : 1;
+  const maxAsks = sets ? (['ai-random', 'ai-spoiler'].includes(p.controller) ? 10 : 4) : shedding ? 3 : tricks ? 2 : 1;
   const strict = automation(project).enforce === 'strict';
   const act = (a) => apply(project, st, { ...a, actor: a.actor || p.id });
   const myTurn = () => st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turnAtStart;
@@ -107,11 +107,11 @@ export function finishTurn(project, st, p, myTurn = () => st.status === 'playing
     for (let k = 0; k < 12 && myTurn(); k++) {
       const lm = legalMoves(project, st, p.id);
       if (lm.retiring) {
-        const a = setsBotTurn(project, st, p.id)[0];
+        const a = setsBotTurn(project, st, p.id, p.controller === 'ai-spoiler' ? 'spoiler' : 'standard')[0];
         act({ type: 'note', actor: 'system', text: `${p.name} has too many sets; the harness moves one for them.` });
         act(a || lm.options.find((o) => o.kind === 'retire').action);
       } else if (lm.discarding) {
-        const a = setsBotTurn(project, st, p.id)[0];
+        const a = setsBotTurn(project, st, p.id, p.controller === 'ai-spoiler' ? 'spoiler' : 'standard')[0];
         act({ type: 'note', actor: 'system', text: `${p.name} must discard; the harness discards for them.` });
         act(a || { type: 'move', card: st.zones[`${p.id}.hand`].cards[0], to: lm.options[0]?.action.to });
       } else {
