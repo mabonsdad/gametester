@@ -1035,6 +1035,8 @@ function handCard(u, lm, sets) {
   if (until) {
     el.classList.add('pv-new');
     el.style.animationDuration = `${Math.max(200, until - Date.now())}ms`; // a redraw does not restart it
+    // Back into its place in the stack as soon as the glow ends.
+    el.addEventListener('animationend', () => { el.classList.remove('pv-new'); el.style.animationDuration = ''; arrived.delete(u); }, { once: true });
   }
   if (sel === u) el.classList.add('picked');
   if (lm) {
@@ -1421,11 +1423,23 @@ function dragMove(e) {
   drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
 }
 
-function dragEnd() {
+// After a drop the pointer rests on the hand: no card lifts until it moves on.
+function holdHover(x, y) {
+  document.body.classList.add('pv-just-dropped');
+  const release = (e) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) < 6) return;
+    document.body.classList.remove('pv-just-dropped');
+    window.removeEventListener('pointermove', release);
+  };
+  window.addEventListener('pointermove', release);
+}
+
+function dragEnd(e) {
   const d = drag;
   stopDrag();
   if (!d?.moved) return; // a tap: the click handler takes it from here
   noClickUntil = Date.now() + 350;
+  holdHover(e?.clientX ?? 0, e?.clientY ?? 0);
   if (d.over?.option.action) { sel = null; act(d.over.option.action); }
 }
 
