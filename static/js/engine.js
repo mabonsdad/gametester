@@ -2118,10 +2118,12 @@ function checkSets(project, st, action, actor) {
 // and the risk of leaving lone cards where other players can take them.
 // Returns the actions for the rest of the turn, stopping after a blind draw
 // (the drawn card is not known until it is drawn).
-export function setsBotTurn(project, st, pid) {
+// style: 'standard' (the quick bot) or 'spoiler' (the same, plus the
+// spoiling tactics in spoilerValue).
+export function setsBotTurn(project, st, pid, style = 'standard') {
   const sim = clone({ ...st, log: [], timeline: [] });
   const out = [];
-  const ctx = botContext(project, st, pid);
+  const ctx = botContext(project, st, pid, style);
   for (let k = 0; k < 12; k++) {
     if (sim.status !== 'playing' || activePlayer(sim).id !== pid) break;
     const a = setsBotChoice(project, sim, pid, ctx);
@@ -2133,13 +2135,45 @@ export function setsBotTurn(project, st, pid) {
   return out;
 }
 
-function botContext(project, st, pid) {
+function botContext(project, st, pid, style = 'standard') {
   const total = project.cards.reduce((a, c) => a + (Number(c.count) || 0), 0) || 1;
   // Chance that at least one of the other players holds a card of each type.
   const odds = Object.fromEntries(project.cards.map((c) => [c.id, 1 - (1 - (Number(c.count) || 0) / total) ** 13]));
   // The rules other players would use to take pid's lone cards (each different set once).
   const thieves = [...new Set((st?.players || []).filter((o) => o.id !== pid).map((o) => thiefC(project, st, o.id)))];
-  return { C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds };
+  return { C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total };
+}
+
+// The spoiler bot's extra tactics (Weirdwolves cards; nothing for games without them):
+// - a Cupid is kept in hand, to complete Lovers with another player's
+//   valuable lone card and take it (so it is only spent for more than it is worth held);
+// - with an Alpha Wolf and a Vampire in hand (or one in hand and the other
+//   face up), build Dinners (Werewolf + Villager) in Day and hold both until
+//   there are three: then the two together turn them into a Pack and a Feast,
+//   every card safe;
+// - early in the game, Sisters go straight to the Night sets, waiting for a pair.
+function spoilerValue(project, st, pid, ctx) {
+  const S = setsCfg(project);
+  const ids = (zid) => (st.zones[zid]?.cards || []).map((u) => st.cards[u].defId);
+  const hand = ids(`${pid}.hand`);
+  const has = (d) => hand.includes(d);
+  let v = 0;
+  if (has('cupid')) {
+    // Held while there is nothing worth taking; once another player has a lone
+    // card worth more than 1 in their Day, holding it is worth little: use it.
+    const C = setsC(project);
+    const target = st.players.some((o) => o.id !== pid && zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone.some((u) => (C.values[st.cards[u].defId] || 0) > 1));
+    v += target ? 1 : 4;
+  }
+  const market = [...ids(S.marketZone), ...(reserveOf(project, st, pid) ? [st.cards[reserveOf(project, st, pid)].defId] : [])];
+  const reach = (d) => has(d) || market.includes(d);
+  if ((has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
+    const dinners = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.filter((t) => t.id === 'hunt').length;
+    v += 2.5 * Math.min(3, dinners) + (has('alpha-wolf') ? 3 : 0) + (has('vampire') ? 3 : 0);
+  }
+  const deck = st.zones[S.drawZone]?.cards.length || 0;
+  if (deck > ctx.total * 0.4) v += 2.5 * Math.min(2, ids(`${pid}.${S.captureZone}`).filter((d) => d === 'sister').length);
+  return v;
 }
 
 const botSim = (project, st, pid, a) => {
@@ -2207,6 +2241,7 @@ function botValue(project, st, pid, ctx, safeZ) {
   const hand = st.zones[`${pid}.hand`].cards.length;
   let v = b.total + 0.5 * botPotential(project, st, pid, ctx, safeZ) + 0.2 * hand;
   if (st.status === 'playing') v -= botExposure(project, st, pid, ctx);
+  if (ctx.style === 'spoiler' && st.status === 'playing') v += spoilerValue(project, st, pid, ctx);
   return v;
 }
 

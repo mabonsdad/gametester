@@ -1068,3 +1068,47 @@ test('Weirdwolves spirits: whole bot games with spirits keep every card and end'
     for (const x of st.players) assert.equal(x.counters.score, setsBreakdown(p, st, x.id).total);
   }
 });
+
+// ------------------------------------------------------------------ the spoiler bot
+test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha + Vampire, banks Sisters early', () => {
+  const p = normalizeProject(werewolfProject());
+  const scene = (setup) => {
+    const st = createGame(p, { players: players4, seed: 3 });
+    for (const z of ['p1.hand', 'p2.hand', 'p3.hand', 'p4.hand', 'dayrow']) {
+      for (const u of st.zones[z].cards.splice(0)) { st.zones.nightpile.cards.unshift(u); Object.assign(st.cards[u], { zone: 'nightpile', faceUp: false }); }
+    }
+    const put = (def, zone) => {
+      const c = Object.values(st.cards).find((x) => x.defId === def && x.zone === 'nightpile');
+      const z = st.zones.nightpile.cards;
+      z.splice(z.indexOf(c.uid), 1);
+      st.zones[zone].cards.push(c.uid);
+      Object.assign(c, { zone, faceUp: !/\.(night|hand)$/.test(zone) });
+    };
+    setup(put);
+    return st;
+  };
+  const step = (st, a) => `${a.type}:${st.cards[a.card || a.with]?.defId}:${a.to || ''}`;
+  const filler = (put) => ['villager', 'villager', 'werewolf', 'hunter'].forEach((d) => put(d, 'dayrow'));
+  // Another player's lone Alpha Wolf: Cupid (and a Villager) take it as Lovers.
+  let st = scene((put) => { filler(put); ['cupid', 'villager', 'seer'].forEach((d) => put(d, 'p1.hand')); put('alpha-wolf', 'p2.day'); });
+  let acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
+  assert.ok(acts.includes('move:cupid:p2.day'), acts.join(' '));
+  // Alpha Wolf and Vampire in hand: play Werewolf + Villager pairs to Day, hold the two.
+  st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
+  acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
+  assert.deepEqual(acts.sort(), ['move:villager:p1.day', 'move:werewolf:p1.day']);
+  // Three Dinners down: both together make a Pack and a Feast, all safe.
+  st = scene((put) => { filler(put); ['werewolf', 'villager', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.day')); ['alpha-wolf', 'vampire', 'seer'].forEach((d) => put(d, 'p1.hand')); });
+  for (const a of setsBotTurn(p, st, 'p1', 'spoiler')) apply(p, st, { ...a, actor: 'p1' });
+  const r = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(r.tricks.map((t) => t.label).sort(), ['Feast', 'Pack']);
+  assert.equal(r.loose.length, 0);
+  // A Sister face up early in the game goes straight to Night.
+  st = scene((put) => { ['sister', 'villager', 'werewolf', 'seer'].forEach((d) => put(d, 'dayrow')); ['cupid', 'witch', 'hunter'].forEach((d) => put(d, 'p1.hand')); });
+  acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
+  assert.ok(acts.includes('take:sister:p1.night'), acts.join(' '));
+  // The quick bot is unchanged: it does not hold out for the Pack and Feast.
+  st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
+  acts = setsBotTurn(p, st, 'p1').map((a) => step(st, a));
+  assert.notDeepEqual(acts.sort(), ['move:villager:p1.day', 'move:werewolf:p1.day']);
+});

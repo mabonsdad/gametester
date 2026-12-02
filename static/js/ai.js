@@ -13,7 +13,8 @@ import { zoneDef } from './model.js';
 
 export const CONTROLLERS = {
   human: { label: 'Human', ai: false },
-  'ai-random': { label: 'AI: random bot (smoke test)', ai: true },
+  'ai-random': { label: 'AI: quick bot', ai: true },
+  'ai-spoiler': { label: 'AI: spoiler bot (quick bot with spoiling tactics)', ai: true },
   'ai-manual': { label: 'AI: copy/paste prompt (any chatbot)', ai: true },
   'ai-bridge': { label: 'AI: Claude in chat (bridge)', ai: true, server: true },
   'ai-anthropic': { label: 'AI: Claude API', ai: true, server: true },
@@ -336,12 +337,14 @@ export function checkAction(project, st, pid, a) {
 // --------------------------------------------------------------- random bot
 // Not a real player: it just exercises the plumbing. Plays a random hand card
 // to a random shared spread zone (or discard), otherwise draws.
-export function randomBot(project, st, pid) {
+// Set collection: the quick bot, or (style 'spoiler') the spoiler bot.
+export const botStyle = (controller) => (controller === 'ai-spoiler' ? 'spoiler' : 'standard');
+export function randomBot(project, st, pid, style = botStyle(player(st, pid)?.controller)) {
   const lm = legalMoves(project, st, pid);
   // Random bots say required announcements only 60% of the time, so penalties get exercised.
   const say = (card) => announcementsDue(project, st, pid, card).filter(() => Math.random() < 0.6);
   if (lm && isSets(project)) {
-    return { reasoning: 'Quick bot: simple set-collection strategy.', actions: setsBotTurn(project, st, pid), winConfidence: null, experience: '', designerNotes: '' };
+    return { reasoning: style === 'spoiler' ? 'Spoiler bot: quick bot with spoiling tactics.' : 'Quick bot: simple set-collection strategy.', actions: setsBotTurn(project, st, pid, style), winConfidence: null, experience: '', designerNotes: '' };
   }
   if (lm && isShedding(project)) {
     const card = lm.legal[Math.floor(Math.random() * lm.legal.length)];
@@ -378,6 +381,7 @@ export async function requestTurn(project, st, ui, feedback = '') {
   const prompt = buildPrompt(project, st, p.id, feedback);
   switch (p.controller) {
     case 'ai-random':
+    case 'ai-spoiler':
       return { parsed: randomBot(project, st, p.id), prompt };
     case 'ai-manual':
       return { text: await ui.manual(prompt, p), prompt };

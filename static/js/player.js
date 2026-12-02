@@ -34,10 +34,14 @@ let feedTotal = 0;
 let feedSeen = 0;
 const PROVIDERS = {
   random: { label: 'Quick bots', note: 'instant moves, simple tactics' },
+  spoiler: { label: 'Spoiler bots', note: 'quick bots that also play to spoil: they hold a Cupid to take your best lone card, and more' },
+  mixed: { label: 'Mixed bots', note: 'one spoiler bot, the others quick bots' },
   anthropic: { label: 'Claude', note: 'thinks for a few seconds each turn' },
   openai: { label: 'ChatGPT', note: 'thinks for a few seconds each turn' },
 };
-const CONTROLLER = { random: 'ai-random', anthropic: 'ai-anthropic', openai: 'ai-openai' };
+const CONTROLLER = { random: 'ai-random', spoiler: 'ai-spoiler', anthropic: 'ai-anthropic', openai: 'ai-openai' };
+// Spoiler and mixed bots run in the page like the quick bots: offered wherever quick bots are.
+const withBotStyles = (list) => list.flatMap((id) => (id === 'random' ? ['random', 'spoiler', 'mixed'] : [id]));
 const PREFS_KEY = 'cgtb.player';
 
 let base = null; // the project as defined
@@ -82,7 +86,7 @@ async function boot() {
       const r = await api.getSharedGame();
       base = normalizeProject(r.project);
       shareInfo = r.share;
-      providers = r.share.providers?.length ? r.share.providers : ['random'];
+      providers = withBotStyles(r.share.providers?.length ? r.share.providers : ['random']);
       // Card images come through the link's own media route.
       const fix = (u) => (u && u.startsWith('media/') ? `api/play/${token}/media/${u.split('/').pop()}` : u);
       base.cards.forEach((c) => { c.image = fix(c.image); });
@@ -91,7 +95,7 @@ async function boot() {
       if (api.needsLogin()) return message('Please log in to the test bench first', h('a', { class: 'btn primary', href: './' }, 'Go to the test bench'));
       base = normalizeProject(await api.getProject(pid));
       const ai = api.serverInfo()?.ai || {};
-      providers = ['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean);
+      providers = withBotStyles(['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean));
     } else {
       return message('No game selected', h('p', {}, 'Open this page from a project in the test bench, or from a share link.'));
     }
@@ -176,7 +180,11 @@ function start() {
   const opp = theme.opponents.slice(0, n - 1);
   avatars = { [HUMAN]: '🙂' };
   const players = [{ name: choices.name, controller: 'human' }];
-  opp.forEach(([name, emoji], i) => { players.push({ name, controller: CONTROLLER[choices.provider] || 'ai-random' }); avatars[`p${i + 2}`] = emoji; });
+  opp.forEach(([name, emoji], i) => {
+    const controller = choices.provider === 'mixed' ? (i === 0 ? 'ai-spoiler' : 'ai-random') : CONTROLLER[choices.provider] || 'ai-random';
+    players.push({ name, controller });
+    avatars[`p${i + 2}`] = emoji;
+  });
   try {
     st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true } });
   } catch (e) {
