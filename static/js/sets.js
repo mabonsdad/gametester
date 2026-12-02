@@ -85,7 +85,8 @@ export function parsePattern(pattern, cards) {
 // `power` (optional) is one player's power, which changes the combos for that
 // player only:
 //   { values: { cupid: 4 },                       card values for this player
-//     combos: { feast: { pattern, points, values }, ... },  changed combos (by id; a new id adds one)
+//     combos: { feast: { pattern, points, values }, ... },  changed combos (by id; a new id adds one;
+//                                                             { off: true }: this player cannot make it)
 //     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }
 // A bonus adds points to every set with that card in it (perCard: for each
 // copy of that card in the set); afterMultiplier: the
@@ -112,6 +113,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     }
   }
   for (const [i, cb] of defs.entries()) {
+    if (cb.off) continue;
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
     combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots });

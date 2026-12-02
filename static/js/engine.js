@@ -1218,7 +1218,8 @@ const SETS_DEFAULTS = {
   // extra cards shuffled into the draw pile while it is in play; start:
   // [cardId] cards that player starts with (from the draw pile, on top of the deal);
   // reserve: true - that player sees the top card of the draw pile and may
-  // take it as if it were one more face-up card.
+  // take it as if it were one more face-up card; actions: n - that player's
+  // actions per turn. In combos, { off: true } means that player cannot make that set.
   powers: null,
 };
 export const setsCfg = (project) => ({ ...SETS_DEFAULTS, ...(automation(project).sets || {}) });
@@ -1230,6 +1231,12 @@ export function playerPower(project, st, pid) {
   const id = st?.powers?.[pid];
   const list = setsCfg(project).powers?.list;
   return id && Array.isArray(list) ? list.find((x) => x.id === id) || null : null;
+}
+
+// Actions per turn for pid: the game's, unless their power gives another number.
+function actionsOf(project, st, pid) {
+  const n = Number(playerPower(project, st, pid)?.actions);
+  return n > 0 ? n : setsCfg(project).actions;
 }
 
 // The top card of the draw pile, if pid's power lets them see and take it.
@@ -1390,7 +1397,7 @@ function stealPlan(project, st, pid, cards, to) {
   if (!z || !z.owner || z.owner === pid || z.defId !== S.giveZone) return { error: `Steal from another player's ${zoneDef(project, S.giveZone)?.name || 'zone'}.` };
   if (!Array.isArray(cards) || !cards.length || new Set(cards).size !== cards.length) return { error: 'Say which cards from your hand to use ("cards": [ids]).' };
   if (cards.some((u) => st.cards[u]?.zone !== `${pid}.hand`)) return { error: 'Use cards from your own hand.' };
-  const left = Math.max(0, S.actions - H.actionsUsed);
+  const left = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
   if (H.discarding) return { error: 'Discard first.' };
   if (cards.length > left) return { error: `That needs ${cards.length} actions; you have ${left} left (each card you put down is one action).` };
   const lone = zoneTricks(project, st, to).lone;
@@ -1576,7 +1583,7 @@ function setsApply(project, st, a, actor) {
       return;
     }
     if (H.retiring) throw new Error(`Move one of your sets to your ${zoneDef(project, S.captureZone)?.name || 'Night'} first.`);
-    log(st, actor, 'endTurn', `${who} ended their turn${H.actionsUsed < S.actions ? ` after ${H.actionsUsed} action${H.actionsUsed === 1 ? '' : 's'}` : ''}.`);
+    log(st, actor, 'endTurn', `${who} ended their turn${H.actionsUsed < actionsOf(project, st, actor) ? ` after ${H.actionsUsed} action${H.actionsUsed === 1 ? '' : 's'}` : ''}.`);
     setsTurnEnd(project, st, actor);
     return;
   }
@@ -1626,7 +1633,7 @@ function setsApply(project, st, a, actor) {
   }
   const to = a.type === 'move' ? resolveZone(st, a.to, actor) : null;
   if (H.discarding && !(a.type === 'move' && to && to === discardZ)) throw new Error(`Discard down to ${limit} cards first.`);
-  if (!H.discarding && H.actionsUsed >= S.actions) throw new Error('You have no actions left this turn.');
+  if (!H.discarding && H.actionsUsed >= actionsOf(project, st, actor)) throw new Error('You have no actions left this turn.');
   if (a.type === 'draw') {
     if (S.draw === false) throw new Error(`Take one of the face-up cards instead: there is no drawing from the ${st.zones[S.drawZone]?.name || 'draw pile'}.`);
     const deck = st.zones[S.drawZone];
@@ -1799,7 +1806,7 @@ function setsUsed(project, st, actor) {
   H.actionsUsed++;
   setsRescore(project, st);
   noteEmptyPile(project, st);
-  if (H.actionsUsed < S.actions) return;
+  if (H.actionsUsed < actionsOf(project, st, actor)) return;
   const limit = Number(S.handLimit) || 0;
   const n = st.zones[`${actor}.hand`].cards.length;
   if (limit && n > limit) {
@@ -1928,8 +1935,8 @@ function setsLegal(project, st, pid, out) {
   const nm = (u) => cardName(project, st, u);
   const discardZ = resolveZone(st, S.discardZone, pid);
   out.options = [];
-  out.actionsLeft = Math.max(0, S.actions - H.actionsUsed);
-  out.actionsPerTurn = S.actions;
+  out.actionsLeft = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
+  out.actionsPerTurn = actionsOf(project, st, pid);
   out.discarding = !!H.discarding;
   out.handLimit = limit;
   out.target = null;
@@ -2183,7 +2190,7 @@ function botPotential(project, st, pid, ctx, safeZ) {
     for (const t of bestTricks(setsC(project, st, dayZ), [...lone, ...hand]).tricks) {
       const pool = lone.slice();
       const k = t.defIds.filter((d) => { const i = pool.indexOf(d); if (i >= 0) { pool.splice(i, 1); return false; } return true; }).length;
-      const turns = Math.ceil(k / Math.max(1, Math.min(limit, S.actions || 2)));
+      const turns = Math.ceil(k / Math.max(1, Math.min(limit, actionsOf(project, st, pid) || 2)));
       dayPot += t.points * mult(dayS) * 0.8 * 0.55 ** Math.max(0, turns - 1);
     }
   }

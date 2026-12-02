@@ -558,15 +558,15 @@ const WEREWOLF_TURN = {
 // set-collection settings). Made for the "Sets score" scoring.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter',
-    text: 'Every Villager and every Defender in a set scores 1 more point (before Day sets are doubled). A Hunt can be a Hunter with an Alpha Wolf instead of a Werewolf. You start with a Hunter and a Defender, and two extra Hunters are shuffled into the deck.',
+    text: 'Every Villager and every Defender in a set scores 1 more point (before Day sets are doubled). A Hunt can be a Hunter with an Alpha Wolf or a Vampire instead of a Werewolf. You start with a Hunter and a Defender, and an extra Hunter is shuffled into the deck.',
     bonus: [{ card: 'villager', points: 1, perCard: true }, { card: 'defender', points: 1, perCard: true }],
-    combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf' } },
-    deck: { hunter: 2 },
+    combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf/vampire' } },
+    deck: { hunter: 1 },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Fortune Spirit', card: 'seer',
-    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer); a Defender can be one of them but scores 0 there.',
+    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
     reserve: true,
-    combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct', values: { defender: 0 } } } },
+    combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
   { id: 'moon', name: 'Moon Spirit', card: 'alpha-wolf',
     text: 'Every Werewolf in a set scores 1 more point (before Day sets are doubled). In a Pack, Villagers can stand in for Werewolves (scoring 2 each, without the +1). You start with an Alpha Wolf.',
     bonus: [{ card: 'werewolf', points: 1, perCard: true }],
@@ -577,9 +577,13 @@ export const WEREWOLF_SPIRITS = [
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf' }, feast: { pattern: 'vampire + 2 villager/werewolf' } },
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid',
-    text: 'Cupids are worth 1 and Sisters 4. You start with a Cupid and a Sister.',
-    values: { cupid: 1, sister: 4 },
+    text: 'Sisters are worth 4. You start with a Cupid and a Sister.',
+    values: { sister: 4 },
     start: ['cupid', 'sister'] },
+  { id: 'panic', name: 'Panic Spirit', card: 'villager',
+    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards), but you cannot make Vision or Lovers sets.',
+    actions: 3,
+    combos: { vision: { off: true }, lovers: { off: true } } },
 ];
 
 const WEREWOLF_COMBOS = [

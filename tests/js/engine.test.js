@@ -978,12 +978,15 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   const total = (pid) => setsBreakdown(p, st, pid).total;
   assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Hunt (8, doubled); a Dinner with its Villager +1 (4)');
   assert.equal(total('p2'), 13 + 8, 'Moon: a Pack with Villagers as Werewolves (6+2+2+2, +1 for the Werewolf); Dinner +1 doubled');
-  assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 4+4; Lovers with Cupid 1');
-  assert.equal(total('p4'), 10, 'Fortune: a Vision with a Defender (0) and a Cannibal');
+  assert.equal(total('p3'), 8 + 3, 'Trust: Sisters 4+4; Lovers with Cupid 0');
+  assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
   assert.equal(matchGroup(setsCompiled(p, st, 'p3.night'), ['werewolf', 'villager']).points, 3);
+  // Courage: a Hunter can hunt a Vampire.
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['hunter', 'vampire']).points, 7);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'vampire']), null);
   // Courage: a Defender adds 1; Hunger: Werewolves can be eaten.
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['defender', 'sister']).points, 7);
   st.powers.p3 = 'hunger';
@@ -1023,6 +1026,26 @@ test('Weirdwolves spirits: the Fortune Spirit sees and can take the top card of 
   assert.equal(st.zones.nightpile.cards.length, n - 1, 'no refill needed');
   assert.deepEqual(st.zones.dayrow.cards, face, 'the face-up cards stay as they were');
   assert.ok(!st.log.at(-1).publicText.includes(cardDef(p, st, top).name), 'others are not told which card it was');
+});
+
+test('Weirdwolves spirits: the Panic Spirit takes 3 actions but cannot make Vision or Lovers', () => {
+  const base = normalizeProject(werewolfProject());
+  const p = applyVariants(base, { spirits: 1 });
+  const st = createGame(p, { players: players4, seed: 6 });
+  st.powers = { p1: 'panic', p2: 'trust', p3: 'moon', p4: 'hunger' };
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['cupid', 'werewolf', 'villager']), null, 'no Lovers');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['seer', 'witch', 'werewolf', 'vampire']), null, 'no Vision');
+  assert.ok(matchGroup(setsCompiled(p, st, 'p2.night'), ['cupid', 'werewolf', 'villager']), 'others still can');
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  assert.equal(legalMoves(p, st, 'p1').actionsPerTurn, 3);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(activePlayer(st).id, 'p1', `still p1's turn before action ${i + 1}`);
+    const take = legalMoves(p, st, 'p1').options.find((o) => o.kind === 'take' && o.to === 'p1.hand');
+    apply(p, st, { ...take.action, actor: 'p1' });
+  }
+  assert.equal(st.zones['p1.hand'].cards.length, 6, 'three cards picked up');
+  assert.notEqual(activePlayer(st).id, 'p1', 'the turn ends after the third action');
+  assert.equal(legalMoves(p, st, activePlayer(st).id).actionsPerTurn, 2);
 });
 
 test('Weirdwolves spirits: whole bot games with spirits keep every card and end', () => {
