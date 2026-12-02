@@ -477,6 +477,7 @@ test('set collection: actions, swaps, steals, hand limit and the end of the game
 
 test('set collection: whole bot games keep every card and end with equal turns', () => {
   const p = normalizeProject(werewolfProject());
+  p.automation.sets.endWhenEmpty = 'round'; // finish the round
   for (const n of [3, 4]) {
     for (let seed = 1; seed <= 6; seed++) {
       const st = createGame(p, { players: players4.slice(0, n), seed });
@@ -1111,4 +1112,33 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
   st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1').map((a) => step(st, a));
   assert.notDeepEqual(acts.sort(), ['move:villager:p1.day', 'move:werewolf:p1.day']);
+});
+
+test('Weirdwolves: when the deck runs out, everyone gets exactly one last full turn', () => {
+  const p = normalizeProject(werewolfProject());
+  assert.equal(p.automation.sets.endWhenEmpty, 'lastTurn');
+  for (let seed = 1; seed <= 4; seed++) {
+    const st = createGame(p, { players: players4, seed });
+    let emptiedBy = null;
+    const after = {}; // turns each player started after the deck ran out
+    let guard = 0;
+    while (st.status === 'playing' && guard++ < 3000) {
+      const pid = activePlayer(st).id;
+      const turn = st.turn.number;
+      if (emptiedBy) {
+        after[pid] = (after[pid] || 0) + 1;
+        assert.ok(legalMoves(p, st, pid).lastTurn, 'marked as the last turn');
+      } else assert.ok(!legalMoves(p, st, pid).lastTurn);
+      for (const a of setsBotTurn(p, st, pid)) {
+        apply(p, st, { ...a, actor: pid });
+        if (!emptiedBy && st.hand.lastSeat != null) emptiedBy = pid;
+        if (st.status !== 'playing' || activePlayer(st).id !== pid || st.turn.number !== turn) break;
+      }
+      if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
+    }
+    assert.equal(st.status, 'ended');
+    assert.ok(emptiedBy);
+    assert.deepEqual(Object.values(after).sort(), [1, 1, 1, 1], `one turn each after the deck ran out: ${JSON.stringify(after)}`);
+    assert.ok(st.log.some((l) => l.type === 'final' && /one last turn/.test(l.text)));
+  }
 });

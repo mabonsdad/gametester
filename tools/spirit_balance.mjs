@@ -3,8 +3,9 @@
 //
 //   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json] [--spoilers k]
 //
-// --spoilers k: the first k seats are spoiler bots (the rest quick bots); the
-// table then also shows the win rate by kind of bot.
+// --spoilers k: the first k seats are spoiler bots (the rest quick bots);
+// --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+nobank,
+// spoiler+nobank). The table then also shows the win rate by style.
 //
 // A 4-player game takes a few seconds; run several copies with different
 // seeds side by side for more games (and merge their --json files with
@@ -19,6 +20,8 @@ const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const jsonOut = flag('--json');
 const spoilers = Number(flag('--spoilers')) || 0;
+const styles = (flag('--styles') || '').split(',').filter(Boolean);
+const styleOf = (pid) => styles[Number(pid.slice(1)) - 1] || (Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard');
 let games = [];
 const mergeAt = args.indexOf('--merge');
 if (mergeAt >= 0) {
@@ -33,7 +36,7 @@ if (mergeAt >= 0) {
     let guard = 0;
     while (st.status === 'playing' && guard++ < 3000) {
       const pid = activePlayer(st).id;
-      for (const a of setsBotTurn(p, st, pid, Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard')) {
+      for (const a of setsBotTurn(p, st, pid, styleOf(pid))) {
         apply(p, st, { ...a, actor: pid });
         if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
       }
@@ -42,7 +45,7 @@ if (mergeAt >= 0) {
     delete plain.powers; // the same cards scored without any power
     games.push({ seed, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
-      return { spirit: st.powers[x.id], bot: Number(x.id.slice(1)) <= spoilers ? 'spoiler' : 'quick', score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)) };
+      return { spirit: st.powers[x.id], bot: styleOf(x.id), score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)) };
     }) });
     process.stderr.write(`\rgame ${seed - seed0 + 1}/${n}`);
   }

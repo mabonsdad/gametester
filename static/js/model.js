@@ -98,7 +98,7 @@ export function defaultAutomation() {
       giveNeedsTrick: true,
       counter: 'score',
       combos: [], // { id, label, pattern: 'werewolf + villager', points: '' (sum of values) | formula using sum, count }
-      endWhenEmpty: 'round', // round | now | off
+      endWhenEmpty: 'round', // lastTurn (everyone one more turn) | round | now | off
       arrange: 'manual', // stackable zones: 'auto' groups tricks automatically, 'manual' = players stack them
     },
     announcements: [], // { id, label, check, when, ifMissed, penaltyDraw, penaltyCounter, penaltyAmount, aiCatch, remind }
@@ -586,6 +586,12 @@ export const WEREWOLF_SPIRITS = [
     combos: { vision: { off: true }, lovers: { off: true } } },
 ];
 
+const WEREWOLF_END = {
+  lastTurn: 'When the deck runs out, the face-up cards are no longer refilled (the ones left can still be taken), and everyone gets one last full turn, ending with the player who took the last card. Then the Night sets are revealed, and the player with the most points wins.',
+  round: 'When the deck runs out, the face-up cards are no longer refilled (the ones left can still be taken). Play goes on until everyone has had the same number of turns. Then the Night sets are revealed, and the player with the most points wins.',
+  now: 'When the deck runs out, the game ends after that turn. The Night sets are revealed, and the player with the most points wins.',
+};
+
 const WEREWOLF_COMBOS = [
   ['mob', 'Mob'], ['vision', 'Vision'], ['hunt', 'Dinner'], ['potion', 'Potions'], ['lovers', 'Lovers'], ['pack', 'Pack'],
   ['guard', 'Defend'], ['feast', 'Feast'], ['sisters', 'Sisters'], ['bullet', 'Hunt'], ['banquet', 'Banquet'],
@@ -650,7 +656,7 @@ export function werewolfProject() {
       giveZone: 'day',
       captureZone: 'night',
       combos: WEREWOLF_COMBOS.map(([id, label]) => ({ id, label, pattern: '', points: '' })),
-      endWhenEmpty: 'round',
+      endWhenEmpty: 'lastTurn',
       arrange: 'auto',
       // A card put into another player's Day sets takes the set it completes,
       // or stays there as their lone card; it can come from your own Day too.
@@ -670,7 +676,7 @@ export function werewolfProject() {
     setup: 'Each player starts with a hand of 3 cards. Four cards are laid face up in the centre of the table; the rest form the deck, which refills any gap among the face-up cards.',
     objective: '',
     turnRules: WEREWOLF_TURN.pick,
-    endGame: 'When the deck runs out, the face-up cards are no longer refilled (the ones left can still be taken). Play goes on until everyone has had the same number of turns. Then the Night sets are revealed, and the player with the most points wins.',
+    endGame: WEREWOLF_END.lastTurn,
     scoring: '',
     aiHints: 'A lone card in your Day sets can be used by another player to take a set; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a face-up card straight to your Night sets is safe and costs only one action. A card you put into another player\'s Day sets that does not complete a set stays there as theirs; a set that needs two of your cards takes two goes. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone cards for sets you can complete and take.',
   };
@@ -725,8 +731,9 @@ export function werewolfProject() {
       { label: 'Stack them yourself', set: { 'automation.sets.arrange': 'manual' } },
     ] },
     { id: 'end', label: 'When the deck runs out', description: 'How the game ends.', default: 0, choices: [
-      { label: 'Finish the round (everyone gets equal turns)', set: { 'automation.sets.endWhenEmpty': 'round' } },
-      { label: 'Stop after that turn', set: { 'automation.sets.endWhenEmpty': 'now' } },
+      { label: 'Everyone gets one last turn', set: { 'automation.sets.endWhenEmpty': 'lastTurn', 'rules.endGame': WEREWOLF_END.lastTurn } },
+      { label: 'Finish the round (everyone gets equal turns)', set: { 'automation.sets.endWhenEmpty': 'round', 'rules.endGame': WEREWOLF_END.round } },
+      { label: 'Stop after that turn', set: { 'automation.sets.endWhenEmpty': 'now', 'rules.endGame': WEREWOLF_END.now } },
     ] },
     { id: 'spirits', label: 'Spirit powers (advanced)', description: 'Each player is a different spirit with its own power. Made for "Sets score".', default: 0, choices: [
       { label: 'Off', set: { 'automation.sets.powers.mode': 'off', 'automation.sets.powers.fixed': {} } },

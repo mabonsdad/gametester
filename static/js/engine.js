@@ -1851,6 +1851,16 @@ function noteEmptyPile(project, st) {
     log(st, 'system', 'final', `The ${deck.name} is empty: the game ends after this turn.`);
     return;
   }
+  if (S.endWhenEmpty === 'lastTurn') {
+    // This turn finishes; then every player has one last full turn, ending
+    // with the one who took the last card.
+    H.lastSeat = st.turn.active;
+    H.lastLap = true;
+    H.emptyTurn = st.turn.number;
+    const next = st.players[nextSeat(project, st, st.turn.active)];
+    log(st, 'system', 'final', `The ${deck.name} is empty! Everyone gets one last turn, starting with ${next.name} and ending with ${activePlayer(st).name}.`);
+    return;
+  }
   H.lastSeat = nextSeat(project, st, H.firstSeat, -1);
   const last = st.players[H.lastSeat];
   log(st, 'system', 'final', `The ${deck.name} is empty! ${last.id === activePlayer(st).id ? 'This is the last turn' : `Play goes on until ${last.name} has had a turn`}, so everyone has the same number of turns.`);
@@ -1860,8 +1870,11 @@ function setsAdvance(project, st) {
   const H = st.hand;
   snapshotTimeline(st);
   if (H.lastSeat != null && st.turn.active === H.lastSeat) {
-    setsFinish(project, st, `the ${st.zones[setsCfg(project).drawZone]?.name || 'draw pile'} ran out`);
-    return;
+    if (H.lastLap) H.lastLap = false; // the deck ran out this turn: everyone gets one more
+    else {
+      setsFinish(project, st, `the ${st.zones[setsCfg(project).drawZone]?.name || 'draw pile'} ran out`);
+      return;
+    }
   }
   for (const r of automation(project).endWhen || []) {
     if (r.at !== 'turnEnd' || !r.expr) continue;
@@ -1874,7 +1887,15 @@ function setsAdvance(project, st) {
   st.turn.active = nextSeat(project, st, st.turn.active);
   if (st.turn.active === H.firstSeat) villageVote(project, st);
   st.turn.number++;
-  log(st, 'system', 'turn', `Turn ${st.turn.number}: ${activePlayer(st).name}.`);
+  log(st, 'system', 'turn', `Turn ${st.turn.number}: ${activePlayer(st).name}${lastTurnFor(project, st) ? ' - their last turn' : ''}.`);
+}
+
+// Is this the active player's last turn (the draw pile has run out)?
+export function lastTurnFor(project, st) {
+  const H = st.hand;
+  if (!isSets(project) || !H || H.lastSeat == null || st.status !== 'playing') return false;
+  if (setsCfg(project).endWhenEmpty === 'lastTurn') return st.turn.number > H.emptyTurn;
+  return true;
 }
 
 // The end of a round: the Day leader's best Day set is moved to their Night.
@@ -1935,6 +1956,7 @@ function setsLegal(project, st, pid, out) {
   const nm = (u) => cardName(project, st, u);
   const discardZ = resolveZone(st, S.discardZone, pid);
   out.options = [];
+  out.lastTurn = lastTurnFor(project, st);
   out.actionsLeft = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
   out.actionsPerTurn = actionsOf(project, st, pid);
   out.discarding = !!H.discarding;
@@ -2119,7 +2141,8 @@ function checkSets(project, st, action, actor) {
 // Returns the actions for the rest of the turn, stopping after a blind draw
 // (the drawn card is not known until it is drawn).
 // style: 'standard' (the quick bot) or 'spoiler' (the same, plus the
-// spoiling tactics in spoilerValue).
+// spoiling tactics in spoilerValue). Both bank valuable cards in the safe
+// zone to finish their sets later (bankValue); '+nobank' turns that off.
 export function setsBotTurn(project, st, pid, style = 'standard') {
   const sim = clone({ ...st, log: [], timeline: [] });
   const out = [];
@@ -2141,7 +2164,38 @@ function botContext(project, st, pid, style = 'standard') {
   const odds = Object.fromEntries(project.cards.map((c) => [c.id, 1 - (1 - (Number(c.count) || 0) / total) ** 13]));
   // The rules other players would use to take pid's lone cards (each different set once).
   const thieves = [...new Set((st?.players || []).filter((o) => o.id !== pid).map((o) => thiefC(project, st, o.id)))];
-  return { C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total };
+  // The most plentiful card types: what a banked card can expect to be joined by.
+  const common = project.cards.slice().sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)).slice(0, 2).map((c) => c.id);
+  return {
+    C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total, common,
+    // Banking won seat 1 37% of games against 29% without it (400 games): on unless '+nobank'.
+    spoil: /spoiler/.test(style), bank: !/nobank/.test(style),
+  };
+}
+
+// Banking: lone cards in the safe zone (Night) are worth part of the sets
+// they could still make with the plentiful cards, less for every card still
+// missing and less as the deck runs down. So a valuable card goes to Night
+// rather than being discarded, and spare actions take matching face-up cards
+// straight there.
+function bankValue(project, st, pid, ctx) {
+  const S = setsCfg(project);
+  const zid = `${pid}.${S.captureZone}`;
+  if (!st.zones[zid]) return 0;
+  const lone = zoneTricks(project, st, zid).loose.map((u) => st.cards[u].defId);
+  const deck = st.zones[S.drawZone]?.cards.length || 0;
+  const time = Math.min(1, deck / Math.max(1, ctx.total * 0.5));
+  if (!lone.length || time <= 0) return 0;
+  const virtual = ctx.common.flatMap((d) => Array(5).fill(d));
+  let v = 0;
+  for (const t of bestTricks(setsC(project, st, zid), [...lone, ...virtual]).tricks) {
+    const pool = lone.slice();
+    const missing = t.defIds.filter((d) => { const i = pool.indexOf(d); if (i >= 0) { pool.splice(i, 1); return false; } return true; }).length;
+    // Only sets built round a banked card that is not one of the plentiful kinds.
+    if (missing === t.defIds.length || !t.defIds.some((d) => !ctx.common.includes(d) && lone.includes(d))) continue;
+    v += t.points * 0.7 ** missing;
+  }
+  return 0.5 * v * time;
 }
 
 // The spoiler bot's extra tactics (Weirdwolves cards; nothing for games without them):
@@ -2158,16 +2212,25 @@ function spoilerValue(project, st, pid, ctx) {
   const hand = ids(`${pid}.hand`);
   const has = (d) => hand.includes(d);
   let v = 0;
-  if (has('cupid')) {
+  // The last couple of rounds: plans that have not paid off are given up.
+  const deckLeft = st.zones[S.drawZone]?.cards.length || 0;
+  const endgame = st.hand?.lastSeat != null || deckLeft <= st.players.length * 4;
+  if (has('cupid') && !endgame) {
     // Held while there is nothing worth taking; once another player has a lone
     // card worth more than 1 in their Day, holding it is worth little: use it.
     const C = setsC(project);
     const target = st.players.some((o) => o.id !== pid && zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone.some((u) => (C.values[st.cards[u].defId] || 0) > 1));
     v += target ? 1 : 4;
   }
+  if (endgame) {
+    // No steal came: put the Cupid down safely in Day (onto a Dinner or a Hunt
+    // it turns into Lovers), ready to take two valuable unmatched cards later.
+    const day = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks;
+    if (day.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid'))) v += 2;
+  }
   const market = [...ids(S.marketZone), ...(reserveOf(project, st, pid) ? [st.cards[reserveOf(project, st, pid)].defId] : [])];
   const reach = (d) => has(d) || market.includes(d);
-  if ((has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
+  if (!endgame && (has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
     const dinners = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.filter((t) => t.id === 'hunt').length;
     v += 2.5 * Math.min(3, dinners) + (has('alpha-wolf') ? 3 : 0) + (has('vampire') ? 3 : 0);
   }
@@ -2241,7 +2304,8 @@ function botValue(project, st, pid, ctx, safeZ) {
   const hand = st.zones[`${pid}.hand`].cards.length;
   let v = b.total + 0.5 * botPotential(project, st, pid, ctx, safeZ) + 0.2 * hand;
   if (st.status === 'playing') v -= botExposure(project, st, pid, ctx);
-  if (ctx.style === 'spoiler' && st.status === 'playing') v += spoilerValue(project, st, pid, ctx);
+  if (ctx.spoil && st.status === 'playing') v += spoilerValue(project, st, pid, ctx);
+  if (ctx.bank && st.status === 'playing') v += bankValue(project, st, pid, ctx);
   return v;
 }
 
@@ -2564,6 +2628,7 @@ export function describeAutomation(project) {
     for (const cb of C.combos) lines.push(`  • ${cb.label}: ${cb.slots.map((s) => s.text).join(' + ')}${cb.points && cb.points !== 'sum' ? ` - scores ${cb.points} (sum = the cards' values)` : ''}`);
     for (const e of C.errors) lines.push(`  ⚠ ${e}`);
     lines.push({
+      lastTurn: `When the ${zn(S.drawZone)} runs out, every player gets one last full turn, ending with the player who took the last card; then the game ends${zs.some((z) => z.secret) ? ', secret zones are revealed and scored,' : ''} and the highest score wins.`,
       round: `When the ${zn(S.drawZone)} runs out, play continues until everyone has had the same number of turns; then the game ends${zs.some((z) => z.secret) ? ', secret zones are revealed and scored,' : ''} and the highest score wins.`,
       now: `When the ${zn(S.drawZone)} runs out the game ends after that turn${zs.some((z) => z.secret) ? '; secret zones are revealed and scored' : ''}, and the highest score wins.`,
       off: 'The game ends only by the end conditions below.',

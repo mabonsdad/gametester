@@ -522,3 +522,19 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* Fortune Spirit: the top of the deck, seen only by you */
 .pv-pile .pv-reserve { box-shadow: 0 0 0 2px #e9c46a, 0 0 14px rgba(233,196,106,.65); }
 .pv-pile .pv-reserve + .pv-pile-count { opacity: .55; }
+
+/* The last turns, once the deck is empty */
+.pv-whose.last { background: #b3261e; color: #fff; }
+.pv-whose.me.last { background: #f2c14e; color: #2b2100; box-shadow: 0 0 0 2px #b3261e; }
+.pv-alert.pv-last { border-color: #e9c46a; }
+/* The spirit reminder: one column, yours first */
+.pv-spirit-list.one { grid-template-columns: 1fr; }
+.pv-spirit-row.mine { padding: 6px 8px; border-radius: 8px; background: rgba(242,193,78,.14); }
+
+/* A card that has just come into your hand rises and glows for a moment */
+.pv-hand .pv-card.pv-new { position: relative; z-index: 4; animation: pv-arrive 2s ease-out; }
+@keyframes pv-arrive {
+  0% { transform: translateY(-12%) scale(1.04); box-shadow: 0 0 0 4px #f2c14e, 0 0 26px 6px rgba(242,193,78,.9); }
+  70% { transform: translateY(-8%); box-shadow: 0 0 0 3px #f2c14e, 0 0 18px 4px rgba(242,193,78,.6); }
+  100% { transform: none; box-shadow: 0 0 0 0 rgba(242,193,78,0); }
+}
