@@ -203,7 +203,7 @@ function start() {
     telemetry: [],
     state: st,
   };
-  tele('start', { opponents: n - 1, ai: choices.provider, choices: picksText, viewport: `${innerWidth}x${innerHeight}` });
+  tele('start', { opponents: n - 1, ai: choices.provider, choices: picksText, viewport: `${innerWidth}x${innerHeight}`, browser: navigator.userAgent });
   pushFeed({ text: `New game: ${choices.name} against ${opp.map((o) => o[0]).join(', ')}.`, kind: 'sys' });
   catchUp(0, true);
   feedSeen = feedTotal;
@@ -482,6 +482,7 @@ function render() {
     feedOpen ? feedPanel() : null,
     cheatOpen && isSets(game) ? cheatSheet() : null));
   drawTakeArrows();
+  checkHandPictures();
 }
 
 // Set-collection games: no top bar, a menu button in the corner instead.
@@ -1019,6 +1020,20 @@ function myArea() {
 // so a card sorted next to its twin (two Sisters) is not lost behind it.
 let handSeen = null; // the hand at the last render
 const arrived = new Map(); // uid -> time its arrival highlight ends
+// After drawing the hand: every card must show its own picture. If one does
+// not, record it and draw again.
+let mismatchRedraws = 0;
+function checkHandPictures() {
+  const bad = [...app.querySelectorAll('.pv-hand .pv-card[data-card]')].filter((el) => {
+    const d = cardDef(game, st, el.dataset.card);
+    return d?.image && !el.style.backgroundImage.includes(d.image);
+  });
+  if (!bad.length) { mismatchRedraws = 0; return; }
+  tele('pictureMismatch', { cards: bad.map((el) => `${cname(el.dataset.card)} shown as ${shownCard(el)}`) });
+  console.warn('Hand card showing the wrong picture', bad);
+  if (mismatchRedraws++ < 2) requestAnimationFrame(render);
+}
+
 function noteArrivals(cards) {
   const now = Date.now();
   if (handSeen) for (const u of cards) if (!handSeen.has(u)) arrived.set(u, now + 2000);
@@ -1356,8 +1371,13 @@ function overLimit(o) {
 }
 const limitNote = () => ` - your hand would have ${st.zones[`${HUMAN}.hand`].cards.length + 1} cards: at the end of your turn you must discard down to ${setsCfg(game).handLimit}`;
 
+// Which card picture an element was given (its art file, else its label).
+const shownCard = (el) => (el?.style.backgroundImage.match(/\/([\w-]+)\.\w+"?\)/) || [])[1] || el?.getAttribute('aria-label')?.split(' (')[0] || '?';
+
 function startPress(e, u, from, el) {
   if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  // A record of what was pressed and what it looked like (to chase "wrong picture" reports).
+  tele('press', { card: cname(u), from, shows: shownCard(el), pointer: e.pointerType });
   const targets = dragOptions(u, from).map(({ place, option }) => {
     const [kind, id] = place.split(/:(.*)/);
     return { el: app.querySelector(kind === 'card' ? `.pv-role-market [data-card="${id}"]` : `[data-zone="${id}"]`), option };
@@ -1522,7 +1542,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // "&debug=1" in the address exposes the game for automated tests.
-if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
+if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
 
 boot();
 watchVersion(() => showReloadBar('A new version of this game has been published - reload to use it.'));
