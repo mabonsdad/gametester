@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, competitors, createGame,
-  describeAutomation, isAutomated, isSets, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
+  describeAutomation, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
@@ -209,6 +209,7 @@ function start() {
   save(true);
   render();
   advance();
+  if (st.powers) showSpirits(HUMAN, true);
 }
 
 function tele(type, data = {}) {
@@ -251,7 +252,7 @@ function catchUp(from, quiet = false) {
     else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 You completed ${player(st, e.data.victim).name}'s ${e.data.combo} and took it!${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
     else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${player(st, e.actor).name} completed your ${e.data.combo} and took it!`, 'warn', 4000);
     else if (!quiet && e.type === 'play' && e.actor === HUMAN && e.data?.gain > 0) toast(e.data.combo ? `🎉 ${e.data.combo} complete! +${e.data.gain}` : `🎉 Your sets improved: +${e.data.gain}`, 'win', 3000);
-    else if (!quiet && e.type === 'final') toast(e.text, 'info', 4500);
+    else if (!quiet && e.type === 'final') toast(`🌕 ${e.text}`, 'info', 7000);
   }
   if (!quiet) celebrate();
 }
@@ -584,8 +585,25 @@ function spiritChip(pid) {
   const who = pid === HUMAN ? 'Your power' : `${player(st, pid).name}'s power`;
   return h('button', {
     class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
-    onclick: (e) => { e.stopPropagation(); modal(pw.name, h('div', {}, h('p', { class: 'muted small' }, who), h('p', {}, pw.text)), [{ label: 'OK', kind: 'primary' }]); },
+    onclick: (e) => { e.stopPropagation(); showSpirits(pid); },
   }, defChip(game.cards.find((c) => c.id === pw.card)), h('span', {}, pw.name));
+}
+
+// Everyone's spirit and what it adds to the rules: at the start of a game, and
+// again from any spirit chip (that player's power first).
+function showSpirits(first = HUMAN, starting = false) {
+  if (!st?.powers) return;
+  const order = [first, ...st.players.map((x) => x.id).filter((x) => x !== first)];
+  const card = (pw) => defChip(game.cards.find((c) => c.id === pw.card));
+  modal(starting ? 'Your spirit' : 'Spirit powers', h('div', { class: 'pv-spirit-intro' },
+    starting ? h('p', { class: 'muted small' }, 'This game uses spirit powers: each player has one that changes the rules for their own sets. Tap a spirit next to a name to see this again.') : null,
+    h('div', { class: 'pv-spirit-list one' }, order.map((id) => {
+      const pw = playerPower(game, st, id);
+      if (!pw) return null;
+      return h('div', { class: `pv-spirit-row in-play ${id === HUMAN ? 'mine' : ''}` }, card(pw),
+        h('div', {}, h('b', {}, pw.name), h('span', { class: `pv-chip ${id === HUMAN ? 'gold' : ''}` }, id === HUMAN ? 'you' : player(st, id).name), h('p', { class: 'small' }, pw.text)));
+    }))),
+  [{ label: starting ? 'Start playing' : 'OK', kind: 'primary' }]);
 }
 
 // Every power in this game and who has it (for the rules).
@@ -970,6 +988,7 @@ function myArea() {
       mySets(),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name), spiritChip(HUMAN)),
+        myTurn() && lm?.lastTurn && !lm.discarding ? h('div', { class: 'pv-alert pv-last' }, h('b', {}, '🌕 Your last turn!'), ' The deck is empty - after this, the Night sets are revealed.') : null,
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
         context ? h('p', { class: 'pv-tip' }, context) : null,
@@ -1022,11 +1041,12 @@ function turnBar(lm, tip) {
   const a = playing ? activePlayer(st) : null;
   const mine = myTurn() && lm?.options;
   const step = mine ? (lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Action ${lm.actionsPerTurn - lm.actionsLeft}/${lm.actionsPerTurn}`) : '';
+  const last = playing && lastTurnFor(game, st);
   const whose = !playing ? (st.status === 'playing' ? '' : 'Game over')
-    : a.id === HUMAN ? `${theme.yourTurn}${step ? ` · ${step}` : ''}` : thinking === a.id ? `${a.name}'s turn · thinking…` : `${a.name}'s turn`;
+    : a.id === HUMAN ? `${last ? 'Your last turn' : theme.yourTurn}${step ? ` · ${step}` : ''}` : `${a.name}'s ${last ? 'last turn' : 'turn'}${thinking === a.id ? ' · thinking…' : ''}`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
   return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
-    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''}` }, whose) : null,
+    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${last ? 'last' : ''}` }, whose) : null,
     help ? h('span', { class: 'pv-help-wrap' },
       h('button', { class: `btn small ${helpOpen ? 'primary' : ''}`, title: help, onclick: () => { helpOpen = !helpOpen; render(); } }, 'Available actions?'),
       helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,

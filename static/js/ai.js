@@ -219,7 +219,7 @@ ${wilds.length ? `For a wild card, add "choose" with one of: ${lm.colours.join('
 Other players' powers: ${st.players.filter((o) => o.id !== pid).map((o) => `${o.name} ${playerPower(project, st, o.id)?.name || 'none'}`).join(', ')}.
 ` : '';
     trickInfo = `
-${powers}Actions left this turn: ${lm.actionsLeft ?? 0} of ${lm.actionsPerTurn ?? S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${st.hand.lastSeat != null ? ` The draw pile is empty: the game ends after ${st.players[st.hand.lastSeat].name}'s turn.` : ''}
+${powers}Actions left this turn: ${lm.actionsLeft ?? 0} of ${lm.actionsPerTurn ?? S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${lm.lastTurn ? ' The draw pile is empty: THIS IS YOUR LAST TURN.' : st.hand.lastSeat != null ? ` The draw pile is empty: everyone gets one last turn; the game ends after ${st.players[st.hand.lastSeat].name}'s next turn.` : ''}
 ${lm.summary}
 Your hand (${(st.zones[`${pid}.hand`]?.cards || []).length}, limit ${S.handLimit || 'none'}): ${nmList(st.zones[`${pid}.hand`]?.cards || [])}
 Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}${(lm.options || []).some((o) => o.reserve) ? `\nTop of the ${deck?.name || 'deck'} (only you can see it; take it like a face-up card): ${nm(lm.options.find((o) => o.reserve).with)}` : ''}

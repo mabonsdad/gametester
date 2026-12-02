@@ -522,3 +522,11 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* Fortune Spirit: the top of the deck, seen only by you */
 .pv-pile .pv-reserve { box-shadow: 0 0 0 2px #e9c46a, 0 0 14px rgba(233,196,106,.65); }
 .pv-pile .pv-reserve + .pv-pile-count { opacity: .55; }
+
+/* The last turns, once the deck is empty */
+.pv-whose.last { background: #b3261e; color: #fff; }
+.pv-whose.me.last { background: #f2c14e; color: #2b2100; box-shadow: 0 0 0 2px #b3261e; }
+.pv-alert.pv-last { border-color: #e9c46a; }
+/* The spirit reminder: one column, yours first */
+.pv-spirit-list.one { grid-template-columns: 1fr; }
+.pv-spirit-row.mine { padding: 6px 8px; border-radius: 8px; background: rgba(242,193,78,.14); }
