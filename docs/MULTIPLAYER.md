@@ -6,8 +6,12 @@ secret Night sets), with bots filling any other seats. Players gather in a
 **room**: a waiting area where seats are filled before the game starts.
 
 This document reviews the code as it stands (December 2026) with that goal
-in mind, compares ways to build it, recommends one, and breaks it into
-phases.
+in mind, compares ways to build it and what each costs to run, recommends
+one, and breaks it into phases.
+
+Rooms are an **extra** for games that get past the basic stage. The
+single-player player view (you against bots, in your browser) stays exactly
+as it is and remains the default way to test a game.
 
 ---
 
@@ -281,14 +285,43 @@ The server builds it from the full state:
 * **Expiry:** rooms close after 24 hours without activity, and a scheduled
   clean-up removes rooms older than 7 days. The sessions stay.
 
-### 4.8 Cost
+### 4.8 Cost to run
 
-At a few rooms a day this is pennies:
-* one Lambda request per poll, idle ones answered `304` from a small read;
-* one S3 GET per poll and one PUT per move.
+Approximate AWS prices (eu-west-2, December 2026):
 
-A 4-player, 30-minute game polling every 1.5 s makes about 5,000 requests,
-well inside the free tiers.
+| Service | Price | Free every month |
+|---|---|---|
+| Lambda | $0.20 per million requests, plus $0.0000133 per GB-second (arm64) | 1M requests, 400,000 GB-seconds |
+| S3 | about $0.0004 per 1,000 reads and $0.005 per 1,000 writes | none |
+| CloudFront | about $0.012 per 10,000 HTTPS requests | 10M requests, 1 TB |
+
+**One 4-player, 30-minute game**, polling every 1.5 s:
+
+| Work | Volume | Cost |
+|---|---|---|
+| Polls | about 4,800 | |
+| Moves, with bot turns | about 200 | |
+| Lambda requests | about 5,000 | $0.001 |
+| Lambda compute | about 70 GB-seconds | $0.001 |
+| S3 reads and writes | about 5,000 reads, 200 writes | $0.003 |
+| CloudFront requests | about 5,000 | $0.006 |
+| **Total** | | **about $0.01 before the free tiers, $0 within them** |
+
+Even 100 games a month stays inside the Lambda and CloudFront free tiers,
+which leaves a few cents for S3.
+
+**Compared with the alternatives:**
+
+| Option | Monthly cost at playtest volumes | Notes |
+|---|---|---|
+| **Lambda + S3 + polling (chosen)** | **about $0** (pennies of S3) | Nothing runs when nobody plays; it uses the stack you already have |
+| Lambda + API Gateway WebSockets + DynamoDB | about $0 | Instant updates, but more pieces to set up and look after; not needed for turns |
+| An always-on server (smallest EC2 or Fargate) | about $4–10 even when idle | Simplest real-time model, but you pay every month and look after a server |
+| A hosted real-time service (e.g. Ably, Pusher) | free tier, then per message | A third-party dependency and account |
+
+Cost doesn't decide between the serverless options, so this plan follows
+your preference: **a Lambda back end, with polling**. A WebSocket push can
+be added later without changing the room design.
 
 ---
 
@@ -307,15 +340,14 @@ screen exists, and Phases 2–3 can go to testers as soon as they work.
 
 ---
 
-## 6. Decisions for the owner
+## 6. Decisions (owner, 3 Dec 2026)
 
-1. **Who may host?** Anyone with a share link (recommended), or only you
-   from the test bench?
-2. **Mixed rooms:** keep one human per device (recommended), or also allow
-   pass-and-play seats inside a room?
-3. **Leaving mid-game:** hand the seat to a Basic AI automatically after a
-   timeout (suggested: 2 minutes on their turn), or only when the host
-   chooses?
-4. **Spectators:** wanted in the first version?
-5. **Claude seats in rooms:** leave them out until the bots-only version has
-   been tested (recommended)?
+1. **Hosting:** anyone with a share link can host a room.
+2. **Devices:** one person per device. No pass-and-play inside rooms.
+3. **Leaving mid-game:** if a person is away for 2 minutes on their turn, a
+   Basic AI takes over their seat automatically. When they return, they get
+   the seat back at their next turn.
+4. **Spectators:** not in the first version.
+5. **Claude seats:** left out of rooms for now; rooms are bots only.
+6. **Back end:** Lambda (Node.js) with S3 and polling, as costed above. The
+   single-player player view stays as it is.
