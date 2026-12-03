@@ -37,7 +37,8 @@ let feedSeen = 0;
 // (hidden: not offered for now - testers play the bots.)
 const SEAT_TYPES = [
   { id: 'human', label: 'You', short: 'You', icon: '🙂', controller: 'human', note: 'You play this seat (only one seat can be you)' },
-  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', controller: 'ai-chaos', note: 'Random AI: plays any legal move at random' },
+  // Random: one of these bots, picked when the game starts (you are not told which).
+  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean'], note: 'Random AI: a Basic or a Mean AI, picked at random' },
   { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
   { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
   { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
@@ -276,11 +277,17 @@ function rulesContent(project, brief = false) {
 function start() {
   game = applyVariants(base, choices.picks);
   // The seats in order, empty ones left out: player 1, 2, ... (you can be any of them).
-  const live = choices.seats.filter((x) => x.type !== 'none');
+  const live = choices.seats.filter((x) => x.type !== 'none').map((x) => ({ ...x }));
   const n = live.length;
   avatars = {};
   const players = [];
   let k = 0;
+  // A Random AI seat becomes one of its bots now (kept for the session record).
+  const kindOf = (x) => {
+    const t = SEAT_TYPES.find((y) => y.id === x.type);
+    return t?.pick ? t.pick[Math.floor(Math.random() * t.pick.length)] : x.type;
+  };
+  live.forEach((x) => { x.plays = kindOf(x); });
   live.forEach((x, j) => {
     const pid = `p${j + 1}`;
     if (x.type === 'human') {
@@ -289,7 +296,7 @@ function start() {
       avatars[pid] = '🙂';
     } else {
       const [name, emoji] = theme.opponents[k++ % theme.opponents.length];
-      players.push({ name, controller: SEAT_TYPES.find((t) => t.id === x.type)?.controller || 'ai-random' });
+      players.push({ name, controller: SEAT_TYPES.find((t) => t.id === x.plays)?.controller || 'ai-random' });
       avatars[pid] = emoji;
     }
   });
@@ -308,7 +315,8 @@ function start() {
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
   const picksText = Object.fromEntries((base.variants || []).filter((v) => v.id in choices.picks).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
-  const seatsText = live.map((x, j) => `${j + 1}: ${SEAT_TYPES.find((t) => t.id === x.type)?.label}${x.spirit && x.spirit !== 'none' ? ` (${x.spirit})` : ''}`).join(', ');
+  const label = (id) => SEAT_TYPES.find((t) => t.id === id)?.label;
+  const seatsText = live.map((x, j) => `${j + 1}: ${label(x.type)}${x.plays !== x.type ? ` = ${label(x.plays)}` : ''}${x.spirit && x.spirit !== 'none' ? ` (${x.spirit})` : ''}`).join(', ');
   session = {
     id: uid('v_'),
     name: `Player view: ${choices.name} - ${new Date().toLocaleString()}`,
