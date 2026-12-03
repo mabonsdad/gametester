@@ -2357,16 +2357,21 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   };
   const base = value(st);
   let best = { v: lm.canDraw ? base + drawValue(st, lm.actionsLeft) : base, a: lm.canDraw ? { type: 'draw' } : { type: 'endTurn' } };
+  // A card put into another player's zone that takes no set is a gift to them:
+  // only worth it as the first half of a set the next action takes from them.
+  const gift = (o) => o.kind === 'give' && !o.combo;
   for (const o of options(lm, st)) {
     let s1;
     try { s1 = botSim(project, st, pid, o.action); } catch { continue; }
-    let v = value(s1);
+    let v = gift(o) ? -Infinity : value(s1);
     const used = o.kind === 'steal' ? o.cards.length : 1;
     if (s1.status === 'playing' && activePlayer(s1).id === pid && !s1.hand.discarding && !s1.hand.retiring && lm.actionsLeft - used > 0) {
       const l2 = legalMoves(project, s1, pid);
-      v = Math.max(v, v + drawValue(s1, 1));
+      if (!gift(o)) v = Math.max(v, v + drawValue(s1, 1));
       for (const o2 of options(l2, s1)) {
         if (o2.kind === 'steal' && o2.cards.length > l2.actionsLeft) continue;
+        if (gift(o2)) continue;
+        if (gift(o) && !(o2.kind === 'give' && o2.combo && o2.to === o.to)) continue;
         try { v = Math.max(v, value(botSim(project, s1, pid, o2.action))); } catch { /* not legal after all */ }
       }
     }
