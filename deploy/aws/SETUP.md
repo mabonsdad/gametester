@@ -71,6 +71,39 @@ Stack updates do not replace the deployed code (the template's inline code
 is only a placeholder), but if the function is ever recreated, re-run the
 Deploy workflow.
 
+## Online rooms (several people at one game)
+
+A second Lambda, `gametester-rooms` (Node.js 22), runs the game engine for
+rooms where several people play one game on their own devices
+(docs/MULTIPLAYER.md). It reads projects and share links, keeps rooms under
+`rooms/` in the data bucket (with conditional writes) and saves each room's
+game as a session. CloudFront sends `/experiments/gametester/api/rooms*` to
+it, ahead of the main API.
+
+To switch it on (once), from the Mac with the AWS CLI:
+
+```bash
+# 1. Update the stack: adds the rooms function, its URL and role, and lets the
+#    deploy role update its code. Same parameters as before.
+aws cloudformation deploy --region eu-west-2 --stack-name gametester \
+  --template-file deploy/aws/template.yaml --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides file://$HOME/.config/gametester/params.json
+# 2. Both function URL domains
+aws cloudformation describe-stacks --region eu-west-2 --stack-name gametester \
+  --query "Stacks[0].Outputs[?OutputKey=='FunctionUrlDomain' || OutputKey=='RoomsFunctionUrlDomain']"
+# 3. CloudFront route (dry run, then --apply)
+python3 deploy/aws/cloudfront_routes.py --distribution E3LS87IBDVMSCO \
+  --function-url-domain <FunctionUrlDomain> --rooms-url-domain <RoomsFunctionUrlDomain> \
+  --secrets ~/.config/gametester/secrets.json [--apply]
+# 4. Upload the code: re-run the Deploy workflow (it skips the rooms step
+#    until the function exists), then check:
+curl -s https://shwsh.co.uk/experiments/gametester/api/rooms/NONE-0000/lobby
+#    -> {"error": "No room with that code"}
+```
+
+Locally, `python3 server.py` starts the rooms service itself when Node.js is
+installed (backend/rooms/dev.mjs) and passes `/api/rooms/*` through to it.
+
 ## Answering AI turns from Claude in chat (bridge)
 
 `tools/ai_bridge.py --url https://shwsh.co.uk/experiments/gametester` with

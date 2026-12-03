@@ -20,6 +20,7 @@ env:
   SITE_BUCKET: shwsh.co.uk
   SITE_PREFIX: experiments/gametester
   FUNCTION_NAME: gametester-api
+  ROOMS_FUNCTION_NAME: gametester-rooms
   DISTRIBUTION_ID: E3LS87IBDVMSCO
   SITE_URL: https://shwsh.co.uk/experiments/gametester
 
@@ -37,10 +38,10 @@ jobs:
       - name: Syntax checks
         run: |
           python -m py_compile server.py lambda_function.py backend/*.py tools/*.py
-          for f in static/js/*.js static/js/views/*.js; do node --check "$f"; done
+          for f in static/js/*.js static/js/views/*.js backend/rooms/*.mjs; do node --check "$f"; done
       - name: Backend tests
         run: python -m unittest discover -s tests -v
-      - name: Engine tests (rules automation, full Whist games)
+      - name: Engine and online-room tests
         run: node --test tests/js/*.test.js
 
   deploy:
@@ -69,6 +70,17 @@ jobs:
           aws lambda update-function-code --function-name "$FUNCTION_NAME" \
             --zip-file fileb://build/lambda.zip --query 'LastUpdateStatus' --output text
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
+      - name: Deploy online rooms (Lambda), once the stack has the function
+        # Skipped until the rooms function exists (deploy/aws/SETUP.md, "Online rooms").
+        run: |
+          bash deploy/aws/build_rooms.sh build/rooms.zip
+          if aws lambda get-function --function-name "$ROOMS_FUNCTION_NAME" > /dev/null 2>&1; then
+            aws lambda update-function-code --function-name "$ROOMS_FUNCTION_NAME" \
+              --zip-file fileb://build/rooms.zip --query 'LastUpdateStatus' --output text
+            aws lambda wait function-updated --function-name "$ROOMS_FUNCTION_NAME"
+          else
+            echo "Online rooms function not set up yet: skipped."
+          fi
       - name: Deploy front end (S3)
         # --delete only removes files under the app's own prefix.
         run: |

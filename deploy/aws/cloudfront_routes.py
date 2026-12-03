@@ -3,7 +3,9 @@
 
 Adds (or updates) one origin - the gametester Lambda Function URL, with the
 X-Origin-Verify secret header - and two cache behaviours that send
-<prefix>/api/* and <prefix>/media/* to it. Everything else in the
+<prefix>/api/* and <prefix>/media/* to it. With --rooms-url-domain it also
+adds the online-rooms function (Node.js) and sends <prefix>/api/rooms* there,
+ahead of <prefix>/api/* (CloudFront uses the first behaviour that matches). Everything else in the
 distribution is left untouched. New behaviours copy the settings of an
 existing Lambda-backed behaviour (caching disabled, all viewer headers except
 Host forwarded, all HTTP methods).
@@ -11,7 +13,8 @@ Host forwarded, all HTTP methods).
 Dry run (prints the changes):
     python3 cloudfront_routes.py --distribution E3LS87IBDVMSCO \
         --function-url-domain xxxx.lambda-url.eu-west-2.on.aws \
-        --secrets ~/.config/gametester/secrets.json
+        --secrets ~/.config/gametester/secrets.json \
+        [--rooms-url-domain yyyy.lambda-url.eu-west-2.on.aws]
 Apply:  add --apply
 Uses the AWS CLI; standard library only.
 """
@@ -24,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 ORIGIN_ID = "GametesterFunctionUrl"
+ROOMS_ORIGIN_ID = "GametesterRoomsUrl"
 CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"            # AWS managed cache policy
 ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac"      # AWS managed origin request policy
 ALL_METHODS = ["HEAD", "DELETE", "POST", "GET", "OPTIONS", "PUT", "PATCH"]
@@ -34,9 +38,9 @@ def aws(*args):
     return json.loads(out.stdout) if out.stdout.strip() else None
 
 
-def make_origin(domain, secret):
+def make_origin(domain, secret, origin_id=ORIGIN_ID):
     return {
-        "Id": ORIGIN_ID,
+        "Id": origin_id,
         "DomainName": domain,
         "OriginPath": "",
         "CustomHeaders": {"Quantity": 1, "Items": [{"HeaderName": "X-Origin-Verify", "HeaderValue": secret}]},
@@ -55,11 +59,11 @@ def make_origin(domain, secret):
     }
 
 
-def make_behavior(template, pattern):
+def make_behavior(template, pattern, origin_id=ORIGIN_ID):
     b = copy.deepcopy(template) if template else {}
     b.update({
         "PathPattern": pattern,
-        "TargetOriginId": ORIGIN_ID,
+        "TargetOriginId": origin_id,
         "ViewerProtocolPolicy": "redirect-to-https",
         "CachePolicyId": CACHING_DISABLED,
         "OriginRequestPolicyId": ALL_VIEWER_EXCEPT_HOST,
@@ -86,6 +90,7 @@ def main():
     ap.add_argument("--function-url-domain", required=True)
     ap.add_argument("--secrets", required=True, help="JSON file with OriginSecret")
     ap.add_argument("--prefix", default="/experiments/gametester")
+    ap.add_argument("--rooms-url-domain", help="the online-rooms function URL domain (stack output RoomsFunctionUrlDomain)")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
@@ -94,16 +99,18 @@ def main():
     etag, cfg = res["ETag"], res["DistributionConfig"]
     before = json.dumps(cfg, sort_keys=True)
 
-    # Origin
+    # Origins
     origins = cfg["Origins"]["Items"]
-    new_origin = make_origin(args.function_url_domain, secret)
-    idx = next((i for i, o in enumerate(origins) if o["Id"] == ORIGIN_ID), None)
-    if idx is None:
-        origins.append(new_origin)
-        print(f"+ origin {ORIGIN_ID} -> {args.function_url_domain}")
-    elif origins[idx] != new_origin:
-        origins[idx] = new_origin
-        print(f"~ origin {ORIGIN_ID} updated -> {args.function_url_domain}")
+    wanted = [(ORIGIN_ID, args.function_url_domain)] + ([(ROOMS_ORIGIN_ID, args.rooms_url_domain)] if args.rooms_url_domain else [])
+    for origin_id, domain in wanted:
+        new_origin = make_origin(domain, secret, origin_id)
+        idx = next((i for i, o in enumerate(origins) if o["Id"] == origin_id), None)
+        if idx is None:
+            origins.append(new_origin)
+            print(f"+ origin {origin_id} -> {domain}")
+        elif origins[idx] != new_origin:
+            origins[idx] = new_origin
+            print(f"~ origin {origin_id} updated -> {domain}")
     cfg["Origins"]["Quantity"] = len(origins)
 
     # Behaviours
@@ -120,14 +127,29 @@ def main():
         elif items[idx] != new_b:
             items[idx] = new_b
             print(f"~ behaviour {pattern} updated")
+    # Online rooms: before <prefix>/api/* so it wins.
+    if args.rooms_url_domain:
+        pattern = args.prefix.rstrip("/") + "/api/rooms*"
+        new_b = make_behavior(template, pattern, ROOMS_ORIGIN_ID)
+        idx = next((i for i, b in enumerate(items) if b["PathPattern"] == pattern), None)
+        if idx is not None and items[idx] != new_b:
+            print(f"~ behaviour {pattern} updated")
+        if idx is not None:
+            items.pop(idx)
+        else:
+            print(f"+ behaviour {pattern} -> {ROOMS_ORIGIN_ID}")
+        api = next((i for i, b in enumerate(items) if b["PathPattern"] == args.prefix.rstrip("/") + "/api/*"), len(items))
+        items.insert(api, new_b)
     cb["Quantity"] = len(items)
 
     if json.dumps(cfg, sort_keys=True) == before:
         print("No changes needed.")
         return
+    ours = (ORIGIN_ID, ROOMS_ORIGIN_ID)
+    print("Behaviour order:", [b["PathPattern"] for b in items])
     print("Other origins and behaviours are unchanged:",
-          [o["Id"] for o in origins if o["Id"] != ORIGIN_ID],
-          [b["PathPattern"] for b in items if b["TargetOriginId"] != ORIGIN_ID])
+          [o["Id"] for o in origins if o["Id"] not in ours],
+          [b["PathPattern"] for b in items if b["TargetOriginId"] not in ours])
     if not args.apply:
         print("Dry run - re-run with --apply to update the distribution.")
         return

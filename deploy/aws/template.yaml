@@ -1,13 +1,17 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Card Game Test Bench - API Lambda (Function URL behind CloudFront), private
-  data bucket, and the GitHub Actions role that deploys code and static files.
+  Card Game Test Bench - API Lambda (Function URL behind CloudFront), the
+  online-rooms Lambda (Node.js), private data bucket, and the GitHub Actions
+  role that deploys code and static files.
   The function code here is a placeholder; GitHub Actions uploads the real code.
 
 Parameters:
   FunctionName:
     Type: String
     Default: gametester-api
+  RoomsFunctionName:
+    Type: String
+    Default: gametester-rooms
   BasePath:
     Type: String
     Default: /experiments/gametester
@@ -168,6 +172,85 @@ Resources:
       Principal: "*"
       InvokedViaFunctionUrl: true
 
+  # ---------------------------------------------------------------- online rooms
+  # Runs the game engine (static/js) for rooms where several people play one
+  # game; see docs/MULTIPLAYER.md. Reads projects and share links, keeps rooms,
+  # writes room sessions - nothing else.
+  RoomsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: gametester-rooms-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${DataBucket.Arn}/shares/*"
+                  - !Sub "${DataBucket.Arn}/projects/*/project.json"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub "${DataBucket.Arn}/rooms/*"
+                  - !Sub "${DataBucket.Arn}/projects/*/sessions/v_room_*"
+              - Effect: Allow  # lets a missing room read as "not found" rather than "access denied"
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ["rooms/*", "shares/*", "projects/*"]
+
+  RoomsFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref RoomsFunctionName
+      Description: Card Game Test Bench online rooms
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 30
+      Role: !GetAtt RoomsFunctionRole.Arn
+      Code:
+        ZipFile: |
+          exports.handler = async () => ({ statusCode: 503, headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ error: "Not deployed yet - run the GitHub Deploy workflow" }) });
+      Environment:
+        Variables:
+          GAMETESTER_S3_BUCKET: !Ref DataBucket
+          ORIGIN_SECRET: !Ref OriginSecret
+
+  RoomsFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt RoomsFunction.Arn
+      AuthType: NONE  # protected by ORIGIN_SECRET (added by CloudFront) + seat secrets
+
+  RoomsFunctionUrlPublicPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RoomsFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  RoomsFunctionUrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RoomsFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
   DeployRole:
     Type: AWS::IAM::Role
     Properties:
@@ -201,7 +284,7 @@ Resources:
                 Resource: !Sub "arn:aws:s3:::${SiteBucket}/${SitePrefix}/*"
               - Effect: Allow
                 Action: [lambda:UpdateFunctionCode, lambda:GetFunction, lambda:GetFunctionConfiguration]
-                Resource: !GetAtt Function.Arn
+                Resource: [!GetAtt Function.Arn, !GetAtt RoomsFunction.Arn]
               - Effect: Allow
                 Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
                 Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
@@ -211,6 +294,8 @@ Outputs:
     Value: !GetAtt FunctionUrl.FunctionUrl
   FunctionUrlDomain:
     Value: !Select [2, !Split ["/", !GetAtt FunctionUrl.FunctionUrl]]
+  RoomsFunctionUrlDomain:
+    Value: !Select [2, !Split ["/", !GetAtt RoomsFunctionUrl.FunctionUrl]]
   DataBucketName:
     Value: !Ref DataBucket
   DeployRoleArn:

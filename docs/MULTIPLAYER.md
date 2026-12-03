@@ -340,6 +340,20 @@ screen exists, and Phases 2–3 can go to testers as soon as they work.
 
 ---
 
+## Status
+
+* **Phase 1 (room service): built.** It's in `backend/rooms/`:
+  * `rooms.mjs`: rooms, seats, per-seat views, bots and absent players;
+  * `store.mjs`: files or S3, with conditional writes;
+  * `http.mjs`: routes;
+  * `lambda.mjs` and `dev.mjs`: AWS and local entry points.
+
+  `tests/js/rooms.test.js` plays whole games through two people's views. The
+  AWS pieces are ready in the template, the CloudFront script and the deploy
+  workflow, and switch on with the steps in `deploy/aws/SETUP.md` ("Online
+  rooms").
+* **Phases 2–3 (waiting area and online play in the player view): next.**
+
 ## 6. Decisions (owner, 3 Dec 2026)
 
 1. **Hosting:** anyone with a share link can host a room.
