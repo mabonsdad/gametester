@@ -348,7 +348,8 @@ export function randomSetsTurn(project, st, pid) {
     const lm = legalMoves(project, sim, pid);
     if (!lm?.options) break;
     const kinds = lm.discarding ? ['discard'] : lm.retiring ? ['retire'] : ['take', 'play', 'give', 'steal', 'swap'];
-    const opts = lm.options.filter((o) => kinds.includes(o.kind));
+    // Random, but no gifts: a card put into another player's zone must take a set.
+    const opts = lm.options.filter((o) => kinds.includes(o.kind) && !(o.kind === 'give' && !o.combo));
     const a = (lm.discarding || lm.retiring || (lm.actionsLeft > 0 && opts.length && Math.random() > 0.08)) && opts.length
       ? pick(opts).action
       : lm.canDraw && lm.actionsLeft > 0 ? { type: 'draw' } : { type: 'endTurn' };

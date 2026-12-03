@@ -1179,3 +1179,30 @@ test('the Random AI plays whole set-collection games with legal moves', () => {
     assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 82);
   }
 });
+
+test('bots never give a card away: a card put into another player\'s Day takes a set, or the next action does', () => {
+  const p = normalizeProject(werewolfProject());
+  for (const style of ['standard', 'spoiler', 'random']) {
+    for (let seed = 1; seed <= 3; seed++) {
+      const st = createGame(p, { players: players4, seed });
+      let guard = 0;
+      while (st.status === 'playing' && guard++ < 3000) {
+        const pid = activePlayer(st).id;
+        const turn = st.turn.number;
+        const acts = style === 'random' ? randomSetsTurn(p, st, pid) : setsBotTurn(p, st, pid, style);
+        let pendingGift = null;
+        for (const a of acts) {
+          const n0 = st.log.length;
+          apply(p, st, { ...a, actor: pid });
+          const fresh = st.log.slice(n0).map((l) => l.type);
+          if (pendingGift) assert.ok(fresh.includes('steal'), `${style}: a gift (${pendingGift}) not followed by taking the set`);
+          pendingGift = fresh.includes('give') ? `seed ${seed} turn ${turn}` : null;
+          if (style === 'random') assert.ok(!pendingGift, 'the Random AI makes no gifts');
+          if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
+        }
+        assert.equal(pendingGift, null, `${style}: a gift as the last action (${pendingGift})`);
+        if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
+      }
+    }
+  }
+});
