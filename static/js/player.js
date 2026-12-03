@@ -34,13 +34,14 @@ let feedTotal = 0;
 let feedSeen = 0;
 // Who can sit in a seat. The quick bots run in the page; Claude needs the
 // server (or a share link that allows it).
+// (hidden: not offered for now - testers play the bots.)
 const SEAT_TYPES = [
-  { id: 'human', label: 'You', icon: '🙂', controller: 'human' },
-  { id: 'random', label: 'Random AI', icon: '🎲', controller: 'ai-chaos', note: 'Plays any legal move at random' },
-  { id: 'basic', label: 'Basic AI', icon: '🤖', controller: 'ai-random', note: 'The quick bot: sound, simple tactics' },
-  { id: 'mean', label: 'Mean AI', icon: '😈', controller: 'ai-spoiler', note: 'The quick bot, plus tactics to spoil your sets' },
-  { id: 'slow', label: 'Slow AI', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', note: 'Claude: thinks for a few seconds each turn' },
-  { id: 'none', label: 'Empty', icon: '✕', controller: null, note: 'Nobody sits here' },
+  { id: 'human', label: 'You', short: 'You', icon: '🙂', controller: 'human', note: 'You play this seat (only one seat can be you)' },
+  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', controller: 'ai-chaos', note: 'Random AI: plays any legal move at random' },
+  { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
+  { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
+  { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
+  { id: 'none', label: 'Empty', icon: '✕', controller: null },
 ];
 const PREFS_KEY = 'cgtb.player';
 
@@ -118,7 +119,7 @@ function welcome() {
   const maxP = Math.max(minP, Math.min(6, base.players.max || 6));
   const defCount = Math.min(Math.max(base.players.default || minP, minP), maxP);
   const spirits = isSets(base) ? (setsCfg(base).powers?.list || []) : [];
-  const typeOk = (t) => t && (!t.needs || providers.includes(t.needs));
+  const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs));
   const spiritOk = (id) => id === 'none' || id === 'random' || spirits.some((x) => x.id === id);
   // The seats: who sits where (and with which spirit), from the last game if it still fits.
   const saved = choices?.seats || p.seats;
@@ -146,48 +147,75 @@ function welcome() {
     problem.textContent = why;
     startBtn.disabled = !!why;
   };
-  const pill = (on, attrs, ...kids) => h('button', { type: 'button', class: `pv-pill ${on ? 'on' : ''}`, 'aria-pressed': String(on), ...attrs }, ...kids);
+  // The colour each seat will have in the game (its avatar there).
+  const hueOf = (i) => {
+    if (seats[i].type === 'human') return 140;
+    const j = seats.slice(0, i).filter((x) => x.type !== 'none').length; // its place among the players
+    return (j * 67) % 360;
+  };
+  const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
+  let openSpirit = -1; // the seat whose spirit choices are open
+  const spiritLabel = (id) => (id === 'random' ? ['✨', 'Random spirit'] : id === 'none' || !id ? [null, 'No spirit'] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
+  const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(base.cards.find((c) => c.id === x.card)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
   const drawSeats = () => {
     let ai = 0;
-    seatBox.replaceChildren(
-      h('div', { class: 'pv-seats-head', 'aria-hidden': 'true' }, h('span', {}, 'Seat'), h('span', {}, 'Player'), h('span', {}, spirits.length ? 'Plays as · Spirit' : 'Plays as')),
-      ...seats.map((seat, i) => {
-        const t = SEAT_TYPES.find((x) => x.id === seat.type);
-        const opp = seat.type !== 'human' && seat.type !== 'none' ? theme.opponents[ai++ % theme.opponents.length] : null;
-        const who = seat.type === 'human'
-          ? [h('span', { class: 'pv-seat-avatar me' }, '🙂'), nameIn]
-          : seat.type === 'none' ? [h('span', { class: 'pv-seat-avatar' }, '·'), h('span', { class: 'muted' }, 'Empty seat')]
-            : [h('span', { class: 'pv-seat-avatar' }, opp[1]), h('span', { class: 'pv-seat-ainame' }, h('b', {}, opp[0]), h('small', {}, t.label))];
-        const types = SEAT_TYPES.filter(typeOk).map((x) => pill(seat.type === x.id, {
-          title: x.note || (x.id === 'human' ? 'You play this seat (only one seat can be you)' : ''),
-          disabled: x.id === 'none' && seat.type !== 'none' && count() <= minP,
+    const toggles = seats.map((seat, i) => {
+      const on = seat.type !== 'none';
+      const mine = seat.type === 'human';
+      return h('button', {
+        type: 'button', class: `pv-seat-toggle ${on ? 'on' : ''} ${mine ? 'me' : ''}`, style: { '--hue': hueOf(i) },
+        'aria-pressed': String(on), 'aria-label': `Seat ${i + 1}${mine ? ' (you)' : ''}: ${on ? 'playing' : 'empty'}`,
+        title: mine ? 'You sit here (choose You on another seat to move)' : on ? `Seat ${i + 1}: tap to leave it empty` : `Seat ${i + 1}: tap to add a player`,
+        disabled: mine || (on && count() <= minP),
+        onclick: () => {
+          if (on) { seat.type = 'none'; seat.spirit = 'none'; } else seat.type = 'basic';
+          if (openSpirit === i) openSpirit = -1;
+          drawSeats();
+        },
+      }, String(i + 1), mine ? h('span', { class: 'pv-toggle-me', 'aria-hidden': 'true' }, '🙂') : null);
+    });
+    const tiles = seats.map((seat, i) => {
+      if (seat.type === 'none') return null;
+      const mine = seat.type === 'human';
+      const opp = mine ? null : theme.opponents[ai++ % theme.opponents.length];
+      const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
+      const [sIcon, sName] = spiritLabel(seat.spirit);
+      const choose = (id) => () => {
+        if (id !== 'none' && id !== 'random') seats.forEach((y, j) => { if (j !== i && y.spirit === id) y.spirit = 'random'; }); // one of each spirit
+        seat.spirit = id;
+        openSpirit = -1;
+        drawSeats();
+      };
+      return h('div', { class: `pv-seat-tile ${mine ? 'me' : ''}`, style: { '--hue': hueOf(i) } },
+        h('div', { class: 'pv-tile-head' },
+          h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
+          h('span', { class: 'pv-avatar small' }, mine ? '🙂' : opp[1]),
+          mine ? nameIn : h('b', { class: 'pv-tile-name' }, opp[0])),
+        h('div', { class: 'pv-seg', role: 'radiogroup', 'aria-label': `Seat ${i + 1}: who plays` }, kinds.map((x) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', title: x.note,
           onclick: () => {
             if (x.id === 'human') seats.forEach((y) => { if (y.type === 'human') y.type = 'basic'; });
             seat.type = x.id;
-            if (x.id === 'none') seat.spirit = 'none';
             drawSeats();
           },
-        }, h('span', { class: 'pv-pill-icon', 'aria-hidden': 'true' }, x.icon), x.label));
-        const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
-        const spiritPills = spirits.length ? [
-          pill(seat.spirit === 'none', { disabled: seat.type === 'none', title: 'No spirit power', onclick: () => { seat.spirit = 'none'; drawSeats(); } }, 'No spirit'),
-          pill(seat.spirit === 'random', { disabled: seat.type === 'none', title: 'A random spirit, different from the others', onclick: () => { seat.spirit = 'random'; drawSeats(); } }, h('span', { class: 'pv-pill-icon', 'aria-hidden': 'true' }, '✨'), 'Random'),
-          spirits.map((sp) => pill(seat.spirit === sp.id, {
-            class: `pv-pill spirit ${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''}`,
-            disabled: seat.type === 'none', title: `${sp.name}: ${sp.text}`,
-            onclick: () => {
-              seats.forEach((y, j) => { if (j !== i && y.spirit === sp.id) y.spirit = 'random'; }); // one of each spirit
-              seat.spirit = sp.id;
-              drawSeats();
-            },
-          }, defChip(base.cards.find((c) => c.id === sp.card)), sp.name.replace(/ Spirit$/, ''))),
-        ] : null;
-        return h('div', { class: `pv-seat ${seat.type === 'none' ? 'empty' : ''} ${seat.type === 'human' ? 'me' : ''}` },
-          h('div', { class: 'pv-seat-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
-          h('div', { class: 'pv-seat-who' }, who),
-          h('div', { class: 'pv-seat-types' }, types),
-          spiritPills ? h('div', { class: 'pv-seat-spirits' }, spiritPills) : null);
-      }));
+        }, h('span', { class: 'pv-seg-icon', 'aria-hidden': 'true' }, x.icon), h('span', { class: 'pv-seg-label' }, x.short)))),
+        spirits.length ? h('div', { class: 'pv-spirit-pick' },
+          h('button', {
+            type: 'button', class: `pv-spirit-btn ${openSpirit === i ? 'open' : ''} ${seat.spirit && seat.spirit !== 'none' ? 'set' : ''}`, 'aria-expanded': String(openSpirit === i),
+            title: seat.spirit && seat.spirit !== 'none' && seat.spirit !== 'random' ? spirits.find((x) => x.id === seat.spirit)?.text : 'Choose a spirit power',
+            onclick: () => { openSpirit = openSpirit === i ? -1 : i; drawSeats(); },
+          }, spiritIcon(sIcon), h('span', {}, sName), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')),
+          openSpirit === i ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: choose('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: choose('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, 'A different one for each seat'))),
+            spirits.map((sp) => h('button', {
+              type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''}`, title: sp.text,
+              onclick: choose(sp.id),
+            }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, sp.text))))) : null) : null);
+    });
+    seatBox.replaceChildren(
+      h('div', { class: 'pv-seat-count' }, h('span', { class: 'pv-seat-count-label' }, `${count()} players`), h('div', { class: 'pv-seat-toggles' }, toggles)),
+      h('div', { class: 'pv-seat-tiles' }, tiles));
     check();
   };
   const go = () => {
