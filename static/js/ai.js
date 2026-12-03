@@ -13,7 +13,7 @@ import { zoneDef } from './model.js';
 
 export const CONTROLLERS = {
   human: { label: 'Human', ai: false },
-  'ai-chaos': { label: 'AI: random moves', ai: true },
+  'ai-chaos': { label: 'AI: random legal moves (smoke test)', ai: true },
   'ai-random': { label: 'AI: basic bot (quick bot)', ai: true },
   'ai-spoiler': { label: 'AI: mean bot (quick bot with spoiling tactics)', ai: true },
   'ai-manual': { label: 'AI: copy/paste prompt (any chatbot)', ai: true },
