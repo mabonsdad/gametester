@@ -27,7 +27,7 @@ export async function takeAiTurn(project, st, { ui = {}, onStatus = () => {}, be
   const sets = isSets(project);
   const automated = tricks || shedding || sets;
   // Set-collection turns come in parts: after a draw (or when a discard is due) the seat is asked again.
-  const maxAsks = sets ? (['ai-random', 'ai-spoiler'].includes(p.controller) ? 10 : 4) : shedding ? 3 : tricks ? 2 : 1;
+  const maxAsks = sets ? (['ai-random', 'ai-spoiler', 'ai-chaos'].includes(p.controller) ? 10 : 4) : shedding ? 3 : tricks ? 2 : 1;
   const strict = automation(project).enforce === 'strict';
   const act = (a) => apply(project, st, { ...a, actor: a.actor || p.id });
   const myTurn = () => st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turnAtStart;

@@ -21,7 +21,7 @@ import { applyTheme, themeOf } from './themes.js';
 import { isWildValue, matchGroup } from './sets.js';
 
 const app = document.getElementById('app');
-const HUMAN = 'p1';
+let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
 let theme = themeOf(null); // the look (themes.js): opponents, words, stylesheet
 let cheatOpen = false;
 let burgerOpen = false; // set-collection games: the menu that replaces the top bar
@@ -32,16 +32,16 @@ const FEED_KEY = 'cgtb.player.feedOpen';
 let feedOpen = (() => { try { return localStorage.getItem(FEED_KEY) === '1'; } catch { return false; } })();
 let feedTotal = 0;
 let feedSeen = 0;
-const PROVIDERS = {
-  random: { label: 'Quick bots', note: 'instant moves, simple tactics' },
-  spoiler: { label: 'Spoiler bots', note: 'quick bots that also play to spoil: they hold a Cupid to take your best lone card, and more' },
-  mixed: { label: 'Mixed bots', note: 'one spoiler bot, the others quick bots' },
-  anthropic: { label: 'Claude', note: 'thinks for a few seconds each turn' },
-  openai: { label: 'ChatGPT', note: 'thinks for a few seconds each turn' },
-};
-const CONTROLLER = { random: 'ai-random', spoiler: 'ai-spoiler', anthropic: 'ai-anthropic', openai: 'ai-openai' };
-// Spoiler and mixed bots run in the page like the quick bots: offered wherever quick bots are.
-const withBotStyles = (list) => list.flatMap((id) => (id === 'random' ? ['random', 'spoiler', 'mixed'] : [id]));
+// Who can sit in a seat. The quick bots run in the page; Claude needs the
+// server (or a share link that allows it).
+const SEAT_TYPES = [
+  { id: 'human', label: 'You', icon: '🙂', controller: 'human' },
+  { id: 'random', label: 'Random AI', icon: '🎲', controller: 'ai-chaos', note: 'Plays any legal move at random' },
+  { id: 'basic', label: 'Basic AI', icon: '🤖', controller: 'ai-random', note: 'The quick bot: sound, simple tactics' },
+  { id: 'mean', label: 'Mean AI', icon: '😈', controller: 'ai-spoiler', note: 'The quick bot, plus tactics to spoil your sets' },
+  { id: 'slow', label: 'Slow AI', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', note: 'Claude: thinks for a few seconds each turn' },
+  { id: 'none', label: 'Empty', icon: '✕', controller: null, note: 'Nobody sits here' },
+];
 const PREFS_KEY = 'cgtb.player';
 
 let base = null; // the project as defined
@@ -86,7 +86,7 @@ async function boot() {
       const r = await api.getSharedGame();
       base = normalizeProject(r.project);
       shareInfo = r.share;
-      providers = withBotStyles(r.share.providers?.length ? r.share.providers : ['random']);
+      providers = r.share.providers?.length ? r.share.providers : ['random'];
       // Card images come through the link's own media route.
       const fix = (u) => (u && u.startsWith('media/') ? `api/play/${token}/media/${u.split('/').pop()}` : u);
       base.cards.forEach((c) => { c.image = fix(c.image); });
@@ -95,7 +95,7 @@ async function boot() {
       if (api.needsLogin()) return message('Please log in to the test bench first', h('a', { class: 'btn primary', href: './' }, 'Go to the test bench'));
       base = normalizeProject(await api.getProject(pid));
       const ai = api.serverInfo()?.ai || {};
-      providers = withBotStyles(['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean));
+      providers = ['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean);
     } else {
       return message('No game selected', h('p', {}, 'Open this page from a project in the test bench, or from a share link.'));
     }
@@ -116,44 +116,108 @@ function welcome() {
   const p = prefs();
   const minP = Math.max(2, base.players.min || 2);
   const maxP = Math.max(minP, Math.min(6, base.players.max || 6));
-  const counts = [];
-  for (let n = minP; n <= maxP; n++) counts.push(n);
-  const defCount = choices?.count || Math.min(Math.max(base.players.default || minP, minP), maxP);
-  const nameIn = h('input', { type: 'text', value: choices?.name || p.name || '', placeholder: 'Your name', maxlength: 20 });
-  const countSel = counts.length > 1 ? h('select', {}, counts.map((n) => h('option', { value: String(n), selected: n === defCount }, `${n - 1} AI opponent${n > 2 ? 's' : ''}`))) : null;
-  const variantSels = (base.variants || []).map((v) => {
+  const defCount = Math.min(Math.max(base.players.default || minP, minP), maxP);
+  const spirits = isSets(base) ? (setsCfg(base).powers?.list || []) : [];
+  const typeOk = (t) => t && (!t.needs || providers.includes(t.needs));
+  const spiritOk = (id) => id === 'none' || id === 'random' || spirits.some((x) => x.id === id);
+  // The seats: who sits where (and with which spirit), from the last game if it still fits.
+  const saved = choices?.seats || p.seats;
+  const seats = Array.from({ length: maxP }, (_, i) => {
+    const o = saved?.[i];
+    const type = typeOk(SEAT_TYPES.find((t) => t.id === o?.type)) ? o.type : i === 0 ? 'human' : i < defCount ? 'basic' : 'none';
+    return { type, spirit: spiritOk(o?.spirit) ? o.spirit : 'none' };
+  });
+  if (seats.filter((x) => x.type === 'human').length > 1) seats.forEach((x, i) => { if (x.type === 'human' && i !== seats.findIndex((y) => y.type === 'human')) x.type = 'basic'; });
+  const nameIn = h('input', { type: 'text', class: 'pv-seat-name', value: choices?.name || p.name || '', placeholder: 'Your name', maxlength: 20, 'aria-label': 'Your name' });
+  const powerVariant = (v) => v.choices.some((c) => Object.keys(c.set || {}).some((k) => k.startsWith('automation.sets.powers')));
+  const variantSels = (base.variants || []).filter((v) => !(spirits.length && powerVariant(v))).map((v) => {
     const sel = h('select', {}, v.choices.map((c, i) => h('option', { value: String(i), selected: i === (choices?.picks?.[v.id] ?? v.default ?? 0) }, c.label)));
     return { v, sel };
   });
-  const provider = { value: choices?.provider || (providers.includes(p.provider) ? p.provider : providers[0]) };
-  const provBox = h('div', { class: 'pv-choices' }, providers.map((id) => h('label', { class: `pv-choice ${provider.value === id ? 'on' : ''}` },
-    h('input', { type: 'radio', name: 'prov', checked: provider.value === id, onchange: () => { provider.value = id; provBox.querySelectorAll('.pv-choice').forEach((n) => n.classList.toggle('on', n.querySelector('input').checked)); } }),
-    h('b', {}, PROVIDERS[id]?.label || id), h('span', {}, PROVIDERS[id]?.note || ''))));
   const teams = automation(base).teams === 'partners';
+  const seatBox = h('div', { class: 'pv-seats', role: 'group', 'aria-label': 'Players' });
+  const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
+  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, theme.start);
+  const count = () => seats.filter((x) => x.type !== 'none').length;
+  const check = () => {
+    const humans = seats.filter((x) => x.type === 'human').length;
+    const n = count();
+    const why = !humans ? 'Choose a seat for yourself ("You").' : n < minP ? `This game needs at least ${minP} players.` : n > maxP ? `At most ${maxP} players.` : '';
+    problem.textContent = why;
+    startBtn.disabled = !!why;
+  };
+  const pill = (on, attrs, ...kids) => h('button', { type: 'button', class: `pv-pill ${on ? 'on' : ''}`, 'aria-pressed': String(on), ...attrs }, ...kids);
+  const drawSeats = () => {
+    let ai = 0;
+    seatBox.replaceChildren(
+      h('div', { class: 'pv-seats-head', 'aria-hidden': 'true' }, h('span', {}, 'Seat'), h('span', {}, 'Player'), h('span', {}, spirits.length ? 'Plays as · Spirit' : 'Plays as')),
+      ...seats.map((seat, i) => {
+        const t = SEAT_TYPES.find((x) => x.id === seat.type);
+        const opp = seat.type !== 'human' && seat.type !== 'none' ? theme.opponents[ai++ % theme.opponents.length] : null;
+        const who = seat.type === 'human'
+          ? [h('span', { class: 'pv-seat-avatar me' }, '🙂'), nameIn]
+          : seat.type === 'none' ? [h('span', { class: 'pv-seat-avatar' }, '·'), h('span', { class: 'muted' }, 'Empty seat')]
+            : [h('span', { class: 'pv-seat-avatar' }, opp[1]), h('span', { class: 'pv-seat-ainame' }, h('b', {}, opp[0]), h('small', {}, t.label))];
+        const types = SEAT_TYPES.filter(typeOk).map((x) => pill(seat.type === x.id, {
+          title: x.note || (x.id === 'human' ? 'You play this seat (only one seat can be you)' : ''),
+          disabled: x.id === 'none' && seat.type !== 'none' && count() <= minP,
+          onclick: () => {
+            if (x.id === 'human') seats.forEach((y) => { if (y.type === 'human') y.type = 'basic'; });
+            seat.type = x.id;
+            if (x.id === 'none') seat.spirit = 'none';
+            drawSeats();
+          },
+        }, h('span', { class: 'pv-pill-icon', 'aria-hidden': 'true' }, x.icon), x.label));
+        const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
+        const spiritPills = spirits.length ? [
+          pill(seat.spirit === 'none', { disabled: seat.type === 'none', title: 'No spirit power', onclick: () => { seat.spirit = 'none'; drawSeats(); } }, 'No spirit'),
+          pill(seat.spirit === 'random', { disabled: seat.type === 'none', title: 'A random spirit, different from the others', onclick: () => { seat.spirit = 'random'; drawSeats(); } }, h('span', { class: 'pv-pill-icon', 'aria-hidden': 'true' }, '✨'), 'Random'),
+          spirits.map((sp) => pill(seat.spirit === sp.id, {
+            class: `pv-pill spirit ${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''}`,
+            disabled: seat.type === 'none', title: `${sp.name}: ${sp.text}`,
+            onclick: () => {
+              seats.forEach((y, j) => { if (j !== i && y.spirit === sp.id) y.spirit = 'random'; }); // one of each spirit
+              seat.spirit = sp.id;
+              drawSeats();
+            },
+          }, defChip(base.cards.find((c) => c.id === sp.card)), sp.name.replace(/ Spirit$/, ''))),
+        ] : null;
+        return h('div', { class: `pv-seat ${seat.type === 'none' ? 'empty' : ''} ${seat.type === 'human' ? 'me' : ''}` },
+          h('div', { class: 'pv-seat-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
+          h('div', { class: 'pv-seat-who' }, who),
+          h('div', { class: 'pv-seat-types' }, types),
+          spiritPills ? h('div', { class: 'pv-seat-spirits' }, spiritPills) : null);
+      }));
+    check();
+  };
+  const go = () => {
+    if (startBtn.disabled) return;
+    choices = {
+      name: nameIn.value.trim() || 'You',
+      seats: seats.map((x) => ({ ...x })),
+      picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
+    };
+    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: choices.seats });
+    start();
+  };
+  // The story replaces the strapline and the description, when there is one.
+  const intro = base.rules?.intro?.trim();
   app.replaceChildren(h('div', { class: 'pv-welcome' },
-    h('div', { class: 'pv-panel' },
-      h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name), theme.tagline ? h('p', { class: 'pv-tagline' }, theme.tagline) : null, base.description ? h('p', { class: 'muted' }, base.description) : null)),
+    h('div', { class: 'pv-panel wide' },
+      h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name),
+        intro ? h('p', { class: 'pv-tagline' }, intro)
+          : [theme.tagline ? h('p', { class: 'pv-tagline' }, theme.tagline) : null, base.description ? h('p', { class: 'muted' }, base.description) : null])),
       h('details', { class: 'pv-howto', open: true }, h('summary', {}, 'How to play'), rulesContent(base, true)),
       h('div', { class: 'pv-form' },
-        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Your name'), nameIn),
-        countSel ? h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Opponents'), countSel) : h('p', { class: 'muted small' }, `${defCount} players: you and ${defCount - 1} AI opponents${teams ? ' (you are partnered with the player opposite you)' : ''}.`),
-        variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)),
-        providers.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Who are you playing against?'), provBox) : null,
-        h('button', {
-          class: 'btn primary pv-start',
-          onclick: () => {
-            choices = {
-              name: nameIn.value.trim() || 'You',
-              count: countSel ? parseInt(countSel.value, 10) : defCount,
-              picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
-              provider: provider.value,
-            };
-            savePrefs({ name: choices.name === 'You' ? '' : choices.name, provider: choices.provider });
-            start();
-          },
-        }, theme.start)),
+        h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'), seatBox,
+          teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
+        variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
+          h('div', { class: 'pv-form' }, variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)))) : null,
+        problem,
+        startBtn),
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
-  nameIn.focus();
+  drawSeats();
+  if (seats.some((x) => x.type === 'human')) nameIn.focus();
 }
 
 // The rulebook as written by the designer. The welcome screen shows the
@@ -162,12 +226,19 @@ function welcome() {
 function rulesContent(project, brief = false) {
   const r = project.rules || {};
   const sec = (title, text) => (text && String(text).trim() ? [h('h4', {}, title), h('p', { class: 'pre' }, text)] : null);
+  // "Mob: 5 Villagers..." - the name before the colon in bold.
+  const named = (title, text) => (text && String(text).trim() ? [h('h4', {}, title), h('p', { class: 'pre' }, String(text).split('\n').map((l, i) => {
+    const m = l.match(/^([^:]{1,28}):(\s.*)$/);
+    return [i ? '\n' : null, m ? [h('b', {}, m[1]), ':', m[2]] : l];
+  }))] : null);
   const auto = describeAutomation(project).filter((l) => !/^Legal-move checking/.test(l));
   const any = ['intro', 'overview', 'setup', 'objective', 'turnRules', 'endGame', 'scoring'].some((k) => r[k]?.trim());
   return h('div', { class: `pv-rules ${brief ? 'brief' : ''}` },
-    r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
-    sec('The game', r.overview), sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', r.turnRules),
-    [sec('End of the game', r.endGame), sec('Scoring', r.scoring)],
+    // The welcome screen shows the story at the top instead.
+    !brief && r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
+    brief ? (r.overview?.trim() ? h('p', { class: 'pre' }, r.overview) : null) : sec('The game', r.overview),
+    sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', r.turnRules),
+    [sec('End of the game', r.endGame), named('Scoring', r.scoring)],
     !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
     !brief && auto.length ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
       h('ul', {}, auto.map((l) => h('li', { class: l.startsWith('  ') ? 'sub' : '' }, l.trim())))) : null);
@@ -176,15 +247,31 @@ function rulesContent(project, brief = false) {
 // ================================================================ start / save
 function start() {
   game = applyVariants(base, choices.picks);
-  const n = choices.count;
-  const opp = theme.opponents.slice(0, n - 1);
-  avatars = { [HUMAN]: '🙂' };
-  const players = [{ name: choices.name, controller: 'human' }];
-  opp.forEach(([name, emoji], i) => {
-    const controller = choices.provider === 'mixed' ? (i === 0 ? 'ai-spoiler' : 'ai-random') : CONTROLLER[choices.provider] || 'ai-random';
-    players.push({ name, controller });
-    avatars[`p${i + 2}`] = emoji;
+  // The seats in order, empty ones left out: player 1, 2, ... (you can be any of them).
+  const live = choices.seats.filter((x) => x.type !== 'none');
+  const n = live.length;
+  avatars = {};
+  const players = [];
+  let k = 0;
+  live.forEach((x, j) => {
+    const pid = `p${j + 1}`;
+    if (x.type === 'human') {
+      HUMAN = pid;
+      players.push({ name: choices.name, controller: 'human' });
+      avatars[pid] = '🙂';
+    } else {
+      const [name, emoji] = theme.opponents[k++ % theme.opponents.length];
+      players.push({ name, controller: SEAT_TYPES.find((t) => t.id === x.type)?.controller || 'ai-random' });
+      avatars[pid] = emoji;
+    }
   });
+  const opp = players.filter((x) => x.controller !== 'human').map((x) => [x.name]);
+  // Spirits seat by seat: a chosen one, a random one, or none.
+  if (isSets(game) && setsCfg(game).powers?.list?.length) {
+    const fixed = {};
+    live.forEach((x, j) => { if (x.spirit !== 'random') fixed[`p${j + 1}`] = x.spirit || 'none'; });
+    game.automation.sets.powers = { ...game.automation.sets.powers, mode: live.some((x) => x.spirit && x.spirit !== 'none') ? 'random' : 'off', fixed };
+  }
   try {
     st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true } });
   } catch (e) {
@@ -192,18 +279,19 @@ function start() {
   }
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
-  const picksText = Object.fromEntries((base.variants || []).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
+  const picksText = Object.fromEntries((base.variants || []).filter((v) => v.id in choices.picks).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
+  const seatsText = live.map((x, j) => `${j + 1}: ${SEAT_TYPES.find((t) => t.id === x.type)?.label}${x.spirit && x.spirit !== 'none' ? ` (${x.spirit})` : ''}`).join(', ');
   session = {
     id: uid('v_'),
     name: `Player view: ${choices.name} - ${new Date().toLocaleString()}`,
     projectId: base.id,
     created: Date.now(),
     source: { kind: shareInfo ? 'share' : 'player', via: shareInfo?.label || 'test bench', playerName: choices.name },
-    options: { opponents: n - 1, ai: choices.provider, choices: picksText },
+    options: { opponents: n - 1, seats: seatsText, choices: picksText },
     telemetry: [],
     state: st,
   };
-  tele('start', { opponents: n - 1, ai: choices.provider, choices: picksText, viewport: `${innerWidth}x${innerHeight}`, browser: navigator.userAgent });
+  tele('start', { opponents: n - 1, seats: seatsText, choices: picksText, viewport: `${innerWidth}x${innerHeight}`, browser: navigator.userAgent });
   pushFeed({ text: `New game: ${choices.name} against ${opp.map((o) => o[0]).join(', ')}.`, kind: 'sys' });
   catchUp(0, true);
   feedSeen = feedTotal;
@@ -1026,7 +1114,8 @@ let mismatchRedraws = 0;
 function checkHandPictures() {
   const bad = [...app.querySelectorAll('.pv-hand .pv-card[data-card]')].filter((el) => {
     const d = cardDef(game, st, el.dataset.card);
-    return d?.image && !el.style.backgroundImage.includes(d.image);
+    const src = el.querySelector('img.pv-art-img')?.getAttribute('src') || el.style.backgroundImage;
+    return d?.image && !src.includes(d.image);
   });
   if (!bad.length) { mismatchRedraws = 0; return; }
   tele('pictureMismatch', { cards: bad.map((el) => `${cname(el.dataset.card)} shown as ${shownCard(el)}`) });
@@ -1041,11 +1130,22 @@ function noteArrivals(cards) {
   for (const [u, t] of arrived) if (t < now || !handSeen.has(u)) arrived.delete(u);
 }
 
+// Hand cards draw their picture with an image element rather than a CSS
+// background: Firefox was seen painting another card's picture on a hand card.
+// (Not draggable: the card itself is dragged.)
+function artAsImage(el, d) {
+  if (!d?.image || !['card', 'full'].includes(d.imageMode)) return;
+  el.style.backgroundImage = 'none';
+  el.classList.add('pv-img-art');
+  el.prepend(h('img', { class: 'pv-art-img', src: d.image, alt: '', draggable: 'false' }));
+}
+
 function handCard(u, lm, sets) {
   const d = cardDef(game, st, u);
   const el = cardFace(d);
   el.dataset.card = u;
   el.classList.add('pv-card');
+  artAsImage(el, d);
   const until = arrived.get(u);
   if (until) {
     el.classList.add('pv-new');
@@ -1372,7 +1472,7 @@ function overLimit(o) {
 const limitNote = () => ` - your hand would have ${st.zones[`${HUMAN}.hand`].cards.length + 1} cards: at the end of your turn you must discard down to ${setsCfg(game).handLimit}`;
 
 // Which card picture an element was given (its art file, else its label).
-const shownCard = (el) => (el?.style.backgroundImage.match(/\/([\w-]+)\.\w+"?\)/) || [])[1] || el?.getAttribute('aria-label')?.split(' (')[0] || '?';
+const shownCard = (el) => ((el?.querySelector('img.pv-art-img')?.getAttribute('src') || el?.style.backgroundImage || '').match(/([\w-]+)\.\w+"?\)?$/) || [])[1] || el?.getAttribute('aria-label')?.split(' (')[0] || '?';
 
 function startPress(e, u, from, el) {
   if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;

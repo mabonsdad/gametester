@@ -221,16 +221,19 @@ function setupPowers(project, st, fallback, n) {
   const P = setsCfg(project).powers;
   const list = Array.isArray(P?.list) ? P.list.filter((x) => x?.id) : [];
   if (!P || P.mode !== 'random' || !list.length) return 0;
+  // fixed: { p2: '<power id>' } gives that player a power, { p3: 'none' } none;
+  // everyone else gets a random one (all different while there are enough).
   const fixed = P.fixed || {};
   const free = list.filter((x) => !Object.values(fixed).includes(x.id));
   shuffleArray(st, free);
   st.powers = {};
   for (const p of st.players) {
+    if (fixed[p.id] === 'none') continue;
     const want = list.find((x) => x.id === fixed[p.id]);
     st.powers[p.id] = (want || free.shift() || list[Math.floor(rand(st) * list.length)]).id;
   }
   let added = 0;
-  for (const p of st.players) {
+  for (const p of st.players.filter((x) => st.powers[x.id])) {
     for (const [defId, k] of Object.entries(playerPower(project, st, p.id).deck || {})) {
       const def = project.cards.find((c) => c.id === defId);
       if (!def) continue;
@@ -242,7 +245,7 @@ function setupPowers(project, st, fallback, n) {
       }
     }
   }
-  log(st, 'system', 'setup', `Powers: ${st.players.map((p) => `${p.name} - ${playerPower(project, st, p.id).name}`).join('; ')}.`,
+  log(st, 'system', 'setup', `Powers: ${st.players.map((p) => `${p.name} - ${playerPower(project, st, p.id)?.name || 'none'}`).join('; ')}.`,
     { data: { powers: { ...st.powers } } });
   return added;
 }

@@ -170,3 +170,6 @@ html.pv-html:has(body.theme-werewolf) { background: var(--ww-night, #0b1026); }
   .theme-werewolf::after { height: 16vh; }
 }
 @media (prefers-reduced-motion: reduce) { .theme-werewolf::before { animation: none; } }
+.theme-werewolf .pv-pill.on { background: var(--ww-blood); border-color: var(--ww-blood); color: #fff3d6; }
+.theme-werewolf .pv-seat.me { border-color: var(--ww-gold, #c9a227); }
+.theme-werewolf .pv-seat-no { background: #3b2414; }

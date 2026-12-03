@@ -6,15 +6,16 @@
 
 import * as api from './api.js';
 import {
-  activePlayer, announcementRules, announcementsDue, automation, cardDef, cardEffects, describeAutomation, isSets, isShedding, isTricks,
+  activePlayer, announcementRules, announcementsDue, apply, automation, cardDef, cardEffects, clone, describeAutomation, isSets, isShedding, isTricks,
   isVisibleTo, legalMoves, player, playerPower, resolveZone, setsBotTurn, setsBreakdown, setsCfg, shedTop, teamOf,
 } from './engine.js';
 import { zoneDef } from './model.js';
 
 export const CONTROLLERS = {
   human: { label: 'Human', ai: false },
-  'ai-random': { label: 'AI: quick bot', ai: true },
-  'ai-spoiler': { label: 'AI: spoiler bot (quick bot with spoiling tactics)', ai: true },
+  'ai-chaos': { label: 'AI: random moves', ai: true },
+  'ai-random': { label: 'AI: basic bot (quick bot)', ai: true },
+  'ai-spoiler': { label: 'AI: mean bot (quick bot with spoiling tactics)', ai: true },
   'ai-manual': { label: 'AI: copy/paste prompt (any chatbot)', ai: true },
   'ai-bridge': { label: 'AI: Claude in chat (bridge)', ai: true, server: true },
   'ai-anthropic': { label: 'AI: Claude API', ai: true, server: true },
@@ -337,6 +338,27 @@ export function checkAction(project, st, pid, a) {
 // --------------------------------------------------------------- random bot
 // Not a real player: it just exercises the plumbing. Plays a random hand card
 // to a random shared spread zone (or discard), otherwise draws.
+// Set collection: any legal moves, picked at random (a "random AI" opponent).
+export function randomSetsTurn(project, st, pid) {
+  const sim = clone(st);
+  const out = [];
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  for (let k = 0; k < 12; k++) {
+    if (sim.status !== 'playing' || activePlayer(sim).id !== pid) break;
+    const lm = legalMoves(project, sim, pid);
+    if (!lm?.options) break;
+    const kinds = lm.discarding ? ['discard'] : lm.retiring ? ['retire'] : ['take', 'play', 'give', 'steal', 'swap'];
+    const opts = lm.options.filter((o) => kinds.includes(o.kind));
+    const a = (lm.discarding || lm.retiring || (lm.actionsLeft > 0 && opts.length && Math.random() > 0.08)) && opts.length
+      ? pick(opts).action
+      : lm.canDraw && lm.actionsLeft > 0 ? { type: 'draw' } : { type: 'endTurn' };
+    out.push(a);
+    try { apply(project, sim, { ...a, actor: pid }); } catch { break; }
+    if (a.type === 'endTurn') break;
+  }
+  return out;
+}
+
 // Set collection: the quick bot, or (style 'spoiler') the spoiler bot.
 export const botStyle = (controller) => (controller === 'ai-spoiler' ? 'spoiler' : 'standard');
 export function randomBot(project, st, pid, style = botStyle(player(st, pid)?.controller)) {
@@ -383,6 +405,8 @@ export async function requestTurn(project, st, ui, feedback = '') {
     case 'ai-random':
     case 'ai-spoiler':
       return { parsed: randomBot(project, st, p.id), prompt };
+    case 'ai-chaos':
+      return { parsed: isSets(project) ? { reasoning: 'Random moves.', actions: randomSetsTurn(project, st, p.id), winConfidence: null, experience: '', designerNotes: '' } : randomBot(project, st, p.id), prompt };
     case 'ai-manual':
       return { text: await ui.manual(prompt, p), prompt };
     case 'ai-anthropic':
