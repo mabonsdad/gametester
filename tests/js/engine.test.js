@@ -1142,3 +1142,40 @@ test('Weirdwolves: when the deck runs out, everyone gets exactly one last full t
     assert.ok(st.log.some((l) => l.type === 'final' && /one last turn/.test(l.text)));
   }
 });
+
+// ------------------------------------------------------------------ seats: no spirit for some, random moves
+import { randomSetsTurn } from '../../static/js/ai.js';
+
+test('spirits seat by seat: a chosen one, a random one, or none', () => {
+  const p = normalizeProject(werewolfProject());
+  p.automation.sets.powers = { ...p.automation.sets.powers, mode: 'random', fixed: { p1: 'none', p2: 'trust', p4: 'none' } };
+  for (let seed = 1; seed <= 6; seed++) {
+    const st = createGame(p, { players: players4, seed });
+    assert.equal(st.powers.p1, undefined);
+    assert.equal(st.powers.p2, 'trust');
+    assert.ok(st.powers.p3 && st.powers.p3 !== 'trust', 'p3 gets a random one');
+    assert.equal(st.powers.p4, undefined);
+    assert.equal(playerPower(p, st, 'p1'), null);
+    assert.equal(st.zones['p1.hand'].cards.length, 3, 'no starting cards without a spirit');
+  }
+});
+
+test('the Random AI plays whole set-collection games with legal moves', () => {
+  const p = normalizeProject(werewolfProject());
+  for (let seed = 1; seed <= 3; seed++) {
+    const st = createGame(p, { players: players4, seed });
+    let guard = 0;
+    while (st.status === 'playing' && guard++ < 3000) {
+      const pid = activePlayer(st).id;
+      const turn = st.turn.number;
+      for (const a of randomSetsTurn(p, st, pid)) {
+        assert.equal(checkAction(p, st, { ...a, actor: pid }), null, JSON.stringify(a));
+        apply(p, st, { ...a, actor: pid });
+        if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
+      }
+      if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
+    }
+    assert.equal(st.status, 'ended');
+    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 82);
+  }
+});
