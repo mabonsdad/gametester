@@ -32,6 +32,7 @@ export async function handle(ctx, { method, path, query = {}, headers = {}, body
   const secret = headers['x-seat-secret'] || data.secret;
   try {
     if (!code && method === 'POST') return json(200, await rooms.createRoom(ctx, data));
+    if (!code && method === 'GET') return json(200, { rooms: true }); // the page checks rooms are switched on
     if (code && !verb && method === 'GET') return json(200, await rooms.lobby(ctx, code));
     if (code && verb === 'lobby' && method === 'GET') return json(200, await rooms.lobby(ctx, code));
     if (code && verb === 'view' && method === 'GET') return json(200, await rooms.view(ctx, code, { secret, since: query.since, withGame: query.game === '1' }));

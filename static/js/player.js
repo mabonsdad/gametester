@@ -17,6 +17,7 @@ import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js
 import { finishTurn, rollAiCatch, takeAiTurn } from './turns.js';
 import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
+import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
 import { isWildValue, matchGroup } from './sets.js';
 
@@ -41,6 +42,8 @@ const SEAT_TYPES = [
   { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean'], note: 'Random AI: a Basic or a Mean AI, picked at random' },
   { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
   { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
+  // Online rooms only: a seat another person takes with the room code.
+  { id: 'open', label: 'A friend', short: 'Friend', icon: '👥', online: true, note: 'A friend: someone who joins with the room code' },
   { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
   { id: 'none', label: 'Empty', icon: '✕', controller: null },
 ];
@@ -54,6 +57,11 @@ let shareInfo = null; // { label, providers } in share-link mode
 let providers = ['random'];
 let choices = null; // last welcome-screen choices, for "Play again"
 let avatars = {}; // pid -> emoji
+// An online room (backend/rooms) when this page is in one: { code, secret, seat,
+// version, lobby, seatOf, timer }. The server holds the game; the page shows
+// this seat's view of it and sends moves.
+let room = null;
+let roomsOn = false; // the rooms service answered (share links only)
 let bubbles = {}; // pid -> last action text (shown as a speech bubble)
 let feed = []; // recent public events
 let thinking = null; // pid of the AI currently thinking
@@ -81,18 +89,12 @@ async function boot() {
   const hash = location.hash.replace(/^#/, '');
   const token = (hash.match(/(?:^|&)s=([\w-]+)/) || [])[1];
   const pid = (hash.match(/(?:^|&)p=([\w-]+)/) || [])[1];
+  const code = (hash.match(/(?:^|&)room=([A-Z]{2,5}-\d{4})/) || [])[1];
   await api.init();
+  if (code) return openRoom(code);
   try {
     if (token) {
-      api.useShare(token);
-      const r = await api.getSharedGame();
-      base = normalizeProject(r.project);
-      shareInfo = r.share;
-      providers = r.share.providers?.length ? r.share.providers : ['random'];
-      // Card images come through the link's own media route.
-      const fix = (u) => (u && u.startsWith('media/') ? `api/play/${token}/media/${u.split('/').pop()}` : u);
-      base.cards.forEach((c) => { c.image = fix(c.image); });
-      base.cardBack.image = fix(base.cardBack.image);
+      await loadSharedGame(token);
     } else if (pid) {
       if (api.needsLogin()) return message('Please log in to the test bench first', h('a', { class: 'btn primary', href: './' }, 'Go to the test bench'));
       base = normalizeProject(await api.getProject(pid));
@@ -109,6 +111,24 @@ async function boot() {
   welcome();
 }
 
+// A share link's game (also how an online room's players get its rules and pictures).
+async function loadSharedGame(token) {
+  api.useShare(token);
+  const r = await api.getSharedGame();
+  base = sharedImages(normalizeProject(r.project), token);
+  shareInfo = r.share;
+  providers = r.share.providers?.length ? r.share.providers : ['random'];
+  roomsOn = await rooms.available();
+}
+
+// Card images come through the link's own media route.
+function sharedImages(project, token) {
+  const fix = (u) => (u && u.startsWith('media/') ? `api/play/${token}/media/${u.split('/').pop()}` : u);
+  project.cards.forEach((c) => { c.image = fix(c.image); });
+  if (project.cardBack) project.cardBack.image = fix(project.cardBack.image);
+  return project;
+}
+
 function message(title, body) {
   app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel' }, h('h1', {}, title), body)));
 }
@@ -120,7 +140,10 @@ function welcome() {
   const maxP = Math.max(minP, Math.min(6, base.players.max || 6));
   const defCount = Math.min(Math.max(base.players.default || minP, minP), maxP);
   const spirits = isSets(base) ? (setsCfg(base).powers?.list || []) : [];
-  const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs));
+  // Online rooms need a share link (they belong to it), and the rooms service.
+  const canOnline = !!shareInfo && roomsOn;
+  let online = canOnline && !!choices?.online;
+  const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs)) && (!t.online || online);
   const spiritOk = (id) => id === 'none' || id === 'random' || spirits.some((x) => x.id === id);
   // The seats: who sits where (and with which spirit), from the last game if it still fits.
   const saved = choices?.seats || p.seats;
@@ -139,7 +162,18 @@ function welcome() {
   const teams = automation(base).teams === 'partners';
   const seatBox = h('div', { class: 'pv-seats', role: 'group', 'aria-label': 'Players' });
   const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
-  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, theme.start);
+  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, online ? 'Create the room' : theme.start);
+  const modeBox = canOnline ? h('div', { class: 'pv-seg pv-mode', role: 'radiogroup', 'aria-label': 'Where you play' }) : null;
+  const drawMode = () => modeBox?.replaceChildren(...[[false, '🏠', 'Play here', 'You against bots, on this device'], [true, '🌐', 'Play online with friends', 'Friends join with a room code, each on their own device']].map(([v, icon, label, note]) => h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(online === v), class: online === v ? 'on' : '', title: note,
+    onclick: () => {
+      online = v;
+      if (!online) seats.forEach((x) => { if (x.type === 'open') x.type = 'basic'; });
+      startBtn.textContent = online ? 'Create the room' : theme.start;
+      drawMode();
+      drawSeats();
+    },
+  }, h('span', { class: 'pv-seg-icon', 'aria-hidden': 'true' }, icon), h('span', { class: 'pv-seg-label' }, label))));
   const count = () => seats.filter((x) => x.type !== 'none').length;
   const check = () => {
     const humans = seats.filter((x) => x.type === 'human').length;
@@ -154,12 +188,12 @@ function welcome() {
     const j = seats.slice(0, i).filter((x) => x.type !== 'none').length; // its place among the players
     return (j * 67) % 360;
   };
-  const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
   let openSpirit = -1; // the seat whose spirit choices are open
   const spiritLabel = (id) => (id === 'random' ? ['✨', 'Random spirit'] : id === 'none' || !id ? [null, 'No spirit'] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
   const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(base.cards.find((c) => c.id === x.card)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
   const drawSeats = () => {
     let ai = 0;
+    const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
     const toggles = seats.map((seat, i) => {
       const on = seat.type !== 'none';
       const mine = seat.type === 'human';
@@ -178,7 +212,8 @@ function welcome() {
     const tiles = seats.map((seat, i) => {
       if (seat.type === 'none') return null;
       const mine = seat.type === 'human';
-      const opp = mine ? null : theme.opponents[ai++ % theme.opponents.length];
+      const friend = seat.type === 'open';
+      const opp = mine || friend ? null : theme.opponents[ai++ % theme.opponents.length];
       const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
       const [sIcon, sName] = spiritLabel(seat.spirit);
       const choose = (id) => () => {
@@ -190,8 +225,8 @@ function welcome() {
       return h('div', { class: `pv-seat-tile ${mine ? 'me' : ''}`, style: { '--hue': hueOf(i) } },
         h('div', { class: 'pv-tile-head' },
           h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
-          h('span', { class: 'pv-avatar small' }, mine ? '🙂' : opp[1]),
-          mine ? nameIn : h('b', { class: 'pv-tile-name' }, opp[0])),
+          h('span', { class: 'pv-avatar small' }, mine ? '🙂' : friend ? '👥' : opp[1]),
+          mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? 'A friend joins here' : opp[0])),
         h('div', { class: 'pv-seg', role: 'radiogroup', 'aria-label': `Seat ${i + 1}: who plays` }, kinds.map((x) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', title: x.note,
           onclick: () => {
@@ -219,15 +254,28 @@ function welcome() {
       h('div', { class: 'pv-seat-tiles' }, tiles));
     check();
   };
-  const go = () => {
+  const go = async () => {
     if (startBtn.disabled) return;
     choices = {
       name: nameIn.value.trim() || 'You',
       seats: seats.map((x) => ({ ...x })),
       picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
+      online,
     };
-    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: choices.seats });
-    start();
+    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: choices.seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
+    if (!online) return start();
+    if (!nameIn.value.trim()) { problem.textContent = 'Type your name, so your friends know who you are.'; nameIn.focus(); return; }
+    startBtn.disabled = true;
+    try {
+      const res = await rooms.create({ shareToken: api.shareToken(), name: choices.name, seats: choices.seats.map(({ type, spirit }) => ({ type, spirit })), picks: choices.picks });
+      roomSeat.set(res.code, { secret: res.secret, seat: res.seat });
+      room = { code: res.code, secret: res.secret, seat: res.seat, version: 0 };
+      roomHash(res.code);
+      lobbyScreen(res.lobby);
+    } catch (e) {
+      problem.textContent = e.message;
+      startBtn.disabled = false;
+    }
   };
   // The story replaces the strapline and the description, when there is one.
   const intro = base.rules?.intro?.trim();
@@ -238,6 +286,7 @@ function welcome() {
           : [theme.tagline ? h('p', { class: 'pv-tagline' }, theme.tagline) : null, base.description ? h('p', { class: 'muted' }, base.description) : null])),
       h('details', { class: 'pv-howto', open: true }, h('summary', {}, 'How to play'), rulesContent(base, true)),
       h('div', { class: 'pv-form' },
+        modeBox,
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'), seatBox,
           teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
         variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
@@ -245,6 +294,7 @@ function welcome() {
         problem,
         startBtn),
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
+  drawMode();
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
 }
@@ -271,6 +321,265 @@ function rulesContent(project, brief = false) {
     !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
     !brief && auto.length ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
       h('ul', {}, auto.map((l) => h('li', { class: l.startsWith('  ') ? 'sub' : '' }, l.trim())))) : null);
+}
+
+// ================================================================ online rooms
+// Links: play.html#room=CODE. The seat secret is kept per room in this browser.
+const roomLink = (code) => `${location.origin}${location.pathname}#room=${code}`;
+function roomHash(code) {
+  const flags = (location.hash.match(/(?:fast|debug)=1/g) || []).map((f) => `&${f}`).join('');
+  history.replaceState(null, '', `#room=${code}${flags}`);
+}
+function stopRoomPoll() { if (room?.timer) { clearInterval(room.timer); room.timer = null; } }
+
+// Opened from a room link: join, wait, or carry on playing.
+async function openRoom(code) {
+  let lob;
+  try {
+    lob = await rooms.lobby(code);
+    await loadSharedGame(lob.shareToken);
+  } catch (e) {
+    return message('Room not found', h('p', {}, e.message));
+  }
+  document.title = base.name;
+  theme = applyTheme(base);
+  const mine = roomSeat.get(code);
+  room = { code, secret: mine?.secret || null, seat: mine?.seat ?? null, version: 0, shareToken: lob.shareToken };
+  if (lob.status === 'closed') return message('This room has closed', h('a', { class: 'btn primary', href: `#s=${lob.shareToken}`, onclick: () => setTimeout(() => location.reload()) }, 'Start a new game'));
+  if (room.secret) {
+    try {
+      const v = await rooms.view(code, room.secret, '');
+      return v.status === 'waiting' ? lobbyScreen(v.lobby) : enterRoomGame();
+    } catch (e) {
+      if (e.status !== 403) return message('Could not reach the room', h('p', {}, e.message));
+      roomSeat.clear(code);
+      room.secret = null;
+    }
+  }
+  if (lob.status === 'waiting') return joinScreen(lob);
+  return message('This game has already started', h('p', {}, 'Ask the host to start a new room for you.'));
+}
+
+const seatKind = (s) => ({ human: s.host ? 'Host' : 'Player', open: 'Waiting for a friend…', basic: 'Basic AI', mean: 'Mean AI', random: 'Random AI' }[s.type] || s.type);
+const seatIcon = (s) => ({ open: '👥', basic: '🤖', mean: '😈', random: '🎲' }[s.type] || (s.seat === room?.seat ? '🙂' : '🧑'));
+function spiritName(id) {
+  if (!id || id === 'none') return '';
+  if (id === 'random') return 'Random spirit';
+  return (setsCfg(base).powers?.list || []).find((x) => x.id === id)?.name || id;
+}
+
+// One seat as a tile in the join screen and the waiting area.
+function roomSeatTile(s, i, extra = null) {
+  const me = s.seat === room?.seat;
+  return h('div', { class: `pv-seat-tile ${me ? 'me' : ''} ${s.type === 'open' ? 'waiting' : ''}`, style: { '--hue': me ? 140 : (i * 67) % 360 } },
+    h('div', { class: 'pv-tile-head' },
+      h('span', { class: 'pv-tile-no' }, String(s.seat + 1)),
+      h('span', { class: 'pv-avatar small' }, seatIcon(s)),
+      h('span', { class: 'pv-tile-who' },
+        h('b', { class: 'pv-tile-name' }, s.type === 'human' ? `${s.name}${me ? ' (you)' : ''}` : seatKind(s)),
+        h('small', {}, s.type === 'human' ? [s.host ? '👑 Host · ' : '', s.ready ? '✓ Ready' : 'Not ready yet'] : s.type === 'open' ? 'Share the code' : 'Bot')),
+      s.type === 'human' ? h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? 'Online' : 'Not seen recently' }) : null),
+    spiritName(s.spirit) ? h('div', { class: 'pv-tile-spirit small' }, '✨ ', spiritName(s.spirit)) : null,
+    extra);
+}
+
+function roomHeader(lob, subtitle) {
+  return [
+    h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name), h('p', { class: 'pv-tagline' }, subtitle))),
+    h('div', { class: 'pv-room-code-box' },
+      h('div', {}, h('span', { class: 'field-label' }, 'Room code'), h('div', { class: 'pv-room-code' }, lob.code)),
+      h('div', { class: 'pv-room-share' },
+        h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(roomLink(lob.code)); toast('Link copied'); } catch { toast(roomLink(lob.code), 'info', 8000); } } }, '🔗 Copy link'),
+        navigator.share ? h('button', { class: 'btn', onclick: () => navigator.share({ title: base.name, text: `Join my game of ${base.name}: room ${lob.code}`, url: roomLink(lob.code) }).catch(() => {}) }, '📤 Share') : null)),
+  ];
+}
+
+// Someone opened the room link: their name and a free seat, then the waiting area.
+function joinScreen(lob) {
+  const open = lob.seats.filter((s) => s.type === 'open');
+  let pick = open[0]?.seat;
+  const nameIn = h('input', { type: 'text', class: 'pv-join-name', value: prefs().name || '', placeholder: 'Your name', maxlength: 20, 'aria-label': 'Your name' });
+  const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
+  const btn = h('button', { class: 'btn primary pv-start', disabled: !open.length }, open.length ? 'Join the game' : 'The room is full');
+  const seatsBox = h('div', { class: 'pv-seat-tiles' });
+  const draw = () => seatsBox.replaceChildren(...lob.seats.filter((s) => s.type !== 'none').map((s, i) => {
+    const el = roomSeatTile(s, i);
+    if (s.type === 'open') {
+      el.classList.add('pickable');
+      el.classList.toggle('picked', s.seat === pick);
+      el.setAttribute('role', 'button');
+      el.title = 'Sit here';
+      el.onclick = () => { pick = s.seat; draw(); };
+    }
+    return el;
+  }));
+  btn.onclick = async () => {
+    const name = nameIn.value.trim();
+    if (!name) { problem.textContent = 'Type your name'; nameIn.focus(); return; }
+    btn.disabled = true;
+    try {
+      const res = await rooms.join(lob.code, { name, seat: pick });
+      roomSeat.set(lob.code, { secret: res.secret, seat: res.seat });
+      savePrefs({ ...prefs(), name });
+      Object.assign(room, { secret: res.secret, seat: res.seat });
+      lobbyScreen(res.lobby);
+    } catch (e) {
+      problem.textContent = e.message;
+      btn.disabled = false;
+      try { lob = await rooms.lobby(lob.code); draw(); } catch { /* keep the old one */ }
+    }
+  };
+  draw();
+  app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room' },
+    ...roomHeader(lob, 'You have been invited to an online game'),
+    h('details', { class: 'pv-howto' }, h('summary', {}, 'How to play'), rulesContent(base, true)),
+    h('div', { class: 'pv-form' },
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Your name'), nameIn),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, open.length > 1 ? 'Choose a free seat' : 'Players'), seatsBox),
+      problem, btn))));
+  nameIn.focus();
+}
+
+// The waiting area: who is here, ready ticks; the host fills the seats and starts.
+function lobbyScreen(lob) {
+  stopRoomPoll();
+  const draw = (l) => {
+    lob = l;
+    const me = l.seats.find((s) => s.seat === room.seat);
+    const host = !!me?.host;
+    const openSeats = l.seats.filter((s) => s.type === 'open');
+    const notReady = l.seats.filter((s) => s.type === 'human' && !s.ready).map((s) => s.name);
+    const why = openSeats.length ? `${openSeats.length} seat${openSeats.length > 1 ? 's are' : ' is'} still waiting for a friend - share the code, or give ${openSeats.length > 1 ? 'them' : 'it'} to a bot.` : notReady.length ? `Waiting for ${notReady.join(' and ')} to be ready.` : '';
+    const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
+    const seatControls = (s) => {
+      if (!host || s.host || s.type === 'none') return null;
+      const types = [['open', 'Friend', '👥'], ['random', 'Random', '🎲'], ['basic', 'Basic', '🤖'], ['mean', 'Mean', '😈']];
+      const set = (type) => async () => { try { draw(await rooms.seat(l.code, room.secret, { seat: s.seat, type })); } catch (e) { problem.textContent = e.message; } };
+      if (s.type === 'human') return h('button', { class: 'btn small pv-remove', onclick: set('open') }, `Remove ${s.name}`);
+      return h('div', { class: 'pv-seg' }, types.map(([t, label, icon]) => h('button', { type: 'button', class: s.type === t ? 'on' : '', onclick: set(t) }, h('span', { class: 'pv-seg-icon' }, icon), h('span', { class: 'pv-seg-label' }, label))),
+        h('button', { type: 'button', title: 'Leave this seat empty', onclick: set('none') }, h('span', { class: 'pv-seg-icon' }, '✕'), h('span', { class: 'pv-seg-label' }, 'Empty')));
+    };
+    const startBtn = host ? h('button', {
+      class: 'btn primary pv-start', disabled: !!why,
+      onclick: async () => { startBtn.disabled = true; try { await rooms.start(l.code, room.secret); enterRoomGame(); } catch (e) { problem.textContent = e.message; startBtn.disabled = false; } },
+    }, 'Start the game') : null;
+    const readyBtn = !host && me ? h('button', {
+      class: `btn ${me.ready ? '' : 'primary'} pv-start`,
+      onclick: async () => { try { draw((await rooms.ready(l.code, room.secret, !me.ready))); } catch (e) { problem.textContent = e.message; } },
+    }, me.ready ? 'Not ready after all' : "I'm ready ✓") : null;
+    problem.textContent = why && host ? why : '';
+    app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room' },
+      ...roomHeader(l, host ? 'Send the room code or link to your friends' : 'Waiting for the host to start the game'),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'),
+        h('div', { class: 'pv-seat-tiles' }, l.seats.filter((s) => s.type !== 'none').map((s, i) => roomSeatTile(s, i, seatControls(s))))),
+      problem,
+      h('div', { class: 'pv-room-actions' }, startBtn, readyBtn, h('button', { class: 'btn', onclick: () => leaveRoom() }, host ? 'Close the room' : 'Leave')),
+      h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.'))));
+  };
+  draw(lob);
+  room.timer = setInterval(async () => {
+    try {
+      const v = await rooms.view(room.code, room.secret, '');
+      if (v.status === 'waiting') {
+        if (v.version !== lob.version) draw(v.lobby);
+      } else if (v.status === 'closed') {
+        stopRoomPoll();
+        roomSeat.clear(room.code);
+        message('The host closed the room', h('a', { class: 'btn primary', href: `#s=${room.shareToken || api.shareToken()}`, onclick: () => setTimeout(() => location.reload()) }, 'Start your own game'));
+      } else {
+        enterRoomGame();
+      }
+    } catch (e) {
+      if (e.status === 403) { stopRoomPoll(); roomSeat.clear(room.code); message('You are no longer in this room', h('p', {}, 'The host gave your seat to someone else.')); }
+    }
+  }, 3000);
+}
+
+// The game starts (or this browser comes back to it): play from the server's view.
+async function enterRoomGame() {
+  stopRoomPoll();
+  let v;
+  try { v = await rooms.view(room.code, room.secret, '', true); } catch (e) { return message('Could not reach the game', h('p', {}, e.message)); }
+  game = sharedImages(normalizeProject(v.game), v.shareToken);
+  room.shareToken = v.shareToken;
+  HUMAN = v.pid;
+  st = v.state;
+  Object.assign(room, { version: v.version, lobby: v.lobby, seatOf: v.seatOf || {} });
+  avatars = {};
+  for (const p of st.players) avatars[p.id] = p.id === HUMAN ? '🙂' : p.controller === 'human' ? '🧑' : (theme.opponents.find(([n]) => n === p.name)?.[1] || '🤖');
+  handSeen = null; arrived.clear();
+  bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; sel = null; selMarket = null; stackSel = [];
+  session = null;
+  pushFeed({ text: `Online game ${room.code}: ${st.players.map((p) => (p.id === HUMAN ? 'you' : p.name)).join(', ')}.`, kind: 'sys' });
+  catchUp(0, true);
+  feedSeen = feedTotal;
+  render();
+  if (st.status === 'ended') return gameOver();
+  if (st.powers && st.turn.number <= st.players.length) showSpirits(HUMAN, true);
+  room.timer = setInterval(pollRoom, 1500);
+  turnTitle();
+}
+
+async function pollRoom() {
+  if (!room?.secret || room.busy || document.hidden) return;
+  room.busy = true;
+  try {
+    const v = await rooms.view(room.code, room.secret, room.version);
+    if (!v.unchanged) applyRoomView(v);
+  } catch (e) {
+    if (e.status === 403) { stopRoomPoll(); message('You are no longer in this game', h('p', {}, e.message)); }
+  } finally {
+    room.busy = false;
+  }
+}
+
+function applyRoomView(v) {
+  const from = st?.log.length || 0;
+  const wasMine = st && myTurn();
+  st = v.state;
+  Object.assign(room, { version: v.version, lobby: v.lobby, seatOf: v.seatOf || room.seatOf });
+  catchUp(from);
+  render();
+  if (!wasMine && st.status === 'playing' && myTurn()) toast('🔔 Your turn', 'info', 3000);
+  turnTitle();
+  if (st.status === 'ended') { stopRoomPoll(); gameOver(); }
+}
+
+const turnTitle = () => { document.title = room && st?.status === 'playing' && myTurn() ? `● Your turn · ${game.name}` : (game || base).name; };
+
+async function roomAct(action) {
+  sel = null; selMarket = null; stackSel = [];
+  try {
+    applyRoomView(await rooms.act(room.code, room.secret, action));
+    return true;
+  } catch (e) {
+    toast(e.message, 'error', 4000);
+    render();
+    return false;
+  }
+}
+
+// A small dot by another person's name: online or away.
+function roomPresence(pid) {
+  if (!room?.lobby) return null;
+  const s = room.lobby.seats?.[room.seatOf?.[pid]];
+  if (!s || s.type !== 'human' || pid === HUMAN) return null;
+  return h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? 'Online' : s.left ? 'Left the game: a Basic AI plays for them' : 'Away: after 2 minutes a Basic AI plays their turn' });
+}
+
+async function leaveRoom() {
+  stopRoomPoll();
+  if (room?.secret) { try { await rooms.leave(room.code, room.secret); } catch { /* gone already */ } }
+  backToShare();
+}
+
+function backToShare() {
+  stopRoomPoll();
+  const t = room?.shareToken || api.shareToken();
+  if (room) roomSeat.clear(room.code);
+  room = null;
+  location.hash = t ? `s=${t}` : '';
+  location.reload();
 }
 
 // ================================================================ start / save
@@ -342,6 +651,7 @@ function tele(type, data = {}) {
 }
 
 function save(now = false) {
+  if (room || !session) return; // a room's game is saved by the server
   clearTimeout(saveTimer);
   const go = async () => {
     session.state = st;
@@ -396,7 +706,8 @@ function celebrate() {
 
 // ================================================================ the loop
 async function advance() {
-  if (running) return;
+  if (running || room) return; // in a room the server plays the bots
+
   running = true;
   try {
     while (st.status === 'playing' && !st.pending) {
@@ -454,6 +765,7 @@ async function aiMayCatchHuman() {
 
 // A move by the human. Returns false if it was not allowed.
 async function act(action) {
+  if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
   if (why && automation(game).enforce === 'strict') {
@@ -630,8 +942,9 @@ function burgerMenu() {
       h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
         `📖 ${theme.feedTitle}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
       h('button', { class: 'btn', onclick: close(showRules) }, '? Rules'),
-      h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
-      h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, 'Change options / quit')));
+      room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, '🚪 Leave the online game') : [
+        h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
+        h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, 'Change options / quit')]));
 }
 
 function topBar() {
@@ -671,7 +984,7 @@ function opponent(p, winners) {
     h('div', { class: 'pv-opp-head' },
       h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂'),
       h('div', { class: 'pv-opp-id' },
-        h('div', { class: 'pv-opp-name' }, p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null),
+        h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null),
         spiritChip(p.id),
         game.counters.length ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
       h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
@@ -1636,8 +1949,9 @@ function showRules() {
 function menu() {
   modal('Menu', h('div', { class: 'stack' },
     h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); showRules(); } }, 'Rules'),
-    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('restart'); save(true); start(); } }, 'Restart with the same options'),
-    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('quit'); save(true); st = null; welcome(); } }, 'Change options / quit')),
+    room ? h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); leaveRoom(); } }, 'Leave the online game') : [
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('restart'); save(true); start(); } }, 'Restart with the same options'),
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('quit'); save(true); st = null; welcome(); } }, 'Change options / quit')]),
   [{ label: 'Close' }]);
 }
 
@@ -1655,7 +1969,7 @@ function gameOver() {
     standings(st.lastHand),
     isSets(game) && st.lastHand?.scoreLines?.length ? h('ul', { class: 'score-why small' }, st.lastHand.scoreLines.map((t) => h('li', {}, t))) : null,
     h('p', { class: 'muted small' }, `${st.handsPlayed ? `${st.handsPlayed} ${isShedding(game) ? 'round' : 'hand'}${st.handsPlayed > 1 ? 's' : ''} · ` : ''}${st.turn.number} turns`)),
-  [
+  room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
     { label: 'Change options', onClick: () => { st = null; welcome(); } },
     { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
   ]);
@@ -1678,7 +1992,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // "&debug=1" in the address exposes the game for automated tests.
-if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
+if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
 
 boot();
 watchVersion(() => showReloadBar('A new version of this game has been published - reload to use it.'));

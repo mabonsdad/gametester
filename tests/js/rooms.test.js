@@ -131,6 +131,7 @@ test('rooms: the HTTP routes', async () => {
     const r = await handle(ctx, { method, path: `/experiments/gametester${p}`, headers: secret ? { 'x-seat-secret': secret } : {}, body: body ? JSON.stringify(body) : '', query: {} });
     return { status: r.status, body: JSON.parse(r.body) };
   };
+  assert.deepEqual((await call('GET', '/api/rooms')).body, { rooms: true }, 'the page checks rooms are on');
   const made = await call('POST', '/api/rooms', { shareToken: TOKEN, name: 'Robin', seats: seats('human', 'basic', 'mean') });
   assert.equal(made.status, 200);
   const lob = await call('GET', `/api/rooms/${made.body.code}/lobby`);
