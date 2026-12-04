@@ -352,7 +352,25 @@ screen exists, and Phases 2–3 can go to testers as soon as they work.
   AWS pieces are ready in the template, the CloudFront script and the deploy
   workflow, and switch on with the steps in `deploy/aws/SETUP.md` ("Online
   rooms").
-* **Phases 2–3 (waiting area and online play in the player view): next.**
+* **Phases 2–3 (waiting area and online play in the player view): built.**
+  In `static/js/player.js` (with `static/js/roomapi.js`):
+  * on a share link, the welcome screen has "Play here / Play online with
+    friends". Online adds a "Friend" seat kind, and "Create the room" makes a
+    room and opens its waiting area;
+  * `play.html#room=CODE` opens a join screen (name and a free seat), then the
+    waiting area: the code with Copy link and Share, a tile per seat with
+    online and ready marks; the host can turn any seat into Friend, Random,
+    Basic, Mean or empty, remove a person, start and close the room;
+  * the game screen is the normal one, drawn from the server's view for that
+    seat and polled every 1.5 s. Moves go to the server; the page plays no
+    bots and saves nothing. There is a "Your turn" alert and tab title, an
+    online dot by each person, and "Leave the online game" in the menu;
+  * a reload or a new tab in the same browser rejoins the seat (its secret is
+    kept per room in `localStorage`).
+
+  Checked with two Playwright browsers on the local server: a whole game with
+  two people and a bot; the host closing the room and removing a person;
+  reloading mid-game.
 
 ## 6. Decisions (owner, 3 Dec 2026)
 

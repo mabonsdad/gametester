@@ -109,6 +109,7 @@ export function lobbyOf(room, now) {
     status: room.status,
     version: room.version,
     gameName: room.gameName,
+    shareToken: room.shareToken, // the code is enough to play this game: it opens its rules and pictures too
     minPlayers: room.minPlayers,
     maxPlayers: room.maxPlayers,
     seats: room.seats.map((s, i) => ({
@@ -159,6 +160,7 @@ function viewFor(room, i, { withGame = false, now = Date.now() } = {}) {
   const pid = room.pidOf?.[i];
   const out = { code: room.code, version: room.version, status: room.status, seat: i, pid: pid || null, name: seat.name, lobby: lobbyOf(room, now) };
   if (withGame || room.status !== 'waiting') out.shareToken = room.shareToken;
+  if (room.seatOf) out.seatOf = room.seatOf;
   if (room.state && pid) {
     const game = room.game;
     out.state = seatView(game, room.state, pid);

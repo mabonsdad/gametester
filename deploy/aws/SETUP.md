@@ -42,6 +42,7 @@ Run from a machine with the AWS CLI logged in to account 528323923790:
 # 2. Stack
 aws cloudformation deploy --region eu-west-2 --stack-name gametester \
   --template-file deploy/aws/template.yaml --capabilities CAPABILITY_NAMED_IAM \
+  --tags project=gametester \
   --parameter-overrides file://$HOME/.config/gametester/params.json   # ["Key=Value", ...]
 # 3. CloudFront routes (dry run first, then --apply)
 python3 deploy/aws/cloudfront_routes.py --distribution E3LS87IBDVMSCO \
@@ -60,10 +61,12 @@ directly:
 # e.g. add or rotate the Claude API key
 aws cloudformation deploy --region eu-west-2 --stack-name gametester \
   --template-file deploy/aws/template.yaml --capabilities CAPABILITY_NAMED_IAM \
+  --tags project=gametester \
   --parameter-overrides AnthropicApiKey=sk-ant-... \
   AppPassword=<same> SessionSecret=<same> ApiToken=<same> OriginSecret=<same>
 ```
-(`NoEcho` parameters must be passed again, or use `UsePreviousValue` with
+(Always pass `--tags project=gametester`: without it CloudFormation removes the
+tag from every resource. `NoEcho` parameters must be passed again, or use `UsePreviousValue` with
 `aws cloudformation update-stack`.) Changing `AppPassword` logs everyone out
 only if `SessionSecret` also changes.
 
@@ -87,6 +90,7 @@ To switch it on (once), from the Mac with the AWS CLI:
 #    deploy role update its code. Same parameters as before.
 aws cloudformation deploy --region eu-west-2 --stack-name gametester \
   --template-file deploy/aws/template.yaml --capabilities CAPABILITY_NAMED_IAM \
+  --tags project=gametester \
   --parameter-overrides file://$HOME/.config/gametester/params.json
 # 2. Both function URL domains
 aws cloudformation describe-stacks --region eu-west-2 --stack-name gametester \
