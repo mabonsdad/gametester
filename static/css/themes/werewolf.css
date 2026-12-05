@@ -186,3 +186,9 @@ html.pv-html:has(body.theme-werewolf) { background: var(--ww-night, #0b1026); }
 .theme-werewolf .pv-spirit-other { background: rgba(255, 250, 235, .5); border-color: #d6c393; }
 .theme-werewolf .pv-spirit-other b { font-variant: small-caps; letter-spacing: .03em; color: #3b2414; }
 .theme-werewolf .pv-symbols { background: rgba(255, 250, 235, .55); border: 1px solid #d6c393; }
+/* rules: parchment action cards, gold badges, serif headings */
+.theme-werewolf .pv-qr-act { background: rgba(255, 250, 235, .55); border-color: #d6c393; }
+.theme-werewolf .pv-qr-act-head b, .theme-werewolf .pv-qr-sec > h4 { font-family: var(--ww-serif); font-variant: small-caps; letter-spacing: .04em; color: #3b2414; }
+.theme-werewolf .pv-qr-sec > h4 { text-transform: none; font-size: 17px; border-color: #cdb88a; }
+.theme-werewolf .pv-rules-modal .pv-res-title { font-family: var(--ww-serif); }
+.theme-werewolf .pv-cs-label { color: #7a5a33; opacity: 1; }
