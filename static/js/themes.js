@@ -23,6 +23,8 @@ export const THEMES = {
     start: 'Enter the village 🌕',
     tagline: 'The moon is rising over the mountain villages, and the spirits are restless.',
     yourTurn: 'Your turn',
+    // Zones named by a symbol in messages (and a key to them in the rules).
+    symbols: { day: '☀️', night: '🌙' },
   },
 };
 

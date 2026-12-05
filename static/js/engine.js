@@ -1904,10 +1904,12 @@ export function lastTurnFor(project, st) {
 
 // Could the draw pile run out before this player's next turn, so that this
 // turn is their last? Each card taken from the face-up cards draws one from
-// the pile to refill the gap: at most one per action, about one per turn in
-// practice. 'likely' when even about one draw per turn would empty it,
-// 'possible' when it could only run out with every action a take; null when
-// it can't (or the pile is already empty: lastTurnFor says so then).
+// the pile to refill the gap, so the most it can lose is one card per action
+// left: this player's actions left this turn, then every action of each
+// player still to play before the game would end (a Panic Spirit has 3).
+// 'possible' when that many takes would empty it; 'likely' when even the
+// usual rate would (about 3 takes in 4 actions in bot games). null when it
+// can't run out in time, or is already empty (lastTurnFor says so then).
 export function lastTurnRisk(project, st, pid) {
   const H = st.hand;
   const S = setsCfg(project);
@@ -1915,23 +1917,23 @@ export function lastTurnRisk(project, st, pid) {
   if (!['round', 'now'].includes(S.endWhenEmpty)) return null;
   const left = st.zones[S.drawZone]?.cards.length || 0;
   const seat = st.players.findIndex((x) => x.id === pid);
-  if (!left || seat < 0) return null;
-  // The turns in which the pile can run out and still end the game before this
-  // player plays again: to the end of the round, or (game ends at once) every
-  // turn until theirs comes round again.
-  let turns = 1;
+  if (!left || seat < 0 || st.turn.active !== seat) return null; // asked on your own turn
+  // The other turns in which the pile running out still ends the game before
+  // this player plays again: the rest of the round, or (the game ends at
+  // once) every other player's next turn.
+  const others = [];
   if (S.endWhenEmpty === 'round') {
     const lastSeat = nextSeat(project, st, H.firstSeat, -1);
-    for (let x = st.turn.active; x !== lastSeat; x = nextSeat(project, st, x)) turns++;
-    if (st.turn.active !== seat) return null; // only asked on your own turn
+    for (let x = seat; x !== lastSeat; ) { x = nextSeat(project, st, x); others.push(x); }
   } else {
-    if (st.turn.active !== seat) return null;
-    turns = st.players.length;
+    for (let x = nextSeat(project, st, seat); x !== seat; x = nextSeat(project, st, x)) others.push(x);
   }
-  const actions = actionsOf(project, st, pid);
-  if (left <= turns) return { level: 'likely', left, turns };
-  if (left <= turns * actions) return { level: 'possible', left, turns };
-  return null;
+  const mine = Math.max(0, actionsOf(project, st, pid) - (H.actionsUsed || 0));
+  const theirs = others.map((x) => actionsOf(project, st, st.players[x].id));
+  const most = mine + theirs.reduce((a, b) => a + b, 0);
+  if (left > most) return null;
+  const usual = 0.75 * most;
+  return { level: left <= usual ? 'likely' : 'possible', left, turns: others.length + 1, most };
 }
 
 // The end of a round: the Day leader's best Day set is moved to their Night.
