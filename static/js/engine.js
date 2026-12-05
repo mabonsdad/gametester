@@ -1901,6 +1901,38 @@ export function lastTurnFor(project, st) {
   return true;
 }
 
+// Could the draw pile run out before this player's next turn, so that this
+// turn is their last? Each card taken from the face-up cards draws one from
+// the pile to refill the gap: at most one per action, about one per turn in
+// practice. 'likely' when even about one draw per turn would empty it,
+// 'possible' when it could only run out with every action a take; null when
+// it can't (or the pile is already empty: lastTurnFor says so then).
+export function lastTurnRisk(project, st, pid) {
+  const H = st.hand;
+  const S = setsCfg(project);
+  if (!isSets(project) || !H || st.status !== 'playing' || H.lastSeat != null) return null;
+  if (!['round', 'now'].includes(S.endWhenEmpty)) return null;
+  const left = st.zones[S.drawZone]?.cards.length || 0;
+  const seat = st.players.findIndex((x) => x.id === pid);
+  if (!left || seat < 0) return null;
+  // The turns in which the pile can run out and still end the game before this
+  // player plays again: to the end of the round, or (game ends at once) every
+  // turn until theirs comes round again.
+  let turns = 1;
+  if (S.endWhenEmpty === 'round') {
+    const lastSeat = nextSeat(project, st, H.firstSeat, -1);
+    for (let x = st.turn.active; x !== lastSeat; x = nextSeat(project, st, x)) turns++;
+    if (st.turn.active !== seat) return null; // only asked on your own turn
+  } else {
+    if (st.turn.active !== seat) return null;
+    turns = st.players.length;
+  }
+  const actions = actionsOf(project, st, pid);
+  if (left <= turns) return { level: 'likely', left, turns };
+  if (left <= turns * actions) return { level: 'possible', left, turns };
+  return null;
+}
+
 // The end of a round: the Day leader's best Day set is moved to their Night.
 function villageVote(project, st) {
   const S = setsCfg(project);
@@ -1960,6 +1992,7 @@ function setsLegal(project, st, pid, out) {
   const discardZ = resolveZone(st, S.discardZone, pid);
   out.options = [];
   out.lastTurn = lastTurnFor(project, st);
+  out.lastTurnRisk = out.lastTurn ? null : lastTurnRisk(project, st, pid);
   out.actionsLeft = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
   out.actionsPerTurn = actionsOf(project, st, pid);
   out.discarding = !!H.discarding;
