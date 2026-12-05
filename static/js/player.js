@@ -316,6 +316,7 @@ function rulesContent(project, brief = false) {
     // The welcome screen shows the story at the top instead.
     !brief && r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
     brief ? (r.overview?.trim() ? h('p', { class: 'pre' }, r.overview) : null) : sec('The game', r.overview),
+    symbolKey(project),
     sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', r.turnRules),
     [sec('End of the game', r.endGame), named('Scoring', r.scoring)],
     !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
@@ -678,7 +679,7 @@ function catchUp(from, quiet = false) {
     if (e.type === 'setup' || e.type === 'shuffle' || e.type === 'pause') continue;
     if (e.actor === 'system' && e.type === 'note') continue; // harness warnings stay in the test bench log
     // Your own moves in full. The engine names you "You", so "You's" reads as "your".
-    let text = (e.actor === HUMAN ? e.text : e.publicText).replace(/\bYou's\b/g, 'your');
+    let text = symbolize((e.actor === HUMAN ? e.text : e.publicText).replace(/\bYou's\b/g, 'your'));
     if (e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
     const kind = ['trick', 'hand', 'endGame', 'trump', 'score', 'steal'].includes(e.type) ? 'big' : ['penalty', 'announce', 'final'].includes(e.type) ? 'alert' : e.actor === HUMAN ? 'me' : 'play';
     pushFeed({ text, kind, actor: e.actor });
@@ -692,6 +693,32 @@ function catchUp(from, quiet = false) {
   if (!quiet) celebrate();
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// "their Day sets" -> "their ☀️": the theme's symbols for zones, to keep messages short.
+function symbolize(text) {
+  const sym = theme?.symbols;
+  if (!sym || !game) return text;
+  for (const [id, icon] of Object.entries(sym)) {
+    const name = zoneDef(game, id)?.name;
+    if (name) text = text.replace(new RegExp(`\\b${escapeRe(name)}\\b`, 'g'), icon);
+  }
+  return text;
+}
+
+// The key to those symbols, for the rules: "☀️ Day sets: face up, scored ×2".
+function symbolKey(project) {
+  const sym = themeOf(project).symbols;
+  if (!sym || !isSets(project)) return null;
+  const zones = setsCfg(project).zones || [];
+  const items = Object.entries(sym).map(([id, icon]) => {
+    const def = zoneDef(project, id);
+    const z = zones.find((x) => x.zone === id);
+    if (!def) return null;
+    const how = [def.faceUp === false || z?.secret ? 'face down, secret until the end' : 'face up', z ? `scored ×${Number(z.multiplier) || 1}` : ''].filter(Boolean).join(', ');
+    return h('span', { class: 'pv-symbol' }, h('b', {}, `${icon} ${def.name}`), `: ${how}`);
+  }).filter(Boolean);
+  return items.length ? h('p', { class: 'pv-symbols' }, items) : null;
+}
 
 // Congratulations for hands / rounds (tricks are celebrated on the pause banner).
 function celebrate() {
@@ -1038,20 +1065,31 @@ function spiritChip(pid) {
 }
 
 // Everyone's spirit and what it adds to the rules: at the start of a game, and
-// again from any spirit chip (that player's power first).
+// again from any spirit chip (that player's power first, large, in its colours).
 function showSpirits(first = HUMAN, starting = false) {
   if (!st?.powers) return;
-  const order = [first, ...st.players.map((x) => x.id).filter((x) => x !== first)];
-  const card = (pw) => defChip(game.cards.find((c) => c.id === pw.card));
-  modal(starting ? 'Your spirit' : 'Spirit powers', h('div', { class: 'pv-spirit-intro' },
-    starting ? h('p', { class: 'muted small' }, 'This game uses spirit powers: each player has one that changes the rules for their own sets. Tap a spirit next to a name to see this again.') : null,
-    h('div', { class: 'pv-spirit-list one' }, order.map((id) => {
-      const pw = playerPower(game, st, id);
-      if (!pw) return null;
-      return h('div', { class: `pv-spirit-row in-play ${id === HUMAN ? 'mine' : ''}` }, card(pw),
-        h('div', {}, h('b', {}, pw.name), h('span', { class: `pv-chip ${id === HUMAN ? 'gold' : ''}` }, id === HUMAN ? 'you' : player(st, id).name), h('p', { class: 'small' }, pw.text)));
-    }))),
-  [{ label: starting ? 'Start playing' : 'OK', kind: 'primary' }]);
+  const pw = playerPower(game, st, first);
+  if (!pw) return;
+  const cardOf = (x) => game.cards.find((c) => c.id === x.card);
+  const sc = cardOf(pw);
+  const mine = first === HUMAN;
+  const others = st.players.map((x) => x.id).filter((x) => x !== first).map((id) => ({ id, pw: playerPower(game, st, id) })).filter((x) => x.pw);
+  const body = h('div', { class: 'pv-res pv-spirit-intro' },
+    h('div', { class: 'pv-res-hero', style: { '--spirit': sc?.color || '#c9a227', '--art': sc?.image ? `url("${absUrl(sc.image)}")` : 'none' } },
+      sc ? cardFace(sc, { size: 96, extraClass: 'pv-res-card' }) : null,
+      h('div', { class: 'pv-res-head' },
+        h('div', { class: 'pv-res-meta' }, starting ? 'This game uses spirit powers' : 'Spirit power'),
+        h('div', { class: 'pv-res-title' }, mine ? `You are the ${pw.name}` : `${player(st, first).name} is the ${pw.name}`),
+        h('p', { class: 'pv-spirit-power' }, pw.text))),
+    others.length ? h('div', { class: 'pv-spirit-others' },
+      h('div', { class: 'pv-spirit-others-title' }, mine ? 'Your rivals' : 'The other spirits'),
+      others.map(({ id, pw: o }) => h('button', {
+        class: `pv-spirit-other ${id === HUMAN ? 'mine' : ''}`, title: 'Show this spirit',
+        onclick: (e) => { e.currentTarget.closest('.modal-overlay')?.remove(); showSpirits(id, starting); },
+      }, defChip(cardOf(o)), h('span', {}, h('b', {}, id === HUMAN ? 'You' : player(st, id).name), h('small', {}, o.name)), h('span', { class: 'pv-spirit-other-text' }, o.text)))) : null,
+    h('p', { class: 'pv-spirit-foot' }, 'Each spirit changes the rules for its own sets. Tap a spirit by any name during the game to see it again.'));
+  const dlg = modal(starting ? 'Your spirit' : 'Spirit powers', body, [{ label: starting ? 'Start playing ▶' : 'Back to the game', kind: 'primary' }]);
+  dlg.el.classList.add('pv-modal', 'pv-results-modal', 'pv-spirit-modal');
 }
 
 // Every power in this game and who has it (for the rules).
