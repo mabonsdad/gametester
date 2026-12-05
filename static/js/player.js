@@ -1003,7 +1003,7 @@ function opponent(p, winners) {
         h('span', { class: 'pv-count' }, n))),
     // What they just did, in their own panel (it used to float over it).
     h('div', { class: `pv-opp-said ${said ? '' : 'empty'}`, title: said, 'aria-live': 'polite' },
-      thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : said),
+      thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : said.split(/(\+\d+)/).map((x, i) => (i % 2 ? h('b', { class: 'pv-gain' }, x) : x))),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
     isSets(game) && st.hand ? oppSets(p) : null);
 }
@@ -1571,11 +1571,14 @@ function turnBar(lm, tip) {
   const whose = !playing ? (st.status === 'playing' ? '' : 'Game over')
     : a.id === HUMAN ? `${last ? 'Your last turn' : theme.yourTurn}${step ? ` · ${step}` : ''}` : `${a.name}'s ${last ? 'last turn' : 'turn'}${thinking === a.id ? ' · thinking…' : ''}`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
+  // On your turn the lozenge ends in a "?" that opens what you can do.
   return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
-    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${last ? 'last' : ''}` }, whose) : null,
-    help ? h('span', { class: 'pv-help-wrap' },
-      h('button', { class: `btn small ${helpOpen ? 'primary' : ''}`, title: help, onclick: () => { helpOpen = !helpOpen; render(); } }, 'Available actions?'),
-      helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
+    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${last ? 'last' : ''} ${help ? 'pv-help-wrap has-help' : ''}` }, whose,
+      help ? h('button', {
+        class: `pv-whose-help ${helpOpen ? 'open' : ''}`, title: 'What can I do?', 'aria-label': 'Available actions', 'aria-expanded': String(helpOpen),
+        onclick: () => { helpOpen = !helpOpen; render(); },
+      }, '?') : null,
+      help && helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
     mine && !lm.discarding && !lm.retiring && !sel && !selMarket
       ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
 }
@@ -2005,17 +2008,72 @@ function gameOver() {
   save(true);
   if (iWon) confetti();
   const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
+  const buttons = room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
+    { label: 'Change options', onClick: () => { st = null; welcome(); } },
+    { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
+  ];
+  if (isSets(game)) {
+    document.getElementById('toasts')?.replaceChildren(); // the last turn's news would cover the results
+    const dlg = modal(iWon ? 'You win!' : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'win' : 'wins'}!`, setsResults(winners, iWon, names), buttons);
+    dlg.el.classList.add('pv-modal', 'pv-results-modal');
+    return;
+  }
   const dlg = modal(iWon ? '🏆 You win!' : 'Game over', h('div', { class: 'stack pv-results' },
     h('p', { class: 'big' }, iWon ? (winners.length > 1 ? `Well played - ${names.join(' & ')} win the game!` : 'Congratulations - you won the game!') : `${names.join(' & ') || 'Nobody'} won the game.`),
     st.result?.reason ? h('p', { class: 'muted small' }, st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '')) : null,
     standings(st.lastHand),
     isSets(game) && st.lastHand?.scoreLines?.length ? h('ul', { class: 'score-why small' }, st.lastHand.scoreLines.map((t) => h('li', {}, t))) : null,
     h('p', { class: 'muted small' }, `${st.handsPlayed ? `${st.handsPlayed} ${isShedding(game) ? 'round' : 'hand'}${st.handsPlayed > 1 ? 's' : ''} · ` : ''}${st.turn.number} turns`)),
-  room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
-    { label: 'Change options', onClick: () => { st = null; welcome(); } },
-    { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
-  ]);
+  buttons);
   dlg.el.classList.add('pv-modal');
+}
+
+// Set collection results: the winner (in their spirit's colours and picture),
+// then everyone's Day and Night points side by side, adding up to the total.
+function setsResults(winners, iWon, names) {
+  const rows = st.players.map((p) => ({ p, b: setsBreakdown(game, st, p.id) })).sort((x, y) => y.b.total - x.b.total);
+  const top = rows.find((r) => winners.includes(r.p.id)) || rows[0];
+  const pw = playerPower(game, st, top.p.id);
+  const spiritCard = pw ? game.cards.find((c) => c.id === pw.card) : null;
+  const hue = spiritCard?.color || '#c9a227';
+  const art = spiritCard?.image ? `url("${absUrl(spiritCard.image)}")` : 'none';
+  const who = (p) => (p.id === HUMAN ? 'You' : p.name);
+  // "Defend ×2, Dinner, Potions"
+  const setNames = (z) => {
+    const n = {};
+    z.tricks.forEach((t) => { n[t.label] = (n[t.label] || 0) + 1; });
+    return Object.entries(n).map(([k, v]) => (v > 1 ? `${k} ×${v}` : k)).join(', ') || 'no sets';
+  };
+  const zoneCell = (z, icon) => h('div', { class: `pv-res-zone ${z.secret ? 'night' : 'day'}` },
+    h('span', { class: 'pv-res-zname' }, icon, ' ', z.name),
+    h('b', { class: 'pv-res-pts' }, String(z.points)),
+    h('small', {}, z.multiplier !== 1 ? `${z.raw} ×${z.multiplier}` : '\u00a0'));
+  const reason = st.result?.reason ? st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '') : '';
+  return h('div', { class: 'pv-res' },
+    h('div', { class: 'pv-res-hero', style: { '--spirit': hue, '--art': art } },
+      spiritCard ? cardFace(spiritCard, { size: 96, extraClass: 'pv-res-card' }) : h('div', { class: 'pv-res-crown' }, '🏆'),
+      h('div', { class: 'pv-res-head' },
+        h('div', { class: 'pv-res-title' }, iWon ? (winners.length > 1 ? `${names.join(' & ')} share the win!` : 'You win!') : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'share the win' : 'wins'}`),
+        h('div', { class: 'pv-res-sub' }, `${top.b.total} points${pw ? ` as the ${pw.name}` : ''}`),
+        h('div', { class: 'pv-res-meta' }, [reason, `${st.turn.number} turns`].filter(Boolean).join(' · ')))),
+    h('div', { class: 'pv-res-table' },
+      rows.map((r, i) => {
+        const won = winners.includes(r.p.id);
+        const rpw = playerPower(game, st, r.p.id);
+        const day = r.b.zones.filter((z) => !z.secret);
+        const night = r.b.zones.filter((z) => z.secret);
+        return h('div', { class: `pv-res-row ${won ? 'won' : ''} ${r.p.id === HUMAN ? 'mine' : ''}` },
+          h('div', { class: 'pv-res-rank' }, won ? '👑' : String(i + 1)),
+          h('div', { class: 'pv-res-who' },
+            rpw ? defChip(game.cards.find((c) => c.id === rpw.card)) : null,
+            h('div', {}, h('b', {}, who(r.p)), rpw ? h('small', {}, rpw.name) : null)),
+          day.map((z) => zoneCell(z, '☀️')),
+          h('span', { class: 'pv-res-op op1' }, '+'),
+          night.map((z) => zoneCell(z, '🌙')),
+          h('span', { class: 'pv-res-op op2' }, '='),
+          h('div', { class: 'pv-res-total' }, h('b', {}, String(r.b.total)), h('small', {}, 'points')),
+          h('div', { class: 'pv-res-sets' }, r.b.zones.map((z) => h('span', {}, z.secret ? '🌙 ' : '☀️ ', setNames(z)))));
+      })));
 }
 
 function confetti() {
