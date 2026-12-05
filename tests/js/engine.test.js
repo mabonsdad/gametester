@@ -1116,7 +1116,7 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
 
 test('Weirdwolves: when the deck runs out, everyone gets exactly one last full turn', () => {
   const p = normalizeProject(werewolfProject());
-  assert.equal(p.automation.sets.endWhenEmpty, 'lastTurn');
+  p.automation.sets.endWhenEmpty = 'lastTurn'; // the "Everyone gets one last turn" option
   for (let seed = 1; seed <= 4; seed++) {
     const st = createGame(p, { players: players4, seed });
     let emptiedBy = null;
@@ -1141,6 +1141,41 @@ test('Weirdwolves: when the deck runs out, everyone gets exactly one last full t
     assert.deepEqual(Object.values(after).sort(), [1, 1, 1, 1], `one turn each after the deck ran out: ${JSON.stringify(after)}`);
     assert.ok(st.log.some((l) => l.type === 'final' && /one last turn/.test(l.text)));
   }
+});
+
+test('Weirdwolves: by default the round is finished; a player is warned when their turn may be their last', () => {
+  const p = normalizeProject(werewolfProject());
+  assert.equal(p.automation.sets.endWhenEmpty, 'round');
+  let warned = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const st = createGame(p, { players: players4, seed });
+    const turns = []; // [pid, risk at the start of the turn, deck already empty]
+    let guard = 0;
+    while (st.status === 'playing' && guard++ < 3000) {
+      const pid = activePlayer(st).id;
+      const turn = st.turn.number;
+      const lm = legalMoves(p, st, pid);
+      turns.push([pid, lm.lastTurnRisk, lm.lastTurn]);
+      for (const a of setsBotTurn(p, st, pid)) {
+        apply(p, st, { ...a, actor: pid });
+        if (st.status !== 'playing' || activePlayer(st).id !== pid || st.turn.number !== turn) break;
+      }
+      if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
+    }
+    assert.equal(st.status, 'ended');
+    const count = {};
+    turns.forEach(([pid]) => { count[pid] = (count[pid] || 0) + 1; });
+    assert.equal(new Set(Object.values(count)).size, 1, `equal turns: ${JSON.stringify(count)}`);
+    // Each player's final turn was either known (deck empty) or warned about;
+    // a turn with no warning was never anyone's last.
+    for (const pid of Object.keys(count)) {
+      const mine = turns.filter((t) => t[0] === pid);
+      const [, risk, known] = mine[mine.length - 1];
+      assert.ok(known || risk, `${pid}'s last turn came without a warning (seed ${seed})`);
+      if (!known && risk) warned++;
+    }
+  }
+  assert.ok(warned > 0, 'the warning was needed at least once');
 });
 
 // ------------------------------------------------------------------ seats: no spirit for some, random moves

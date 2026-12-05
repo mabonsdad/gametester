@@ -637,3 +637,32 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-room-code { font-size: 24px; }
   .pv-room-actions .btn { flex: 1; }
 }
+.pv-alert.pv-risk.possible { background: #fff8e6; color: #4a3500; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+
+/* ---------- opponents: spirit card as the face, their last move inside the panel ---------- */
+.pv-opp-face { flex: none; padding: 0; border: none; background: none; cursor: pointer; border-radius: 6px; line-height: 0; }
+.pv-opp-face .pv-chipcard { width: 30px; height: 40px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.pv-opp-face:hover .pv-chipcard { outline: 2px solid #f2c14e; }
+.pv-opp-spirit { display: block; padding: 0; border: none; background: none; color: #f2c14e; font: inherit; font-size: 12px; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pv-opp-spirit:hover { text-decoration: underline; }
+.pv-opp-said { width: 100%; min-height: calc(1.3em + 8px); padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.92); color: #1f2328; font-size: 12px; line-height: 1.3; text-align: left;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; animation: pv-fade .3s ease-out; }
+@keyframes pv-fade { from { opacity: 0; } }
+.pv-opp-said.empty { background: rgba(255,255,255,.07); animation: none; }
+.pv-opp-said .pv-dots { display: inline-flex; vertical-align: middle; }
+.pv-opp.thinking .pv-opp-said { background: rgba(255,255,255,.14); }
+
+/* ---------- sets as vertical piles: each card's name shows above the next; the card that makes the set is in front ---------- */
+.pv-sets.vertical { align-items: flex-start; }
+.pv-sets.vertical .pv-tg:not(.loose) .pv-tg-cards { flex-direction: column; gap: 0; }
+.pv-sets.vertical .pv-tg:not(.loose) .pv-tg-cards > .card + .card { margin-left: 0 !important; margin-top: calc(var(--cw) * (var(--pv-strip, .25) - 1.4)); transition: margin-top .15s ease; }
+.pv-sets.vertical .pv-tg:not(.loose) .pv-tg-cards > .card { box-shadow: 0 -1px 3px rgba(0,0,0,.35); }
+.pv-sets.vertical .pv-tg.pv-spread .pv-tg-cards > .card + .card { margin-top: 4px; }
+@media (max-width: 520px) {
+  .pv-sets.vertical { gap: 5px; }
+  .pv-sets.vertical .pv-tg:not(.loose) { padding: 2px; }
+  .pv-sets.vertical .pv-tg:not(.loose) .pv-tg-label { white-space: normal; text-align: center; max-width: calc(var(--cw) + 6px); font-size: 10px; line-height: 1.2; }
+  .pv-sets.vertical .pv-tg-calc { display: none; }
+}
+.pv-tg-total { display: none; }
+@media (max-width: 520px) { .pv-sets.vertical .pv-tg-total { display: inline; } }

@@ -682,7 +682,7 @@ function catchUp(from, quiet = false) {
     if (e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
     const kind = ['trick', 'hand', 'endGame', 'trump', 'score', 'steal'].includes(e.type) ? 'big' : ['penalty', 'announce', 'final'].includes(e.type) ? 'alert' : e.actor === HUMAN ? 'me' : 'play';
     pushFeed({ text, kind, actor: e.actor });
-    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '');
+    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
     if (!quiet && e.type === 'stack' && e.actor === HUMAN) toast(`🔒 ${e.data.combo} stacked - nobody can take it now.`, 'info', 2500);
     else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 You completed ${player(st, e.data.victim).name}'s ${e.data.combo} and took it!${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
     else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${player(st, e.actor).name} completed your ${e.data.combo} and took it!`, 'warn', 4000);
@@ -934,7 +934,7 @@ function burgerMenu() {
     btn,
     h('nav', { class: 'pv-burger-menu' },
       h('div', { class: 'pv-burger-title' }, h('b', {}, game.name), h('span', { class: 'muted small' }, `Turn ${st.turn.number}`)),
-      c0 ? h('div', { class: 'pv-burger-scores' }, competitors(st).map((c) => {
+      c0 && !(isSets(game) && st.status === 'playing') ? h('div', { class: 'pv-burger-scores' }, competitors(st).map((c) => {
         const mine = c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id;
         return h('span', { class: `pv-score ${mine ? 'mine' : ''}` }, mine ? 'You' : c.name.split(' (')[0], ' ', h('b', {}, player(st, c.rep).counters[c0.id]));
       })) : null,
@@ -942,6 +942,7 @@ function burgerMenu() {
       h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
         `📖 ${theme.feedTitle}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
       h('button', { class: 'btn', onclick: close(showRules) }, '? Rules'),
+      isSets(game) ? h('button', { class: 'btn', onclick: close(toggleSetLayout), title: 'How your sets are laid out on the table' }, setLayout() === 'vertical' ? '↔ Lay sets side by side' : '↕ Stack sets in piles') : null,
       room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, '🚪 Leave the online game') : [
         h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
         h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, 'Change options / quit')]));
@@ -979,14 +980,20 @@ function opponent(p, winners) {
   if (st.catchable?.pid === p.id) chips.push(h('span', { class: 'pv-chip red' }, `didn't say "${st.catchable.label}"`));
   if (winners.includes(p.id)) chips.push(h('span', { class: 'pv-chip gold' }, 'Winner'));
   const fan = Math.min(n, 10);
+  // Set collection: no emoji face; a spirit game shows the player's spirit
+  // card instead, and points (Night sets are secret) only once the game ends.
+  const sets = isSets(game);
+  const pw = sets ? playerPower(game, st, p.id) : null;
+  const face = pw ? h('button', { class: 'pv-opp-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `${p.name}'s spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, defChip(game.cards.find((c) => c.id === pw.card)))
+    : sets ? null : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
+  const said = bubbles[p.id] || '';
   return h('div', { class: `pv-opp ${active ? 'turn' : ''} ${thinking === p.id ? 'thinking' : ''} ${partner ? 'partner' : ''}` },
-    bubbles[p.id] ? h('div', { class: 'pv-bubble' }, bubbles[p.id]) : null,
     h('div', { class: 'pv-opp-head' },
-      h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂'),
+      face,
       h('div', { class: 'pv-opp-id' },
         h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null),
-        spiritChip(p.id),
-        game.counters.length ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
+        pw ? h('button', { class: 'pv-opp-spirit small', title: `${pw.name}: ${pw.text}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, pw.name) : spiritChip(p.id),
+        game.counters.length && (!sets || st.status !== 'playing') ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
       h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
         Array.from({ length: fan }, (_, i) => h('span', {
           class: `pv-mini ${game.cardBack.thumb ? 'thumb' : game.cardBack.image ? 'art' : ''}`,
@@ -994,9 +1001,11 @@ function opponent(p, winners) {
             : game.cardBack.image ? { '--i': i, '--n': fan, backgroundImage: `url("${String(game.cardBack.image).replace(/"/g, '%22')}")` } : { '--i': i, '--n': fan, background: game.cardBack.color },
         })),
         h('span', { class: 'pv-count' }, n))),
+    // What they just did, in their own panel (it used to float over it).
+    h('div', { class: `pv-opp-said ${said ? '' : 'empty'}`, title: said, 'aria-live': 'polite' },
+      thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : said),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
-    isSets(game) && st.hand ? oppSets(p) : null,
-    thinking === p.id ? h('div', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : null);
+    isSets(game) && st.hand ? oppSets(p) : null);
 }
 
 // ---------------------------------------------------------------- set collection
@@ -1161,14 +1170,16 @@ function trickGroups(zid, { compact = false } = {}) {
     if (m === 1) return `${all}`;
     return flat ? `${(all - flat) / m} ×${m} +${flat} = ${all}` : `${t.points} ×${m} = ${all}`;
   };
-  return h('div', { class: `pv-sets ${compact ? 'compact' : ''}` },
+  const vertical = !compact && setLayout() === 'vertical';
+  return h('div', { class: `pv-sets ${compact ? 'compact' : ''} ${vertical ? 'vertical' : ''}` },
     r.tricks.map((t) => {
       const o = stackOpts.find((x) => x.cards.length === t.cards.length && x.cards.every((u) => t.cards.includes(u)));
       const open = !t.stacked && canStackHere;
       const gi = t.stacked ? r.stacks.indexOf(t) : -1;
       return h('div', { class: `pv-tg ${t.stacked ? 'stacked' : ''} ${open ? 'open' : ''}`, dataset: gi >= 0 && own ? { group: gi } : undefined, title: t.stacked ? 'Stacked: safe, and it always scores as this set' : open ? 'Not stacked: other players can use these cards' : '' },
-        h('div', { class: 'pv-tg-cards' }, t.cards.map(card)),
-        h('div', { class: 'pv-tg-label' }, `${t.stacked ? '🔒 ' : ''}${t.label} ${pts(t)}${open && !o ? ' · not stacked' : ''}`),
+        h('div', { class: 'pv-tg-cards' }, (vertical ? keyCardLast(t) : t.cards).map(card)),
+        h('div', { class: 'pv-tg-label' }, `${t.stacked ? '🔒 ' : ''}${t.label} `,
+          h('span', { class: 'pv-tg-calc' }, pts(t)), h('span', { class: 'pv-tg-total' }, String(Math.round(t.points * m * 100) / 100)), open && !o ? ' · not stacked' : ''),
         o ? h('button', { class: 'btn small pv-stack-btn', onclick: (e) => { e.stopPropagation(); act(o.action); }, title: o.label }, '🔒 Stack') : null);
     }),
     r.loose.length ? h('div', { class: `pv-tg loose ${cfg?.secret ? '' : 'risk'}` }, h('div', { class: 'pv-tg-cards' }, r.loose.map(card)),
@@ -1176,6 +1187,27 @@ function trickGroups(zid, { compact = false } = {}) {
     !z.cards.length ? h('div', { class: 'pv-empty' }, compact ? '-' : 'empty') : null,
     choosing && stackSel.length ? stackChooser() : null,
     choosing && !stackSel.length && r.lone.length + r.stacks.length > 1 ? h('div', { class: 'pv-stack-help' }, 'Tap lone cards to choose a set to stack, or drag a card onto a set to swap it in.') : null);
+}
+
+// Sets as vertical piles (each card's name showing above the next) or side by
+// side; a choice in the menu, kept in this browser.
+const LAYOUT_KEY = 'cgtb.setLayout';
+function setLayout() { try { return localStorage.getItem(LAYOUT_KEY) || 'vertical'; } catch { return 'vertical'; } }
+function toggleSetLayout() {
+  try { localStorage.setItem(LAYOUT_KEY, setLayout() === 'vertical' ? 'row' : 'vertical'); } catch { /* this visit only */ }
+  render();
+}
+
+// A set's cards with the one that makes the set last, in front of the pile:
+// the card whose rule names this set (the Vampire of a Feast); the others keep
+// their order behind it.
+function keyCardLast(t) {
+  const label = String(t.label || '').toLowerCase();
+  const key = [...t.cards].reverse().find((u) => {
+    const d = cardDef(game, st, u);
+    return label && d && String(d.rules || '').toLowerCase().startsWith(`${label}:`);
+  });
+  return key ? [...t.cards.filter((u) => u !== key), key] : t.cards;
 }
 
 // The cards chosen to stack: which set they make, and the button that stacks them.
@@ -1429,6 +1461,7 @@ function myArea() {
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name), spiritChip(HUMAN)),
         myTurn() && lm?.lastTurn && !lm.discarding ? h('div', { class: 'pv-alert pv-last' }, h('b', {}, '🌕 Your last turn!'), ' The deck is empty - after this, the Night sets are revealed.') : null,
+        myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null,
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
         context ? h('p', { class: 'pv-tip' }, context) : null,
@@ -1516,6 +1549,15 @@ function handCard(u, lm, sets) {
     }
   } else infoOnClick(el, d);
   return el;
+}
+
+// The deck may run out before your next turn: say so, so this turn counts.
+function lastTurnWarning(risk) {
+  const cards = `${risk.left} card${risk.left === 1 ? '' : 's'}`;
+  const when = setsCfg(game).endWhenEmpty === 'now' ? 'the game ends as soon as it runs out' : 'when it runs out, the game ends at the end of this round';
+  return h('div', { class: `pv-alert pv-last pv-risk ${risk.level}` },
+    h('b', {}, risk.level === 'likely' ? '🌖 Probably your last turn!' : '🌗 This could be your last turn.'),
+    ` Only ${cards} left in the deck, and ${when}.`);
 }
 
 // Below the hand: whose turn it is; on your turn, the actions left, what you
