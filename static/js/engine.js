@@ -82,6 +82,9 @@ function cardName(project, st, uid) {
   return cardDef(project, st, uid)?.name || uid;
 }
 
+// "a Villager", "an Alpha Wolf": for the short move messages.
+const aName = (name) => `${/^[aeiou]/i.test(String(name)) ? 'an' : 'a'} ${name}`;
+
 function zoneLabel(st, zid) {
   return st.zones[zid]?.name || zid;
 }
@@ -1629,7 +1632,7 @@ function setsApply(project, st, a, actor) {
     const m = matchGroup(setsC(project, st, zid), a.cards.map((u) => st.cards[u].defId));
     addStack(st, zid, a.cards);
     const zname = zoneDef(project, st.zones[zid].defId)?.name || zid;
-    log(st, actor, 'stack', `${who} stacked a ${m.label} (${a.cards.map((u) => cardName(project, st, u)).join(', ')}) in their ${zname}: it is safe now.`,
+    log(st, actor, 'stack', `${who} stacked their ${m.label}: it is safe now.`,
       { data: { cards: a.cards.slice(), zone: zid, combo: m.label } });
     setsRescore(project, st);
     return;
@@ -1678,17 +1681,17 @@ function setsApply(project, st, a, actor) {
     const deck = st.zones[S.drawZone];
     const zname = zoneDef(project, st.zones[dest].defId)?.name;
     const faceUp = isPublicZone(project, st, dest);
-    const into = st.zones[dest].defId === 'hand' ? 'into their hand' : `straight into their ${zname}${faceUp ? '' : ' (face down)'}`;
+    const into = st.zones[dest].defId === 'hand' ? '' : ` into their ${zname}`;
     if (reserve) {
       // Nothing to refill: the next card of the deck is the new top.
-      const text = `${who} took the top card of the ${deck.name} (${playerPower(project, st, actor).name}) ${into}`;
+      const text = `${who} took the top card of the ${deck.name} (${playerPower(project, st, actor).name})${into}`;
       log(st, actor, 'take', `${text}: ${name}.`, { publicText: faceUp ? `${text}: ${name}.` : `${text}.`, data: { with: a.with, to: dest, reserve: true } });
       setsUsed(project, st, actor);
       return;
     }
     const top = deck?.cards[deck.cards.length - 1];
     if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
-    log(st, actor, 'take', `${who} took ${name} from the ${market.name} ${into}${top ? `; ${cardName(project, st, top)} replaces it` : ''}.`, { data: { with: a.with, to: dest, refill: top || null } });
+    log(st, actor, 'take', `${who} took ${aName(name)}${into}.`, { data: { with: a.with, to: dest, refill: top || null } });
     setsUsed(project, st, actor);
     return;
   }
@@ -1706,8 +1709,7 @@ function setsApply(project, st, a, actor) {
     const before = capZ ? zoneTricks(project, st, dest).total : 0;
     for (const u of taken) placeCard(project, st, u, dest);
     const gain = capZ ? (zoneTricks(project, st, dest).total - before) * mult(capZ) : 0;
-    const destName = zoneDef(project, st.zones[dest].defId)?.name || 'hand';
-    log(st, actor, 'steal', `${who} put ${a.cards.map((u) => cardName(project, st, u)).join(' and ')} into ${victim}'s ${zname}, completing a ${best.label} (${taken.map((u) => cardName(project, st, u)).join(', ')}) - and took it to their ${destName}${gain > 0 ? `: +${gain}` : ''}!`,
+    log(st, actor, 'steal', `${who} completed ${victim}'s ${best.label} with ${a.cards.map((u) => aName(cardName(project, st, u))).join(' and ')} and took it${gain > 0 ? `: +${gain}` : ''}!`,
       { data: { cards: a.cards.slice(), to: zid, victim: st.zones[zid].owner, taken, combo: best.label, gain } });
     H.actionsUsed += a.cards.length - 1; // setsUsed counts the last one
     setsUsed(project, st, actor);
@@ -1729,7 +1731,7 @@ function setsApply(project, st, a, actor) {
   if (to === discardZ) {
     if (!H.discarding) throw new Error(`You only discard when you have more than ${limit} cards at the end of your turn.`);
     placeCard(project, st, a.card, to, { faceUp: true });
-    log(st, actor, 'discard', `${who} discarded ${name}.`, { data: { card: a.card, to } });
+    log(st, actor, 'discard', `${who} discarded ${aName(name)}.`, { data: { card: a.card, to } });
     if (handCount() <= limit) {
       H.discarding = false;
       setsTurnEnd(project, st, actor);
@@ -1765,10 +1767,10 @@ function setsApply(project, st, a, actor) {
     const after = zoneTricks(project, st, to);
     const gain = (after.total - before.total) * mult(sz);
     const made = after.tricks.find((t) => t.cards.includes(a.card));
-    const done = gain > 0 ? ` - ${made ? `completes a ${made.label}` : 'improves their sets'}${stacked ? ' and stacks it' : ''}: +${gain}` : stacked ? ` and stacks a ${stackAs.label}` : '';
+    const done = gain > 0 ? `, ${made ? `making ${aName(made.label)}` : 'improving their sets'}${stacked ? ' (stacked)' : ''}: +${gain}` : stacked ? `, stacking ${aName(stackAs.label)}` : '';
     const faceUp = isPublicZone(project, st, to);
-    const text = `${who} played ${name}${faceUp ? '' : ' face down'} to their ${zname}${done}.`;
-    log(st, actor, 'play', text, { publicText: faceUp ? text : `${who} played a card face down to their ${zname}.`, data: { card: a.card, to, gain, combo: gain > 0 ? made?.label : undefined, stacked: !!stacked } });
+    const text = `${who} played ${aName(name)} to their ${zname}${done}.`;
+    log(st, actor, 'play', text, { publicText: faceUp ? text : `${who} played a card to their ${zname}.`, data: { card: a.card, to, gain, combo: gain > 0 ? made?.label : undefined, stacked: !!stacked } });
     setsUsed(project, st, actor);
     return;
   }
@@ -1780,7 +1782,7 @@ function setsApply(project, st, a, actor) {
     if (!best && S.giveNeedsTrick !== false) throw new Error(`${name} does not complete a set with the unstacked cards in ${victim}'s ${zname} (stacked sets are safe).`);
     placeCard(project, st, a.card, to, { faceUp: true });
     if (!best) {
-      log(st, actor, 'give', `${who} put ${name}${fromOwnGive ? ` from their ${zname}` : ''} into ${victim}'s ${zname} (no set yet: it stays there).`, { data: { card: a.card, to, from: fromOwnGive ? ownGive : `${actor}.hand` } });
+      log(st, actor, 'give', `${who} put ${aName(name)} in ${victim}'s ${zname}${fromOwnGive ? ` from their own` : ''}.`, { data: { card: a.card, to, from: fromOwnGive ? ownGive : `${actor}.hand` } });
     } else {
       const pool = loose.slice();
       const taken = [a.card];
@@ -1792,8 +1794,7 @@ function setsApply(project, st, a, actor) {
       const before = capZ ? zoneTricks(project, st, dest).total : 0;
       for (const u of taken) placeCard(project, st, u, dest);
       const gain = capZ ? (zoneTricks(project, st, dest).total - before) * mult(capZ) : 0;
-      const destName = zoneDef(project, st.zones[dest].defId)?.name || 'hand';
-      log(st, actor, 'steal', `${who} put ${name} into ${victim}'s ${zname}, completing a ${best.label} (${taken.map((u) => cardName(project, st, u)).join(', ')}) - and took it to their ${destName}${gain > 0 ? `: +${gain}` : ''}!`,
+      log(st, actor, 'steal', `${who} completed ${victim}'s ${best.label} with ${aName(name)} and took it${gain > 0 ? `: +${gain}` : ''}!`,
         { data: { card: a.card, to, victim: zone.owner, cards: taken, combo: best.label, gain } });
     }
     setsUsed(project, st, actor);
