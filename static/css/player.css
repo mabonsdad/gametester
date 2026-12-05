@@ -790,3 +790,5 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-rules-body { padding: 2px 12px 12px; max-height: calc(100vh - 220px); }
   .pv-qr-acts { grid-template-columns: 1fr; }
 }
+.pv-me-face .pv-chipcard { width: 26px; height: 35px; }
+.pv-me-name .pv-spirit { margin-left: 0; padding: 1px 8px; }

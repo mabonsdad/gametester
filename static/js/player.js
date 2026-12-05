@@ -372,7 +372,7 @@ function quickRules(project, { brief = false, C = null, pw = null } = {}) {
       h('ul', { class: 'pv-cs-notes' },
         multiplierNotes(project).map((x) => h('li', { class: 'pv-cs-mult' }, x)),
         h('li', {}, S.cardsScore ? 'Every card scores its value, in a set or not; a set adds its bonus on top.' : 'Only cards in a set score; each card counts in one set.')),
-      pw ? powerBox(project, pw, `Your spirit: the ${pw.name} (included below)`) : null,
+      pw ? powerBox(project, pw, `Your spirit: the ${pw.name}`) : null,
       setsGuide(project, C || setsCompiled(project, null, null))),
     r.endGame?.trim() ? sec('End of the game', h('p', {}, r.endGame)) : null,
     h('details', { class: 'pv-qr-full' }, h('summary', {}, 'The full written rules'), rulesContent(project, false, { intro: !brief, key: false })));
@@ -1108,14 +1108,23 @@ const absUrl = (path) => new URL(path, document.baseURI).href;
 const thumbStyle = (o) => (o?.thumb ? { '--thumb': `url("${absUrl(o.thumb)}")`, '--thumb-m': `url("${absUrl(o.thumbSmall || o.thumb)}")` } : null);
 
 // A player's power (Weirdwolves spirit): its name, and its card's picture; tap for what it does.
-function spiritChip(pid) {
+function spiritChip(pid, { icon = true } = {}) {
   const pw = st && playerPower(game, st, pid);
   if (!pw) return null;
   const who = pid === HUMAN ? 'Your power' : `${player(st, pid).name}'s power`;
   return h('button', {
     class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
     onclick: (e) => { e.stopPropagation(); showSpirits(pid); },
-  }, defChip(game.cards.find((c) => c.id === pw.card)), h('span', {}, pw.name));
+  }, icon ? defChip(game.cards.find((c) => c.id === pw.card)) : null, h('span', {}, pw.name));
+}
+
+// Your picture in a set game: your spirit's card (tap for its power), or the
+// card back when you have no spirit.
+function myFace() {
+  const pw = st && playerPower(game, st, HUMAN);
+  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `Your spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(game.cards.find((c) => c.id === pw.card)));
+  const b = game.cardBack || {};
+  return h('span', { class: 'pv-opp-face pv-me-face' }, b.thumb ? h('span', { class: 'pv-chipcard thumb', style: thumbStyle(b) }) : h('span', { class: 'pv-chipcard', style: { background: b.color || '#2d4f7c' } }));
 }
 
 // Everyone's spirit and what it adds to the rules: at the start of a game, and
@@ -1551,7 +1560,7 @@ function myArea() {
     return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
       mySets(),
       h('div', { class: 'pv-me-info' },
-        h('div', { class: 'pv-me-name' }, h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]), h('b', {}, p.name), spiritChip(HUMAN)),
+        h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
         myTurn() && lm?.lastTurn && !lm.discarding ? h('div', { class: 'pv-alert pv-last' }, h('b', {}, '🌕 Your last turn!'), ' The deck is empty - after this, the Night sets are revealed.') : null,
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null,
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
@@ -1795,7 +1804,12 @@ function setsGuide(project, C) {
   return h('div', { class: 'pv-sets-guide' },
     h('div', { class: 'pv-cs-values' }, h('span', { class: 'pv-cs-label' }, S.cardsScore ? 'Card values (every card scores)' : 'Card values'),
       project.cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('b', {}, C.wild.has(c.id) ? '*' : String(C.values[c.id] ?? 0))))),
-    wild.length ? h('p', { class: 'pv-cs-wild' }, h('b', {}, `* ${wild.map((c) => c.name).join(', ')}:`), ' wild - worth as much as the best card in its set.') : null,
+    wild.map((c) => {
+      // The sets this wild card can be part of.
+      const sets = rows.map((x) => x.cb).filter((cb) => cb.slots.some((sl) => !sl.ids || sl.ids.has(c.id))).map((cb) => cb.label);
+      const list = sets.length > 1 ? `${sets.slice(0, -1).join(', ')} or ${sets[sets.length - 1]}` : sets[0];
+      return h('p', { class: 'pv-cs-wild' }, h('b', {}, `* ${c.name}:`), ` wild - worth as much as the best other card in its set${list ? ` (it can go in ${list})` : ''}.`);
+    }),
     h('table', { class: 'pv-cheat-table' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Set'), h('th', {}, 'Cards'), h('th', { class: 'num' }, S.cardsScore ? 'Bonus' : 'Points'))),
       h('tbody', {}, rows.map(({ cb, r }) => h('tr', {},
@@ -1819,7 +1833,7 @@ function cheatSheet() {
   const stackable = (Array.isArray(S.stackZones) ? S.stackZones : S.giveZone ? [S.giveZone] : []).map((z) => zoneDef(game, z)?.name).filter(Boolean);
   return h('aside', { class: 'pv-cheat', role: 'dialog', 'aria-label': 'Sets and scores' },
     h('div', { class: 'pv-cheat-head' }, h('b', {}, '📜 Sets & scores'), h('button', { class: 'icon-btn', onclick: toggleCheat, title: 'Close' }, '✕')),
-    pw ? powerBox(game, pw, `You are the ${pw.name} (included below)`) : null,
+    pw ? powerBox(game, pw, `You are the ${pw.name}`) : null,
     setsGuide(game, C),
     h('ul', { class: 'pv-cs-notes' },
       multiplierNotes(game).map((n) => h('li', { class: 'pv-cs-mult' }, n)),
