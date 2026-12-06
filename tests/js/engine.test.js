@@ -881,7 +881,54 @@ test('set collection: grouped automatically, but sets arranged by hand stay as t
   assert.equal(t.lone.length, 2);
 });
 
-test('set collection: arranged sets give way when breaking them up leaves fewer lone cards', () => {
+test('set collection: sets regroup only on their owner\'s turn; sets arranged by hand stay', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4.slice(0, 3), seed: 16 });
+  const put = (name, zone) => {
+    const u = Object.values(st.cards).find((c) => p.cards.find((d) => d.id === c.defId).name === name && c.zone === 'nightpile').uid;
+    const from = st.zones.nightpile.cards;
+    from.splice(from.indexOf(u), 1);
+    st.zones[zone].cards.push(u);
+    st.cards[u].zone = zone;
+    return u;
+  };
+  const labels = (zid) => zoneTricks(p, st, zid).tricks.map((t) => t.label).sort();
+  const lone = (zid) => zoneTricks(p, st, zid).lone.map((u) => st.cards[u].defId).sort();
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  ['Werewolf', 'Villager', 'Werewolf', 'Villager', 'Werewolf'].forEach((n) => put(n, 'p1.day'));
+  apply(p, st, { type: 'move', card: put('Villager', 'p1.hand'), to: 'day', actor: 'p1' });
+  assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
+  // A Vampire alone does not break them up (Feast + 3 lone Werewolves would be worse).
+  apply(p, st, { type: 'move', card: put('Vampire', 'p1.hand'), to: 'day', actor: 'p1' });
+  assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
+  assert.equal(activePlayer(st).id, 'p2', 'two actions: the turn has passed');
+  // On another player's turn the sets stay as they are: Villagers put in to
+  // take the lone Vampire do not pull Villagers out of the Dinners to protect it.
+  apply(p, st, { type: 'move', card: put('Villager', 'p2.hand'), to: 'p1.day', actor: 'p2' });
+  assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
+  assert.deepEqual(lone('p1.day'), ['vampire', 'villager']);
+  apply(p, st, { type: 'move', card: put('Villager', 'p2.hand'), to: 'p1.day', actor: 'p2' });
+  assert.deepEqual(lone('p1.day'), ['vampire', 'villager', 'villager']);
+  apply(p, st, { type: 'move', card: put('Villager', 'p3.hand'), to: 'p1.day', actor: 'p3' });
+  assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
+  assert.deepEqual(lone('p1.day'), []);
+  assert.deepEqual(zoneTricks(p, st, 'p3.night').tricks.map((t) => t.label), ['Feast'], 'the Feast is taken');
+  apply(p, st, { type: 'endTurn', actor: 'p3' });
+  // Back on p1's turn: an Alpha Wolf and a Vampire with the Dinners regroup as a Feast and a Pack.
+  put('Vampire', 'p1.day');
+  apply(p, st, { type: 'move', card: put('Alpha Wolf', 'p1.hand'), to: 'day', actor: 'p1' });
+  assert.deepEqual(labels('p1.day'), ['Feast', 'Pack']);
+  assert.equal(zoneTricks(p, st, 'p1.day').lone.length, 0);
+  // Arranged by hand: three Dinners again, the Vampire and the Alpha Wolf alone. That stays.
+  const day = st.zones['p1.day'].cards;
+  const of = (d) => day.filter((u) => st.cards[u].defId === d);
+  const dinners = [0, 1, 2].map((i) => [of('werewolf')[i], of('villager')[i]]);
+  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: dinners, actor: 'p1' });
+  assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
+  assert.deepEqual(lone('p1.day'), ['alpha-wolf', 'vampire']);
+});
+
+test('set collection: automatic grouping weighs a bigger set against what its lone cards risk', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4.slice(0, 3), seed: 16 });
   const put = (name, zone) => {
@@ -893,20 +940,13 @@ test('set collection: arranged sets give way when breaking them up leaves fewer 
     return u;
   };
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
-  const pairs = [1, 2, 3].map(() => [put('Werewolf', 'p1.day'), put('Villager', 'p1.day')]);
-  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: pairs, actor: 'p1' });
-  assert.deepEqual(zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label), ['Dinner', 'Dinner', 'Dinner']);
-  // A Vampire alone does not break them up (Feast + 3 lone Werewolves would be worse).
-  const vamp = put('Vampire', 'p1.hand');
-  apply(p, st, { type: 'move', card: vamp, to: 'day', actor: 'p1' });
-  assert.deepEqual(zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label), ['Dinner', 'Dinner', 'Dinner']);
-  // An Alpha Wolf as well: a Feast and a Pack, nothing alone, and the old arrangement is forgotten.
-  const alpha = put('Alpha Wolf', 'p1.hand');
-  apply(p, st, { type: 'move', card: alpha, to: 'day', actor: 'p1' });
-  const t = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(t.tricks.map((x) => x.label).sort(), ['Feast', 'Pack']);
-  assert.equal(t.lone.length, 0);
-  assert.deepEqual(st.stacks['p1.day'], []);
+  // 3 Werewolves, 3 Villagers and an Alpha Wolf: a Pack (24 in Day) with three
+  // cheap Villagers alone beats three Dinners (18) with the Alpha Wolf alone.
+  ['Werewolf', 'Villager', 'Werewolf', 'Villager', 'Werewolf', 'Villager'].forEach((n) => put(n, 'p1.day'));
+  apply(p, st, { type: 'move', card: put('Alpha Wolf', 'p1.hand'), to: 'day', actor: 'p1' });
+  const r = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(r.tricks.map((t) => t.label), ['Pack']);
+  assert.deepEqual(r.lone.map((u) => st.cards[u].defId), ['villager', 'villager', 'villager']);
 });
 
 // ------------------------------------------------------------------ player powers (Weirdwolves spirits)

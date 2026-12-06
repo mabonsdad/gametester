@@ -150,7 +150,7 @@ export function seatView(project, st, pid) {
     const a = alias.get(u);
     v.cards[a || u] = a ? { uid: a, defId: null, zone: c.zone, faceUp: false } : clone(c);
   }
-  for (const k of ['zones', 'stacks', 'hand', 'lastTrick', 'lastHand', 'pending', 'catchable', 'announce']) if (k in v) v[k] = swap(v[k]);
+  for (const k of ['zones', 'stacks', 'autoSets', 'hand', 'lastTrick', 'lastHand', 'pending', 'catchable', 'announce']) if (k in v) v[k] = swap(v[k]);
   v.log = st.log.map((e) => (e.actor === pid ? swap(e) : { ...e, text: e.publicText ?? e.text, data: undefined }));
   return v;
 }
