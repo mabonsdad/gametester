@@ -248,7 +248,8 @@ export function bestTricks(C, defIds, mode = 'points') {
 // The most valuable single combo that uses `extra` together with some of
 // `pool` (e.g. a card given to another player plus their loose cards).
 // -> { id, label, defIds, points } or null
-export function bestTrickWith(C, pool, extra) {
+// rank(defIds, points) picks between sets (default: the most points).
+export function bestTrickWith(C, pool, extra, rank = null) {
   const all = [...pool, extra];
   const { types, idx, counts, combos } = prepare(C, all);
   const must = idx.get(extra);
@@ -257,7 +258,9 @@ export function bestTrickWith(C, pool, extra) {
     forEachFill(x.slots, counts, must, (chosen) => {
       const defIds = chosen.map((i) => types[i]);
       const pts = C.pointsOf(x.cb, defIds);
-      if (pts > 0 && (!best || pts > best.points)) best = { id: x.cb.id, label: x.cb.label, defIds, points: pts };
+      if (pts <= 0) return;
+      const r = rank ? rank(defIds, pts) : pts;
+      if (!best || r > best.rank) best = { id: x.cb.id, label: x.cb.label, defIds, points: pts, rank: r };
     });
   }
   return best;

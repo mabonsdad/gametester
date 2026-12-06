@@ -2205,8 +2205,17 @@ function botContext(project, st, pid, style = 'standard') {
   const thieves = [...new Set((st?.players || []).filter((o) => o.id !== pid).map((o) => thiefC(project, st, o.id)))];
   // The most plentiful card types: what a banked card can expect to be joined by.
   const common = project.cards.slice().sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)).slice(0, 2).map((c) => c.id);
+  // Cards pid might still pick up: up to 5 of each plentiful kind, and 1-2 of
+  // the others, as many as are not in sight (face up, in a set or discarded).
+  const seen = {};
+  for (const c of Object.values(st?.cards || {})) if (c.faceUp || String(c.zone).startsWith(`${pid}.`)) seen[c.defId] = (seen[c.defId] || 0) + 1;
+  const virtual = project.cards.flatMap((c) => {
+    const left = (Number(c.count) || 0) - (seen[c.id] || 0);
+    const n = common.includes(c.id) ? Math.min(5, left) : left >= 4 ? 2 : left >= 1 ? 1 : 0;
+    return Array(Math.max(0, n)).fill(c.id);
+  });
   return {
-    C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total, common,
+    C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total, common, virtual, holdCache: new Map(),
     // Banking won seat 1 37% of games against 29% without it (400 games): on unless '+nobank'.
     spoil: /spoiler/.test(style), bank: !/nobank/.test(style),
   };
@@ -2237,6 +2246,110 @@ function bankValue(project, st, pid, ctx) {
   return 0.5 * v * time;
 }
 
+// What the cards pid holds (hand, and lone cards in the safe zone) could
+// still become: each is worth the best set it could anchor with pid's other
+// cards and the cards still to be picked up (ctx.virtual), less for every card
+// still missing (a little for a plentiful kind, more for a rare one), shared
+// between pid's cards in it. Plentiful cards count for less (easily replaced).
+// A hand over the limit loses its least useful cards. So a Cannibal or an
+// Alpha Wolf is kept (or banked in Night) and a spare Villager discarded; a
+// Defender is worth a lot next to a Cupid (Lovers) or a Seer (Vision).
+function holdParts(project, st, pid, ctx, C, own) {
+  const key = own.slice().sort().join(',');
+  let per = ctx.holdCache.get(C);
+  if (!per) ctx.holdCache.set(C, (per = new Map()));
+  if (per.has(key)) return own.map((d) => per.get(key).get(d));
+  // Cached by card type: the same cards in another order (hand and Night) reuse it.
+  const byType = new Map();
+  for (const [i, d] of own.entries()) {
+    if (byType.has(d)) continue;
+    const mine = own.slice(0, i).concat(own.slice(i + 1));
+    const split = (ids) => {
+      const pool = own.slice();
+      let missing = 1;
+      let shared = 0;
+      for (const x of ids) {
+        const j = pool.indexOf(x);
+        if (j >= 0) { pool.splice(j, 1); shared++; } else missing *= ctx.common.includes(x) ? 0.85 : 0.6;
+      }
+      return { missing, shared: Math.max(1, shared) };
+    };
+    const t = bestTrickWith(C, [...mine, ...ctx.virtual], d, (ids, pts) => pts * split(ids).missing);
+    const worth = t ? (t.points * split(t.defIds).missing) / split(t.defIds).shared : 0;
+    byType.set(d, (ctx.common.includes(d) ? 0.4 : 1) * worth + 0.15 * (C.wild.has(d) ? 0 : C.values[d] || 0));
+  }
+  per.set(key, byType);
+  return own.map((d) => byType.get(d));
+}
+
+// What other players' lone cards in the give zone are worth (the mean bot
+// likes taking them away, and does not like giving them more).
+function rivalsLone(project, st, pid) {
+  const S = setsCfg(project);
+  if (!S.giveZone) return 0;
+  const C = setsC(project);
+  let v = 0;
+  for (const o of st.players) {
+    if (o.id === pid || !st.zones[`${o.id}.${S.giveZone}`]) continue;
+    for (const u of zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone) v += C.wild.has(st.cards[u].defId) ? 3 : C.values[st.cards[u].defId] || 0;
+  }
+  return v;
+}
+
+function holdValue(project, st, pid, ctx) {
+  const S = setsCfg(project);
+  const zid = `${pid}.${S.captureZone}`;
+  if (!st.zones[zid] || !st.zones[`${pid}.hand`]) return 0;
+  const deck = st.zones[S.drawZone]?.cards.length || 0;
+  const time = Math.min(1, deck / Math.max(1, ctx.total * 0.5));
+  if (time <= 0) return 0;
+  const hand = st.zones[`${pid}.hand`].cards.map((u) => st.cards[u].defId);
+  const night = zoneTricks(project, st, zid).loose.map((u) => st.cards[u].defId);
+  const C = setsC(project, st, zid);
+  const parts = holdParts(project, st, pid, ctx, C, [...hand, ...night]);
+  const handParts = parts.slice(0, hand.length).sort((a, b) => b - a);
+  const limit = Number(S.handLimit) || 99;
+  // A card in hand still needs an action to be put down; one in Night is there.
+  const kept = handParts.slice(0, limit).reduce((a, b) => a + b, 0) * 0.65;
+  const banked = parts.slice(hand.length).reduce((a, b) => a + b, 0);
+  return 0.5 * time * (kept + banked);
+}
+
+// The best pid could add to its own sets next turn by playing up to a turn's
+// actions of hand cards into one of its scoring zones (finished sets only in
+// the zone others can take from). A Cupid parked in a Day set is worth what
+// two valuable cards played next to it next turn would make as Lovers.
+function nextTurnGain(project, st, pid) {
+  const S = setsCfg(project);
+  const hand = st.zones[`${pid}.hand`]?.cards.map((u) => st.cards[u].defId) || [];
+  if (!hand.length) return 0;
+  const n = Math.min(3, actionsOf(project, st, pid) || 2, hand.length);
+  const subsets = new Set();
+  const walk = (from, pick) => {
+    if (pick.length) subsets.add(pick.slice().sort().join(','));
+    if (pick.length === n) return;
+    for (let i = from; i < hand.length; i++) walk(i + 1, [...pick, hand[i]]);
+  };
+  walk(0, []);
+  let best = 0;
+  for (const z of scoreZones(project)) {
+    const zid = `${pid}.${z.zone}`;
+    if (!st.zones[zid]) continue;
+    const C = setsC(project, st, zid);
+    const cur = st.zones[zid].cards.map((u) => st.cards[u].defId);
+    const now = bestTricks(C, cur);
+    const used = (r) => r.tricks.reduce((a, t) => a + t.defIds.length, 0);
+    const exposed = z.zone === S.giveZone;
+    for (const k of subsets) {
+      const add = k.split(',');
+      const r = bestTricks(C, [...cur, ...add]);
+      if (exposed && cur.length + add.length - used(r) > cur.length - used(now)) continue; // leaves a new lone card
+      best = Math.max(best, (r.total - now.total) * mult(z));
+    }
+  }
+  return best;
+}
+
 // The spoiler bot's extra tactics (Weirdwolves cards; nothing for games without them):
 // - a Cupid is kept in hand, to complete Lovers with another player's
 //   valuable lone card and take it (so it is only spent for more than it is worth held);
@@ -2254,7 +2367,10 @@ function spoilerValue(project, st, pid, ctx) {
   // The last couple of rounds: plans that have not paid off are given up.
   const deckLeft = st.zones[S.drawZone]?.cards.length || 0;
   const endgame = st.hand?.lastSeat != null || deckLeft <= st.players.length * 4;
-  if (has('cupid') && !endgame) {
+  // A Cupid parked in one's own Day set (ready for Lovers with two cards played
+  // next to it) counts as held too.
+  const parked = S.giveZone && zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid'));
+  if ((has('cupid') || parked) && !endgame) {
     // Held while there is nothing worth taking; once another player has a lone
     // card worth more than 1 in their Day, holding it is worth little: use it.
     const C = setsC(project);
@@ -2271,7 +2387,8 @@ function spoilerValue(project, st, pid, ctx) {
   const reach = (d) => has(d) || market.includes(d);
   if (!endgame && (has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
     const dinners = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.filter((t) => t.id === 'hunt').length;
-    v += 2.5 * Math.min(3, dinners) + (has('alpha-wolf') ? 3 : 0) + (has('vampire') ? 3 : 0);
+    // (The held cards themselves are valued by holdValue.)
+    v += 2.5 * Math.min(3, dinners);
   }
   const deck = st.zones[S.drawZone]?.cards.length || 0;
   if (deck > ctx.total * 0.4) v += 2.5 * Math.min(2, ids(`${pid}.${S.captureZone}`).filter((d) => d === 'sister').length);
@@ -2301,7 +2418,7 @@ function botExposure(project, st, pid, ctx) {
       if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t]);
     }
     if (S.actions > 1) {
-      for (const t of common) for (const u of common) {
+      for (const t of ctx.spoil ? types : common) for (const u of common) {
         const b = bestTrickUsing(C, lone, [t, u]);
         if (b) worst = Math.max(worst, (b.points + base(b.defIds)) * odds[t] * odds[u] * 0.7);
       }
@@ -2340,11 +2457,13 @@ function botPotential(project, st, pid, ctx, safeZ) {
 
 function botValue(project, st, pid, ctx, safeZ) {
   const b = setsBreakdown(project, st, pid);
-  const hand = st.zones[`${pid}.hand`].cards.length;
+  // Cards over the hand limit will be discarded: they add nothing.
+  const hand = Math.min(st.zones[`${pid}.hand`].cards.length, Number(setsCfg(project).handLimit) || 99);
   let v = b.total + 0.5 * botPotential(project, st, pid, ctx, safeZ) + 0.2 * hand;
   if (st.status === 'playing') v -= botExposure(project, st, pid, ctx);
   if (ctx.spoil && st.status === 'playing') v += spoilerValue(project, st, pid, ctx);
-  if (ctx.bank && st.status === 'playing') v += bankValue(project, st, pid, ctx);
+  if (ctx.spoil && st.status === 'playing') v += holdValue(project, st, pid, ctx) - 0.3 * rivalsLone(project, st, pid);
+  else if (ctx.bank && st.status === 'playing') v += bankValue(project, st, pid, ctx);
   return v;
 }
 
@@ -2368,8 +2487,23 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   const stack = lm.options.find((o) => o.kind === 'stack');
   if (stack) return stack.action;
   if (lm.retiring) return pickBest(lm.options.filter((o) => o.kind === 'retire'));
-  if (lm.discarding) return pickBest(lm.options.filter((o) => o.kind === 'discard'));
+  if (lm.discarding) {
+    // Keep the cards that can still make the best sets (the mean bot counts this
+    // anyway). A Villager or a Werewolf turns up again any time; a Cannibal or an
+    // Alpha Wolf may not, so throwing a rare card away costs half its value too.
+    const keep = (s) => (ctx.spoil ? 0 : holdValue(project, s, pid, ctx));
+    const C = setsC(project, st, pid);
+    const loss = (d) => (ctx.common.includes(d) || C.wild.has(d) ? 0 : 0.5 * (C.values[d] || 0));
+    let best = null;
+    for (const o of lm.options.filter((x) => x.kind === 'discard')) {
+      let v;
+      try { const s = botSim(project, st, pid, o.action); v = value(s) + keep(s) - loss(st.cards[o.action.card].defId); } catch { continue; }
+      if (!best || v > best.v) best = { v, a: o.action };
+    }
+    return best?.a || null;
+  }
   if (!lm.actionsLeft) return { type: 'endTurn' };
+  if (ctx.spoil) return deepChoice(project, st, pid, ctx, lm, value);
   const limit = lm.handLimit || 99;
   const DRAW = 1.6;
   const drawValue = (s, used) => {
@@ -2414,6 +2548,78 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     if (v > best.v + 1e-9) best = { v, a: o.action };
   }
   return best.a;
+}
+
+// The mean bot's plan: every way to use the actions left this turn (up to
+// three ahead: all first and second actions, then a third from the best
+// second ones), each scored by the position it leaves; the best few plans
+// also count what they set up for next turn (nextTurnGain). Returns the plan's
+// first action.
+const safeOf = (project, pid) => {
+  const zones = scoreZones(project);
+  const safe = zones.find((z) => z.secret) || zones.slice().sort((a, b) => mult(a) - mult(b))[0];
+  return safe ? `${pid}.${safe.zone}` : null;
+};
+
+function deepChoice(project, st, pid, ctx, lm, value) {
+  const S = setsCfg(project);
+  const kinds = ['play', 'give', 'steal', 'swap', 'take'];
+  const options = (l, s) => {
+    const seen = new Set();
+    const d = (u) => s.cards[u]?.defId;
+    return (l?.options || []).filter((o) => kinds.includes(o.kind)).filter((o) => {
+      const a = o.action;
+      const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const gift = (o) => o.kind === 'give' && !o.combo;
+  const mine = (s) => s.status === 'playing' && activePlayer(s).id === pid && !s.hand.discarding && !s.hand.retiring;
+  const depth = Math.min(3, lm.actionsLeft);
+  const leaves = [{ first: { type: 'endTurn' }, v: value(st), s: st }];
+  let level = [{ first: null, s: st, l: lm, left: lm.actionsLeft, gift: null }];
+  for (let k = 0; k < depth && level.length; k++) {
+    const next = [];
+    for (const node of level) {
+      for (const o of options(node.l, node.s)) {
+        const used = o.kind === 'steal' ? o.cards.length : 1;
+        if (used > node.left) continue;
+        if (node.gift && !(o.kind === 'give' && o.combo && o.to === node.gift)) continue;
+        if (gift(o) && node.left - used <= 0) continue; // a gift only as the first half of a steal
+        let s1;
+        try { s1 = botSim(project, node.s, pid, o.action); } catch { continue; }
+        const first = node.first || o.action;
+        const v = gift(o) ? -Infinity : value(s1);
+        if (!gift(o)) leaves.push({ first, v, s: s1 });
+        if (node.left - used > 0 && mine(s1)) next.push({ first, s: s1, left: node.left - used, gift: gift(o) ? o.to : null, v });
+      }
+    }
+    // The third action is only looked at from the best second ones.
+    next.sort((a, b) => b.v - a.v);
+    level = (k >= 1 ? next.filter((x) => x.gift || x.v > -Infinity).slice(0, 8) : next).map((x) => ({ ...x, l: legalMoves(project, x.s, pid) }));
+  }
+  // The best plans also count what they newly leave ready for next turn
+  // (what could already be done now is no reason to wait), beyond the rough
+  // estimate of the hand's sets already in their value (botPotential).
+  leaves.sort((a, b) => b.v - a.v);
+  const ready = S.giveZone ? nextTurnGain(project, st, pid) : 0;
+  const safeZ = safeOf(project, pid);
+  // Plans close enough to the best for next turn to matter (one per end
+  // position), at most 60 of them.
+  const top = leaves[0].v;
+  const seenEnd = new Set();
+  let best = null;
+  for (const x of leaves) {
+    if (x.v < top - 16 || seenEnd.size >= 60) break;
+    const end = JSON.stringify([x.first, ...['hand', S.giveZone, S.captureZone].map((z) => (x.s.zones[`${pid}.${z}`]?.cards || []).map((u) => x.s.cards[u].defId).sort())]);
+    if (seenEnd.has(end)) continue;
+    seenEnd.add(end);
+    const v = x.v + (S.giveZone && x.s.status === 'playing' ? Math.max(0, 0.5 * (nextTurnGain(project, x.s, pid) - ready) - 0.5 * botPotential(project, x.s, pid, ctx, safeZ)) : 0);
+    if (!best || v > best.v + 1e-9) best = { v, a: x.first };
+  }
+  return best?.a || { type: 'endTurn' };
 }
 
 // ------------------------------------------------------------------ announcements

@@ -987,9 +987,10 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
   assert.equal(matchGroup(setsCompiled(p, st, 'p3.night'), ['werewolf', 'villager']).points, 3);
-  // Courage: a Hunter can hunt a Vampire.
-  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['hunter', 'vampire']).points, 7);
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'vampire']), null);
+  // Courage: a Hunter can hunt an Alpha Wolf, but not a Vampire.
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['hunter', 'alpha-wolf']).points, 8);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['hunter', 'vampire']), null);
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   // Courage: a Defender adds 1; Hunger: Werewolves can be eaten.
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['defender', 'sister']).points, 7);
   st.powers.p3 = 'hunger';
@@ -1090,12 +1091,12 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
     setup(put);
     return st;
   };
-  const step = (st, a) => `${a.type}:${st.cards[a.card || a.with]?.defId}:${a.to || ''}`;
+  const step = (st, a) => (a.type === 'steal' ? `steal:${a.cards.map((u) => st.cards[u].defId).sort().join('+')}:${a.to}` : `${a.type}:${st.cards[a.card || a.with]?.defId}:${a.to || ''}`);
   const filler = (put) => ['villager', 'villager', 'werewolf', 'hunter'].forEach((d) => put(d, 'dayrow'));
   // Another player's lone Alpha Wolf: Cupid (and a Villager) take it as Lovers.
   let st = scene((put) => { filler(put); ['cupid', 'villager', 'seer'].forEach((d) => put(d, 'p1.hand')); put('alpha-wolf', 'p2.day'); });
   let acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
-  assert.ok(acts.includes('move:cupid:p2.day'), acts.join(' '));
+  assert.ok(acts.includes('move:cupid:p2.day') || acts.some((x) => /^steal:cupid\+/.test(x) && x.endsWith(':p2.day')), acts.join(' '));
   // Alpha Wolf and Vampire in hand: play Werewolf + Villager pairs to Day, hold the two.
   st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
@@ -1110,6 +1111,20 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
   st = scene((put) => { ['sister', 'villager', 'werewolf', 'seer'].forEach((d) => put(d, 'dayrow')); ['cupid', 'witch', 'hunter'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
   assert.ok(acts.includes('take:sister:p1.night'), acts.join(' '));
+  // A Cupid and two valuable cards: park the Cupid in a Day set now (it stays
+  // safe), ready to make Lovers with the two next turn.
+  st = scene((put) => { filler(put); ['werewolf', 'villager'].forEach((d) => put(d, 'p1.day')); ['cupid', 'alpha-wolf', 'cannibal'].forEach((d) => put(d, 'p1.hand')); });
+  for (const a of setsBotTurn(p, st, 'p1', 'spoiler')) apply(p, st, { ...a, actor: 'p1' });
+  const park = zoneTricks(p, st, 'p1.day');
+  assert.ok(park.tricks.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid')), 'Cupid parked in a set');
+  assert.equal(park.loose.length, 0, 'nothing left exposed');
+  // Too many cards: a Villager or a Vampire goes, never the Cannibal or the Alpha Wolf.
+  for (const style of ['spoiler', 'standard']) {
+    st = scene((put) => { ['defender', 'villager', 'hunter', 'werewolf'].forEach((d) => put(d, 'dayrow')); ['cannibal', 'alpha-wolf', 'villager', 'vampire', 'witch', 'sister', 'hunter', 'werewolf'].forEach((d) => put(d, 'p1.hand')); });
+    for (const a of setsBotTurn(p, st, 'p1', style)) apply(p, st, { ...a, actor: 'p1' });
+    const gone = st.zones.discard.cards.map((u) => st.cards[u].defId);
+    assert.ok(!gone.includes('cannibal') && !gone.includes('alpha-wolf'), `${style} discarded ${gone}`);
+  }
   // The quick bot is unchanged: it does not hold out for the Pack and Feast.
   st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1').map((a) => step(st, a));
