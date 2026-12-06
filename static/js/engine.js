@@ -1319,6 +1319,68 @@ function zoneStacks(project, st, zid) {
   }).filter(Boolean);
 }
 
+// The automatically made sets of an auto-arranged zone that still hold
+// (all their cards there, none arranged by hand since, still a set).
+function keptAutoSets(project, st, zid, pinned) {
+  const C = setsC(project, st, zid);
+  const seen = new Set();
+  return (st.autoSets?.[zid] || []).map((g) => {
+    if (!g.length || g.some((u) => st.cards[u]?.zone !== zid || pinned.has(u) || seen.has(u))) return null;
+    const m = matchGroup(C, g.map((u) => st.cards[u].defId));
+    if (!m) return null;
+    g.forEach((u) => seen.add(u));
+    return { ...m, cards: g.slice(), stacked: true };
+  }).filter(Boolean);
+}
+
+// What another player could take from these lone cards in one turn: the best
+// set one or two of their cards would complete, times the chance they hold them.
+function stealRisk(project, st, zid, loose) {
+  if (!loose.length) return 0;
+  const owner = st.zones[zid].owner;
+  const total = project.cards.reduce((a, c) => a + (Number(c.count) || 0), 0) || 1;
+  const odds = Object.fromEntries(project.cards.map((c) => [c.id, 1 - (1 - (Number(c.count) || 0) / total) ** 13]));
+  const types = project.cards.map((c) => c.id);
+  const common = types.slice().sort((a, b) => odds[b] - odds[a]).slice(0, 4);
+  const thieves = [...new Set(st.players.filter((o) => o.id !== owner).map((o) => thiefC(project, st, o.id)))];
+  let worst = 0;
+  for (const C of thieves) {
+    for (const t of types) {
+      const b = bestTrickUsing(C, loose, [t]);
+      if (b) worst = Math.max(worst, b.points * odds[t]);
+    }
+    if ((Number(setsCfg(project).actions) || 2) > 1) {
+      for (const t of common) for (const u of common) {
+        const b = bestTrickUsing(C, loose, [t, u]);
+        if (b) worst = Math.max(worst, b.points * odds[t] * odds[u]);
+      }
+    }
+  }
+  return worst;
+}
+
+// Group an auto-arranged zone's cards (other than those arranged by hand) into
+// sets: the fewest lone cards, unless a higher-scoring grouping is worth more
+// than the extra risk of its lone cards being taken (three Villagers left out
+// of a Pack are less of a loss than an Alpha Wolf left out of three Dinners).
+// At the end of the game nothing can be taken: the most points.
+function autoGroup(project, st, zid, final) {
+  const C = setsC(project, st, zid);
+  const defOf = (u) => st.cards[u].defId;
+  const pinned = new Set(zoneStacks(project, st, zid).flatMap((g) => g.cards));
+  const rest = st.zones[zid].cards.filter((u) => !pinned.has(u));
+  const ids = rest.map(defOf);
+  const cover = bestTricks(C, ids, 'cover');
+  const most = bestTricks(C, ids, 'points');
+  let pick = cover;
+  if (most.total > cover.total) {
+    const s = scoreZones(project).find((z) => z.zone === st.zones[zid].defId);
+    const m = s ? mult(s) : 1;
+    if (final || most.total * m - stealRisk(project, st, zid, most.loose) > cover.total * m - stealRisk(project, st, zid, cover.loose)) pick = most;
+  }
+  return assignCards(pick, rest, defOf).tricks.map((t) => t.cards);
+}
+
 function addStack(st, zid, cards) {
   st.stacks ||= {};
   (st.stacks[zid] ||= []).push(cards.slice());
@@ -1332,20 +1394,18 @@ export function zoneTricks(project, st, zid) {
   const defOf = (u) => st.cards[u]?.defId;
   if (autoArranged(project, st, zid)) {
     // Every trick is protected; only the cards left alone can be used by others.
-    // Sets the player arranged by hand stay as they are; the other cards are
-    // grouped automatically (fewest lone cards) - unless breaking the arranged
-    // sets up would leave fewer cards alone (three Dinners, then a Vampire and
-    // an Alpha Wolf: a Feast and a Pack).
-    let pins = zoneStacks(project, st, zid);
-    let pinned = new Set(pins.flatMap((g) => g.cards));
-    let rest = uids.filter((u) => !pinned.has(u));
-    let r = assignCards(bestTricks(setsC(project, st, zid), rest.map(defOf), 'cover'), rest, defOf);
-    if (pins.length) {
-      const all = assignCards(bestTricks(setsC(project, st, zid), uids.map(defOf), 'cover'), uids, defOf);
-      if (all.loose.length < r.loose.length) { pins = []; pinned = new Set(); rest = uids; r = all; }
-    }
-    const tricks = [...pins.map((g) => ({ ...g, pinned: true })), ...r.tricks.map((t) => ({ ...t, stacked: true }))];
-    const total = pins.reduce((a, g) => a + g.points, 0) + r.total;
+    // Sets the player arranged by hand stay as they are. The sets made
+    // automatically (st.autoSets) change only on the owner's own turn (see
+    // setsRescore): cards other players put there meanwhile stay lone.
+    const C = setsC(project, st, zid);
+    const pins = zoneStacks(project, st, zid);
+    const pinned = new Set(pins.flatMap((g) => g.cards));
+    const kept = keptAutoSets(project, st, zid, pinned);
+    const used = new Set([...pinned, ...kept.flatMap((g) => g.cards)]);
+    const rest = uids.filter((u) => !used.has(u));
+    const r = assignCards(bestTricks(C, rest.map(defOf), 'cover'), rest, defOf);
+    const tricks = [...pins.map((g) => ({ ...g, pinned: true })), ...kept, ...r.tricks.map((t) => ({ ...t, stacked: true }))];
+    const total = [...pins, ...kept].reduce((a, g) => a + g.points, 0) + r.total;
     return { total: total + cardsBase(project, st, uids, tricks, zid), tricks, loose: r.loose, lone: r.loose, stacks: tricks };
   }
   const stacks = zoneStacks(project, st, zid);
@@ -1497,12 +1557,17 @@ export function setsBreakdown(project, st, pid) {
   return { zones, public: pub, hidden, total: pub + hidden };
 }
 
-function setsRescore(project, st) {
+function setsRescore(project, st, final = false) {
   const S = setsCfg(project);
   for (const zid of Object.keys(st.stacks || {})) st.stacks[zid] = zoneStacks(project, st, zid).map((g) => g.cards);
-  // Sets grouped automatically: arranged sets that were broken up for fewer lone cards are forgotten.
-  for (const zid of Object.keys(st.stacks || {})) {
-    if (autoArranged(project, st, zid) && st.stacks[zid].length && !zoneTricks(project, st, zid).tricks.some((t) => t.pinned)) st.stacks[zid] = [];
+  // Sets grouped automatically are regrouped only on their owner's own turn
+  // (and once more when the game ends); on other turns they stay as they were.
+  const active = st.status === 'playing' ? activePlayer(st)?.id : null;
+  for (const zid of Object.keys(st.zones)) {
+    if (!autoArranged(project, st, zid)) continue;
+    st.autoSets ||= {};
+    if (final || st.zones[zid].owner === active) st.autoSets[zid] = autoGroup(project, st, zid, final);
+    else if (st.autoSets[zid]) st.autoSets[zid] = keptAutoSets(project, st, zid, new Set(zoneStacks(project, st, zid).flatMap((g) => g.cards))).map((g) => g.cards);
   }
   setsSettle(project, st);
   if (!automation(project).autoScore) return;
@@ -1961,7 +2026,7 @@ function setsFinish(project, st, reason) {
   st.revealed = secret;
   for (const c of Object.values(st.cards)) if (secret.includes(st.zones[c.zone].defId)) c.faceUp = true;
   const before = Object.fromEntries(st.players.map((p) => [p.id, { ...p.counters }]));
-  setsRescore(project, st);
+  setsRescore(project, st, true);
   if (secret.length) log(st, 'system', 'hand', `Dawn breaks: the face-down ${secret.map((z) => zoneDef(project, z).name).join(' and ')} are revealed.`);
   const scoreLines = st.players.map((p) => {
     const b = setsBreakdown(project, st, p.id);

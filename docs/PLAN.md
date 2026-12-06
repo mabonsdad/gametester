@@ -217,7 +217,13 @@ insights (score chart, lead changes, AI feelings, notes).
       other card in the trick.
     * `sets.arrange: 'auto'` (Weirdwolves' default): face-up zones group
       themselves for the fewest lone cards (then the least valuable lone
-      cards, then points); every trick is safe.
+      cards, then points), unless the highest-scoring grouping is worth more
+      than the extra risk of its lone cards being taken; every trick is safe.
+      The automatic groups (`st.autoSets`) change only on the owner's turn
+      (and once more for the final score), so cards others put there stay
+      lone. Sets the owner arranges by hand (`st.stacks`) always stay; in the
+      player view, dragging one Day card onto another makes the best set with
+      the two of them.
     * A `steal` action puts several hand cards into another player's zone to
       complete a trick with their lone cards (one action per card); the player
       view shows each possible steal as a button on that player's panel.

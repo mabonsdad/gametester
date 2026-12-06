@@ -540,7 +540,7 @@ const WEREWOLF_TURN = {
     'Take two actions (the same action twice is fine). Each card you take or play is one action:\n' +
     '1. Take one of the four face-up cards: add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
     '2. Play a card from your hand face down to your Night sets (on your right).\n' +
-    '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically, leaving as few cards out as possible, and a stacked set is safe. A face-up card in no set is a lone card. On your turn you can also change which cards are in which set, without using an action: drag a card onto the one it should replace.\n' +
+    '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
     "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
     'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
   draw:
@@ -548,7 +548,7 @@ const WEREWOLF_TURN = {
     '1. Draw a card from the deck.\n' +
     '2. Swap a card from your hand for one of the face-up cards (yours takes its place).\n' +
     '3. Play a card from your hand face down to your Night sets (on your right).\n' +
-    '4. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically, leaving as few cards out as possible, and a stacked set is safe. A face-up card in no set is a lone card. On your turn you can also change which cards are in which set, without using an action: drag a card onto the one it should replace.\n' +
+    '4. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
     "5. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
     'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
 };
@@ -726,7 +726,7 @@ export function werewolfProject() {
       { label: '3 actions (faster game)', set: { 'automation.sets.actions': 3 } },
     ] },
     { id: 'arrange', label: 'Day sets', description: 'How your face-up cards become sets.', default: 0, choices: [
-      { label: 'Grouped automatically (fewest lone cards)', set: { 'automation.sets.arrange': 'auto' } },
+      { label: 'Grouped automatically', set: { 'automation.sets.arrange': 'auto' } },
       { label: 'Stack them yourself', set: { 'automation.sets.arrange': 'manual' } },
     ] },
     { id: 'end', label: 'When the deck runs out', description: 'How the game ends.', default: 1, choices: [

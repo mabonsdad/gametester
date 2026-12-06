@@ -19,7 +19,7 @@ import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
-import { matchGroup } from './sets.js';
+import { bestTrickUsing, matchGroup } from './sets.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -1979,6 +1979,56 @@ function setTargets(x, from) {
     groups.push([x, y]);
     out.push({ el, option: { label: `${verb} ${cname(x)} with the ${cname(y)}: ${m.label}${note}`, action: action(groups, [src]) } });
   }
+  // Onto any other card: the best set with the two of them, taking the other
+  // cards it needs from lone cards first, then from other sets (a set that
+  // loses a card breaks up and its cards are grouped again). E.g. an Alpha Wolf
+  // onto a Werewolf in a Dinner makes a Pack from the three Dinners' Werewolves.
+  const taken = new Set(out.map((t) => t.el));
+  const pinnedCards = r.stacks.filter((t) => t.pinned).flatMap((t) => t.cards);
+  const order = [...r.lone, ...stacks.flat().filter((u) => !pinnedCards.includes(u)), ...pinnedCards];
+  const build = (y) => {
+    const pool = st.zones[zid].cards.filter((u) => u !== x && u !== y);
+    const pair = valid([x, y]);
+    const more = bestTrickUsing(C, pool.map(defOf), [defOf(x), defOf(y)]);
+    const m = !more || (pair && pair.points >= more.points) ? pair : more;
+    if (!m) return null;
+    const need = m.defIds.slice();
+    for (const d of [defOf(x), defOf(y)]) need.splice(need.indexOf(d), 1);
+    const set = [x, y];
+    for (const d of need) set.push(order.find((u) => u !== x && u !== y && !set.includes(u) && defOf(u) === d));
+    if (set.some((u) => !u)) return null;
+    const broken = [];
+    const groups = [];
+    stacks.forEach((g, i) => {
+      if (!g.some((u) => set.includes(u))) { if (r.stacks[i].pinned) groups.push(g.slice()); return; }
+      if (g.every((u) => set.includes(u))) return;
+      broken.push(r.stacks[i].label);
+      const rest = g.filter((u) => !set.includes(u));
+      if (r.stacks[i].pinned && valid(rest)) groups.push(rest);
+    });
+    groups.push(set);
+    const n = broken.length;
+    return {
+      label: `${verb} ${cname(x)} to make a ${m.label}: ${set.map(cname).join(' + ')}${n ? ` (breaks up ${n === 1 ? `the ${broken[0]}` : `${n} sets: ${broken.join(', ')}`})` : ''}`,
+      action: fromHand ? { type: 'move', card: x, to: zid, groups } : { type: 'arrange', zone: zid, groups },
+      points: m.points,
+    };
+  };
+  // Each card, and each set as a whole (the best set with any of its cards, for
+  // a drop between or on cards that cannot make one).
+  const bestIn = new Map();
+  for (const y of st.zones[zid].cards) {
+    if (y === x) continue;
+    const el = zoneEl.querySelector(`[data-card="${y}"]`);
+    const gi = stacks.findIndex((g) => g.includes(y));
+    const groupEl = gi >= 0 && gi !== src ? zoneEl.querySelector(`[data-group="${gi}"]`) : null;
+    if (!el || taken.has(el) || (groupEl && taken.has(groupEl))) continue;
+    const option = build(y);
+    if (!option) continue;
+    out.push({ el, option });
+    if (groupEl && !(bestIn.get(groupEl)?.points >= option.points)) bestIn.set(groupEl, option);
+  }
+  for (const [el, option] of bestIn) out.push({ el, option });
   // Out of its set, onto empty space in the zone: left alone.
   if (!fromHand && src >= 0) {
     const groups = stacks.map((g) => g.slice());
@@ -2000,8 +2050,8 @@ function dragHint(u, from) {
   if (from === 'day') {
     const manual = setsCfg(game).arrange === 'manual';
     const give = dragOptions(u, 'day').length;
-    return [manual ? 'Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space' : '',
-      give ? `${manual ? 'or' : 'Drag it'} into another player's ${zoneDef(game, setsCfg(game).giveZone)?.name || 'zone'}: a set it completes there is yours, otherwise it stays with them` : ''].filter(Boolean).join(', ');
+    return [manual ? 'Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space' : 'Drag onto another of your cards to make the best set with it (other sets are regrouped)',
+      give ? `or into another player's ${zoneDef(game, setsCfg(game).giveZone)?.name || 'zone'}: a set it completes there is yours, otherwise it stays with them` : ''].filter(Boolean).join(', ');
   }
   const opts = dragOptions(u, from).map((x) => x.option);
   if (!opts.length) return '';
