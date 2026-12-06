@@ -607,7 +607,7 @@ function werewolfScoringSet(p, sys) {
   p.cards.forEach((c, i) => {
     if (!(c.id in S.value)) return;
     set[`cards.${i}.stats.value`] = S.value[c.id];
-    set[`cards.${i}.description`] = S.value[c.id] === 'same' ? 'Wild: worth the best card it could defend in its set' : `Value ${S.value[c.id]}`;
+    set[`cards.${i}.description`] = S.value[c.id] === 'same' ? 'Wild: worth the best card it is with' : `Value ${S.value[c.id]}`;
     set[`cards.${i}.rules`] = S.text[c.id];
   });
   p.automation.sets.combos.forEach((c, i) => {
