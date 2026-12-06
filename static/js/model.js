@@ -558,9 +558,9 @@ const WEREWOLF_TURN = {
 // set-collection settings). Made for the "Sets score" scoring.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter',
-    text: 'Every Villager and every Defender in a set scores 1 more point (before Day sets are doubled). A Hunt can be a Hunter with an Alpha Wolf or a Vampire instead of a Werewolf. You start with a Hunter and a Defender.',
+    text: 'Every Villager and every Defender in a set scores +1. Hunters can Hunt an Alpha Wolf in place of a Werewolf. You start with an extra Hunter and a Defender.',
     bonus: [{ card: 'villager', points: 1, perCard: true }, { card: 'defender', points: 1, perCard: true }],
-    combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf/vampire' } },
+    combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf' } },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Fortune Spirit', card: 'seer',
     text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
