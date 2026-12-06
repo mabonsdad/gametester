@@ -495,7 +495,7 @@ test('set collection: whole bot games keep every card and end with equal turns',
         turns[pid]++;
       }
       assert.equal(st.status, 'ended');
-      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 82);
+      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 83);
       assert.equal(st.zones.nightpile.cards.length, 0);
       assert.equal(new Set(Object.values(turns)).size, 1, `equal turns: ${JSON.stringify(turns)}`);
       for (const x of st.players) assert.equal(x.counters.score, setsBreakdown(p, st, x.id).total);
@@ -938,7 +938,7 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
   const base = normalizeProject(werewolfProject());
   const off = createGame(applyVariants(base, {}), { players: players4, seed: 3 });
   assert.equal(off.powers, undefined);
-  assert.equal(Object.keys(off.cards).length, 82);
+  assert.equal(Object.keys(off.cards).length, 83);
   const ids = base.automation.sets.powers.list.map((x) => x.id);
   const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Trust Spirit/.test(c.label));
   for (let seed = 1; seed <= 8; seed++) {
@@ -948,7 +948,7 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
     assert.equal(new Set(Object.values(st.powers)).size, 4, 'all different');
     assert.ok(Object.values(st.powers).every((id) => ids.includes(id)));
     const extra = Object.keys(st.powers).reduce((a, pid) => a + Object.values(playerPower(p, st, pid).deck || {}).reduce((x, y) => x + y, 0), 0);
-    assert.equal(Object.keys(st.cards).length, 82 + extra);
+    assert.equal(Object.keys(st.cards).length, 83 + extra);
     const hand = st.zones['p1.hand'].cards.map((u) => st.cards[u].defId);
     assert.equal(hand.length, 5, 'the Trust Spirit starts with a Cupid and a Sister as well');
     assert.ok(hand.includes('cupid') && hand.includes('sister'));
@@ -972,15 +972,17 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
     return c.uid;
   };
   put('hunter', 'p1.day'); put('alpha-wolf', 'p1.day'); put('werewolf', 'p1.night'); put('villager', 'p1.night');
-  put('alpha-wolf', 'p2.night'); put('werewolf', 'p2.night'); put('villager', 'p2.night'); put('villager', 'p2.night');
+  put('alpha-wolf', 'p2.night'); put('werewolf', 'p2.night'); put('werewolf', 'p2.night'); put('villager', 'p2.night');
   put('werewolf', 'p2.day'); put('villager', 'p2.day');
   put('sister', 'p3.night'); put('sister', 'p3.night'); put('cupid', 'p3.night'); put('werewolf', 'p3.night'); put('villager', 'p3.night');
   put('seer', 'p4.night'); put('defender', 'p4.night'); put('cannibal', 'p4.night'); put('villager', 'p4.night');
   const total = (pid) => setsBreakdown(p, st, pid).total;
   assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Hunt (8, doubled); a Dinner with its Villager +1 (4)');
-  assert.equal(total('p2'), 13 + 8, 'Moon: a Pack with Villagers as Werewolves (6+2+2+2, +1 for the Werewolf); Dinner +1 doubled');
+  assert.equal(total('p2'), 14 + 8, 'Moon: a Pack with a Villager for one Werewolf (6 + 3 + 3 + 2); Dinner +1 doubled');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Moon: only one Villager in a Pack');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Moon: a full Pack, +1 a Werewolf');
   assert.equal(total('p3'), 8 + 3, 'Trust: Sisters 4+4; Lovers with Cupid 0');
-  assert.equal(total('p4'), 11, 'Fortune: a Vision with a Defender (wild, but it copies only a card it could defend: the Seer or Villager, 1) and a Cannibal');
+  assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
@@ -1211,7 +1213,7 @@ test('the Random AI plays whole set-collection games with legal moves', () => {
       if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
     }
     assert.equal(st.status, 'ended');
-    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 82);
+    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 83);
   }
 });
 
@@ -1246,15 +1248,14 @@ import { werewolfProject as wwProject, WEREWOLF_SPIRITS as wwSpirits } from '../
 import { setsCompiled as wwCompiled, setsCfg as wwCfg } from '../../static/js/engine.js';
 import { compileSets as wwCompile } from '../../static/js/sets.js';
 
-test('a Defender only copies the cards it could defend, in any set', () => {
+test('a Defender copies the best other card in any set', () => {
   const p = wwProject();
   const C = wwCompiled(p, null, null);
   const pts = (Cx, id, ids) => Cx.pointsOf(Cx.combos.find((c) => c.id === id), ids);
   assert.equal(pts(C, 'guard', ['defender', 'witch']), 6);
   assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'witch']), 6);
-  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'werewolf']), 2); // nothing to copy: 0
-  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'vampire']), 5);
+  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'werewolf']), 4);
+  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'vampire']), 10);
   const F = wwCompile(p, wwCfg(p), { power: wwSpirits.find((x) => x.id === 'fortune') });
-  assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 1 + 2 + 5); // copies the Seer
-  assert.equal(pts(F, 'vision', ['seer', 'defender', 'witch', 'vampire']), 1 + 3 + 3 + 5);
+  assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 5 + 2 + 5);
 });

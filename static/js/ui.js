@@ -8,6 +8,7 @@ export function h(tag, attrs = {}, ...children) {
     if (k === 'class') el.className = v;
     else if (k === 'style' && typeof v === 'object') {
       for (const [sk, sv] of Object.entries(v)) {
+        if (sv == null) continue;
         if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv;
       }
     } else if (k === 'value') value = v;
