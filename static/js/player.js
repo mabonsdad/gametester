@@ -1807,8 +1807,11 @@ function setsGuide(project, C) {
     wild.map((c) => {
       // The sets this wild card can be part of.
       const sets = rows.map((x) => x.cb).filter((cb) => cb.slots.some((sl) => !sl.ids || sl.ids.has(c.id))).map((cb) => cb.label);
-      const list = sets.length > 1 ? `${sets.slice(0, -1).join(', ')} or ${sets[sets.length - 1]}` : sets[0];
-      return h('p', { class: 'pv-cs-wild' }, h('b', {}, `* ${c.name}:`), ` wild - worth as much as the best other card in its set${list ? ` (it can go in ${list})` : ''}.`);
+      const may = C.copies?.[c.id] ? [...C.copies[c.id]].map((id) => byId[id]?.name || id) : null;
+      const names = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0]);
+      return h('p', { class: 'pv-cs-wild' }, h('b', {}, `* ${c.name}:`),
+        may ? ` wild - in any set, worth as much as the best card in it that it could ${/^defen/i.test(C.copies[c.id].set) ? 'defend' : `join in ${C.copies[c.id].set}`} (${names(may)}), or 0 if there is none.` : ' wild - worth as much as the best other card in its set.',
+        sets.length ? ` It can go in ${names(sets)}.` : '');
     }),
     h('table', { class: 'pv-cheat-table' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Set'), h('th', {}, 'Cards'), h('th', { class: 'num' }, S.cardsScore ? 'Bonus' : 'Points'))),

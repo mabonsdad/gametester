@@ -1293,8 +1293,8 @@ function cardsBase(project, st, uids, tricks, zid) {
   const C = setsC(project, st, zid);
   const inSet = new Map();
   for (const t of tricks) {
-    const top = Math.max(0, ...t.cards.filter((u) => !C.wild.has(st.cards[u].defId)).map((u) => C.values[st.cards[u].defId] || 0));
-    for (const u of t.cards) inSet.set(u, top);
+    const ids = t.cards.map((u) => st.cards[u].defId);
+    for (const u of t.cards) if (C.wild.has(st.cards[u].defId)) inSet.set(u, C.wildWorth(st.cards[u].defId, ids));
   }
   return uids.reduce((a, u) => a + (C.wild.has(st.cards[u].defId) ? inSet.get(u) || 0 : C.values[st.cards[u].defId] || 0), 0);
 }
@@ -2658,6 +2658,11 @@ export function describeAutomation(project) {
     const zs = scoreZones(project);
     lines.push(`Set collection: on your turn take up to ${S.actions} action${S.actions === 1 ? '' : 's'} (the same one more than once is fine): draw a card from the ${zn(S.drawZone)}; ${zoneDef(project, S.marketZone) ? `swap a card from your hand for a face-up card in the ${zn(S.marketZone)} (it takes that card's place); ` : ''}play a card from your hand to your ${zs.map((z) => `${zn(z.zone)}${zoneDef(project, z.zone)?.faceUp === false ? ' (face down)' : ' (face up)'}`).join(' or ')}${zoneDef(project, S.giveZone) ? `; or put a card into another player's ${zn(S.giveZone)}${S.giveNeedsTrick !== false ? ' when it completes a set there' : ''} - you then take the whole set to your ${zn(S.captureZone)}` : ''}.`);
     lines.push(`Scoring: each zone scores the best way of splitting its cards into the sets below - each card counts in at most one set, and cards in no set score nothing. A set is worth the sum of its cards' "${S.valueStat}" stat unless noted, times the zone's multiplier: ${zs.map((z) => `${zn(z.zone)} ×${mult(z)}${z.secret ? ' (kept secret until the end of the game)' : ''}`).join(', ')}.`);
+    const Cw = compileSets(project, S);
+    const cn = (id) => project.cards.find((c) => c.id === id)?.name || id;
+    for (const w of Cw.wild) {
+      lines.push(`Wild card: a ${cn(w)} in a set is worth as much as the most valuable other card in that set${Cw.copies[w] ? ` that it could be paired with in its own set (${[...Cw.copies[w]].map(cn).join(', ')})` : ''}, or nothing if there is none.`);
+    }
     const stackable = stackZones(project).filter((z) => zoneDef(project, z));
     if (stackable.length && S.arrange === 'auto') {
       lines.push(`Your ${stackable.map(zn).join(' and ')} cards are grouped into sets automatically, leaving as few cards alone as possible (and, if there is a choice, the least valuable ones). Grouped sets are safe: other players can only use your lone cards - adding as many of their own cards as they need, one action per card - to complete a set and take it.`);
