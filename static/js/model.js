@@ -558,19 +558,18 @@ const WEREWOLF_TURN = {
 // set-collection settings). Made for the "Sets score" scoring.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter',
-    text: 'Every Villager and every Defender in a set scores 1 more point (before Day sets are doubled). A Hunt can be a Hunter with an Alpha Wolf or a Vampire instead of a Werewolf. You start with a Hunter and a Defender, and an extra Hunter is shuffled into the deck.',
+    text: 'Every Villager and every Defender in a set scores 1 more point (before Day sets are doubled). A Hunt can be a Hunter with an Alpha Wolf or a Vampire instead of a Werewolf. You start with a Hunter and a Defender.',
     bonus: [{ card: 'villager', points: 1, perCard: true }, { card: 'defender', points: 1, perCard: true }],
     combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf/vampire' } },
-    deck: { hunter: 1 },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Fortune Spirit', card: 'seer',
     text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
     reserve: true,
     combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
   { id: 'moon', name: 'Moon Spirit', card: 'alpha-wolf',
-    text: 'Every Werewolf in a set scores 1 more point (before Day sets are doubled). In a Pack, Villagers can stand in for Werewolves (scoring 2 each, without the +1). You start with an Alpha Wolf.',
+    text: 'Every Werewolf in a set scores +1. For an Alpha Wolf to achieve a Pack, it can use a Villager in place of 1 Werewolf, also scoring +1. You start with an Alpha Wolf.',
     bonus: [{ card: 'werewolf', points: 1, perCard: true }],
-    combos: { pack: { pattern: 'alpha wolf + 3 werewolf/villager', values: { villager: 2 } } },
+    combos: { pack: { pattern: 'alpha wolf + 2 werewolf + werewolf/villager', values: { villager: 2 } } },
     start: ['alpha-wolf'] },
   { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal',
     text: 'Your Cannibal and Vampire can eat Werewolves as well as Villagers, and need fewer: a Banquet is a Cannibal and 4 Villagers or Werewolves, a Feast a Vampire and 2. You start with a Cannibal and a Vampire.',
@@ -608,7 +607,7 @@ function werewolfScoringSet(p, sys) {
   p.cards.forEach((c, i) => {
     if (!(c.id in S.value)) return;
     set[`cards.${i}.stats.value`] = S.value[c.id];
-    set[`cards.${i}.description`] = S.value[c.id] === 'same' ? 'Wild: worth the best card it could defend in its set' : `Value ${S.value[c.id]}`;
+    set[`cards.${i}.description`] = S.value[c.id] === 'same' ? 'Wild: worth the best card it is with' : `Value ${S.value[c.id]}`;
     set[`cards.${i}.rules`] = S.text[c.id];
   });
   p.automation.sets.combos.forEach((c, i) => {
@@ -694,7 +693,7 @@ export function werewolfProject() {
     card('defender', 'Defender', '🛡️', 3, '#a9c7e3'),
     card('vampire', 'Vampire', '🧛', 4, '#d27a86'),
     card('sister', 'Sister', '👭', 4, '#f1c9a5'),
-    card('hunter', 'Hunter', '🏹', 2, '#a9bf86'),
+    card('hunter', 'Hunter', '🏹', 3, '#a9bf86'),
     card('cannibal', 'Cannibal', '🍖', 2, '#c98a5a'),
   ];
   // Finished card art (name, value and text are in the picture; the values

@@ -2661,7 +2661,7 @@ export function describeAutomation(project) {
     const Cw = compileSets(project, S);
     const cn = (id) => project.cards.find((c) => c.id === id)?.name || id;
     for (const w of Cw.wild) {
-      lines.push(`Wild card: a ${cn(w)} in a set is worth as much as the most valuable other card in that set${Cw.copies[w] ? ` that it could be paired with in its own set (${[...Cw.copies[w]].map(cn).join(', ')})` : ''}, or nothing if there is none.`);
+      lines.push(`Wild card: a ${cn(w)} in a set is worth as much as the most valuable other card in that set.`);
     }
     const stackable = stackZones(project).filter((z) => zoneDef(project, z));
     if (stackable.length && S.arrange === 'auto') {

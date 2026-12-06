@@ -792,3 +792,13 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 }
 .pv-me-face .pv-chipcard { width: 26px; height: 35px; }
 .pv-me-name .pv-spirit { margin-left: 0; padding: 1px 8px; }
+
+/* ---------- seat pictures (set games with card art): spirit card, or the hooded figure tinted ---------- */
+.pv-chipcard.pv-hood { border: none; background: var(--hood) 50% 60% / 150% auto no-repeat, hsl(var(--hue) 40% 60%); background-blend-mode: luminosity;
+  filter: brightness(1.7); box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.pv-tile-head .pv-chipcard { width: 26px; height: 35px; flex: none; }
+.pv-seat-tile.has-seat { border: 2px solid color-mix(in srgb, var(--seat) 65%, transparent); border-top: 6px solid var(--seat); }
+.pv-seat-tile.has-seat .pv-tile-no { background: color-mix(in srgb, var(--seat) 65%, #000); }
+.pv-seat-toggle.on.has-seat { border-color: color-mix(in srgb, var(--seat) 75%, #000); background: color-mix(in srgb, var(--seat) 40%, #fff); color: color-mix(in srgb, var(--seat) 35%, #000); }
+.pv-seat-toggle.me.has-seat { box-shadow: 0 0 0 3px #f2c14e, inset 0 -3px 0 rgba(0,0,0,.12); }
+@media (max-width: 520px) { .pv-seat-tile.me .pv-tile-head .pv-chipcard { width: 22px; height: 30px; } }
