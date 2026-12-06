@@ -1634,6 +1634,10 @@ function startSets(project, st) {
   st.turn.phase = 0;
   H.firstSeat = st.turn.active;
   powerStartCards(project, st);
+  if (setsCfg(project).marketRamp && st.zones[setsCfg(project).marketZone]) {
+    H.marketFull = st.zones[setsCfg(project).marketZone].cards.length;
+    rampMarket(project, st);
+  }
   setsRescore(project, st);
   log(st, 'system', 'turn', `Turn 1: ${activePlayer(st).name}.`);
 }
@@ -1935,6 +1939,23 @@ function noteEmptyPile(project, st) {
   log(st, 'system', 'final', `The ${deck.name} is empty! ${last.id === activePlayer(st).id ? 'This is the last turn' : `Play goes on until ${last.name} has had a turn`}, so everyone has the same number of turns.`);
 }
 
+// marketRamp: in the first round the face-up row holds only as many cards as
+// the turn number (1 for the first player, then 2, 3...) until it is full.
+// Extra cards go back on top of the draw pile; missing ones are turned up from it.
+function rampMarket(project, st) {
+  const S = setsCfg(project);
+  const H = st.hand;
+  const market = st.zones[S.marketZone];
+  const deck = st.zones[S.drawZone];
+  if (!H.marketFull || !market || !deck) return;
+  const target = Math.min(H.marketFull, st.turn.number);
+  while (market.cards.length > target) placeCard(project, st, market.cards.at(-1), S.drawZone, { faceUp: false });
+  let added = 0;
+  while (market.cards.length < target && deck.cards.length) { placeCard(project, st, deck.cards.at(-1), S.marketZone, { faceUp: true }); added++; }
+  if (added) log(st, 'system', 'refill', `${added === 1 ? 'A card is' : `${added} cards are`} turned face up: ${market.cards.length} to choose from.`);
+  if (target >= H.marketFull) H.marketFull = 0; // full: the ramp is over
+}
+
 function setsAdvance(project, st) {
   const H = st.hand;
   snapshotTimeline(st);
@@ -1957,6 +1978,7 @@ function setsAdvance(project, st) {
   if (st.turn.active === H.firstSeat) villageVote(project, st);
   st.turn.number++;
   log(st, 'system', 'turn', `Turn ${st.turn.number}: ${activePlayer(st).name}${lastTurnFor(project, st) ? ' - their last turn' : ''}.`);
+  if (H.marketFull) rampMarket(project, st);
 }
 
 // Is this the active player's last turn (the draw pile has run out)?

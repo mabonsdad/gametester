@@ -485,12 +485,12 @@ export const WEREWOLF_SCORING = {
     dayMultiplier: 2,
     value: { villager: 1, seer: 1, werewolf: 2, witch: 3, cupid: 0, 'alpha-wolf': 6, defender: 'same', vampire: 5, sister: 3, hunter: 2, cannibal: 8 },
     combos: {
-      mob: ['5 villagers', ''], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf distinct', ''], hunt: ['werewolf + villager', ''], potion: ['witch + villager + werewolf', ''],
+      mob: ['4 villagers', ''], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf distinct', ''], hunt: ['werewolf + villager', ''], potion: ['witch + villager + werewolf', ''],
       lovers: ['cupid + 2 any distinct', ''], pack: ['alpha wolf + 3 werewolves', ''], guard: ['defender + villager/seer/witch/sister/hunter', ''],
       feast: ['vampire + 3 villagers', ''], sisters: ['2 sisters', ''], bullet: ['hunter + werewolf', ''], banquet: ['cannibal + 5 villagers', ''],
     },
     text: {
-      villager: 'Mob: 5 Villagers.', seer: 'Vision: a Seer + 3 different Night characters (moon cards; not another Seer).', werewolf: 'Dinner: a Werewolf + a Villager.',
+      villager: 'Mob: 4 Villagers.', seer: 'Vision: a Seer + 3 different Night characters (moon cards; not another Seer).', werewolf: 'Dinner: a Werewolf + a Villager.',
       witch: 'Potions: Witch + Villager (saved) + Werewolf (poisoned).', cupid: 'Lovers: Cupid + 2 different cards.', 'alpha-wolf': 'Pack: Alpha Wolf + 3 Werewolves.',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter.', vampire: 'Feast: a Vampire + 3 Villagers.', sister: 'Sisters: a pair of Sisters.',
       hunter: 'Hunt: a Hunter + a Werewolf.', cannibal: 'Banquet: a Cannibal + 5 Villagers.',
@@ -498,7 +498,7 @@ export const WEREWOLF_SCORING = {
     scoring:
       'You score for every card in a set; lone cards score nothing. Each card counts in one set only. The points below are for your Night sets: your Day sets score double.\n' +
       'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
-      'Mob: 5 Villagers get together in an angry mob (5).\n' +
+      'Mob: 4 Villagers get together in an angry mob (4).\n' +
       'Dinner: a Werewolf eats a Villager (3).\n' +
       'Vision: a Seer sees 3 different other Night characters - a Witch, Werewolf, Vampire or Alpha Wolf (11 to 15).\n' +
       'Potions: a Witch saves a Villager and poisons a Werewolf (6).\n' +
@@ -516,12 +516,12 @@ export const WEREWOLF_SCORING = {
     dayMultiplier: 3,
     value: { villager: 0, seer: 1, werewolf: 2, witch: 2, cupid: 0, 'alpha-wolf': 3, defender: 'same', vampire: 4, sister: 1, hunter: 2, cannibal: 4 },
     combos: {
-      mob: ['5 villagers', '8'], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf distinct', '3'], hunt: ['werewolf + villager', '1'], potion: ['witch + villager + werewolf', '2'],
+      mob: ['4 villagers', '8'], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf distinct', '3'], hunt: ['werewolf + villager', '1'], potion: ['witch + villager + werewolf', '2'],
       lovers: ['cupid + 2 any distinct', '2'], pack: ['alpha wolf + 2 werewolves', '3'], guard: ['defender + villager/seer/witch/sister/hunter', '2'],
       feast: ['vampire + 3 villagers', '4'], sisters: ['2 sisters', '2'], bullet: ['hunter + werewolf', '2'], banquet: ['cannibal + 5 villagers', '10'],
     },
     text: {
-      villager: 'Mob: 5 Villagers (+8).', seer: 'Vision: a Seer + 3 different Night characters, not another Seer (+3).', werewolf: 'Dinner: a Werewolf + a Villager (+1).',
+      villager: 'Mob: 4 Villagers (+8).', seer: 'Vision: a Seer + 3 different Night characters, not another Seer (+3).', werewolf: 'Dinner: a Werewolf + a Villager (+1).',
       witch: 'Potions: Witch + Villager + Werewolf (+2).', cupid: 'Lovers: Cupid + 2 different cards (+2).', 'alpha-wolf': 'Pack: Alpha Wolf + 2 Werewolves (+3).',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter (+2).', vampire: 'Feast: a Vampire + 3 Villagers (+4).', sister: 'Sisters: a pair of Sisters (+2).',
       hunter: 'Hunt: a Hunter + a Werewolf (+2).', cannibal: 'Banquet: a Cannibal + 5 Villagers (+10).',
@@ -531,14 +531,14 @@ export const WEREWOLF_SCORING = {
       'A lone card still scores, but another player can use it to complete a set and take it.\n' +
       'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
       'Card values: Villager 0, Cupid 0, Seer 1, Sister 1, Witch 2, Werewolf 2, Hunter 2, Alpha Wolf 3, Vampire 4, Cannibal 4; the Defender is worth the best card in its set (nothing alone).\n' +
-      'Set bonuses: Mob (5 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Potions (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Pack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Feast (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Hunt (Hunter + Werewolf) +2; Banquet (Cannibal + 5 Villagers) +10.',
+      'Set bonuses: Mob (4 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Potions (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Pack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Feast (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Hunt (Hunter + Werewolf) +2; Banquet (Cannibal + 5 Villagers) +10.',
   },
 };
 
 const WEREWOLF_TURN = {
   pick:
     'Take two actions (the same action twice is fine). Each card you take or play is one action:\n' +
-    '1. Take one of the four face-up cards: add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
+    '1. Take one of the face-up cards (four once the first round is over): add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
     '2. Play a card from your hand face down to your Night sets (on your right).\n' +
     '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
     "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
@@ -558,12 +558,13 @@ const WEREWOLF_TURN = {
 // set-collection settings). Made for the "Sets score" scoring.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter',
-    text: 'Every Villager and every Defender in a set scores +1. Hunters can Hunt an Alpha Wolf in place of a Werewolf. You start with an extra Hunter and a Defender.',
-    bonus: [{ card: 'villager', points: 1, perCard: true }, { card: 'defender', points: 1, perCard: true }],
+    text: 'Every Villager in a set scores +1. Hunters can Hunt an Alpha Wolf in place of a Werewolf. You start with an extra Hunter and a Defender.',
+    bonus: [{ card: 'villager', points: 1, perCard: true }],
     combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf' } },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Fortune Spirit', card: 'seer',
-    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
+    text: 'Every Seer in a set scores +1. You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
+    bonus: [{ card: 'seer', points: 1, perCard: true }],
     reserve: true,
     combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
   { id: 'moon', name: 'Moon Spirit', card: 'alpha-wolf',
@@ -576,8 +577,9 @@ export const WEREWOLF_SPIRITS = [
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf' }, feast: { pattern: 'vampire + 2 villager/werewolf' } },
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid',
-    text: 'Sisters are worth 4. You start with a Cupid and a Sister.',
+    text: 'Sisters are worth 4, and every Cupid in a set scores +1. You start with a Cupid and a Sister.',
     values: { sister: 4 },
+    bonus: [{ card: 'cupid', points: 1, perCard: true }],
     start: ['cupid', 'sister'] },
   { id: 'panic', name: 'Panic Spirit', card: 'villager',
     text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards), but you cannot make Vision or Lovers sets.',
@@ -666,13 +668,17 @@ export function werewolfProject() {
       draw: false,
       swap: false,
       takeTo: ['hand', 'night'],
+      // The face-up row starts with 1 card and grows by one each turn of the
+      // first round (2 for the second player, 3, then 4), so the first player
+      // has less to choose from.
+      marketRamp: true,
       powers: { mode: 'off', fixed: {}, list: WEREWOLF_SPIRITS.map((x) => JSON.parse(JSON.stringify(x))) },
     },
   };
   p.rules = {
     intro: 'In the remote villages of the Varkolak Mountains, chaotic spirits play with the lives and sanity of the inhabitants, cursing some to become creatures of the night and blessing others with the powers to fight them. From village to village the spirits collect moments of hope and hunger, desire and destruction, competing to see which can sow the most chaos.',
     overview: 'A tricksy card game built on the roles loved by players of the social game Werewolves. Collect sets of character cards that fulfil the power of one of the characters - the rule printed on its card - and score for every complete set.\nLay your sets face down as Night sets, secret and safe, or face up as Day sets for double points - but other players can use your face-up cards that are not yet in a set to complete a set and take it.',
-    setup: 'Each player starts with a hand of 3 cards. Four cards are laid face up in the centre of the table; the rest form the deck, which refills any gap among the face-up cards.',
+    setup: 'Each player starts with a hand of 3 cards. One card is laid face up in the centre of the table for the first player; the rest form the deck, which refills any gap among the face-up cards. At the start of each turn of the first round one more card is turned face up (2 for the second player, 3 for the third), until there are four.',
     objective: '',
     turnRules: WEREWOLF_TURN.pick,
     endGame: WEREWOLF_END.round,
@@ -724,6 +730,10 @@ export function werewolfProject() {
     { id: 'actions', label: 'Actions per turn', description: 'How many actions each player takes on their turn.', default: 0, choices: [
       { label: '2 actions (standard)', set: { 'automation.sets.actions': 2 } },
       { label: '3 actions (faster game)', set: { 'automation.sets.actions': 3 } },
+    ] },
+    { id: 'opening', label: 'Face-up cards at the start', description: 'Fewer face-up cards for the first players evens out the first player\'s head start.', default: 0, choices: [
+      { label: '1 for the first player, one more each turn until there are 4', set: { 'automation.sets.marketRamp': true } },
+      { label: 'All 4 from the start', set: { 'automation.sets.marketRamp': false } },
     ] },
     { id: 'arrange', label: 'Day sets', description: 'How your face-up cards become sets.', default: 0, choices: [
       { label: 'Grouped automatically', set: { 'automation.sets.arrange': 'auto' } },
