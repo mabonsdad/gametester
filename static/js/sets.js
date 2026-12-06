@@ -20,7 +20,10 @@
 // see compileSets. A card whose value is "same" (or
 // "wild" / "copy") is wild: in a trick it is worth as much as the most
 // valuable other card in that trick, so its worth depends on what it is
-// combined (stacked) with.
+// combined (stacked) with. If the wild card has a set of its own (one that
+// starts with that card alone, e.g. "defender + villager/seer/witch"), it only
+// copies the cards that set pairs it with, in any set: a Defender in Lovers
+// with a Witch is worth 3, with a Werewolf nothing.
 //
 // The cards in a zone are scored as the best way of splitting them into
 // combos: each card belongs to at most one combo, cards in no combo score
@@ -120,7 +123,19 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
   }
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
-  const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  // What each wild card may copy (see the top of the file); none: anything.
+  const copies = {};
+  for (const w of wild) {
+    const own = combos.find((cb) => cb.slots.length > 1 && cb.slots[0].ids?.size === 1 && cb.slots[0].ids.has(w) && cb.slots[0].count === 1);
+    if (own && own.slots.slice(1).every((sl) => sl.ids)) {
+      copies[w] = new Set(own.slots.slice(1).flatMap((sl) => [...sl.ids]).filter((d) => d !== w));
+      copies[w].set = own.label;
+    }
+  }
+  const C = { combos, errors, values, wild, copies, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  // A wild card's worth in a set: the best other card in it that it may copy.
+  C.wildWorth = (w, defIds, val = (d) => values[d] || 0, isWild = (d) => wild.has(d)) =>
+    Math.max(0, ...defIds.filter((d) => !isWild(d) && (!copies[w] || copies[w].has(d))).map(val));
   // Points of a set before the zone's multiplier. A bonus added after the
   // multiplier counts here as points / multiplier (so the zone total comes out right);
   // flatOf says how much of the multiplied points came from such bonuses.
@@ -131,8 +146,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     const own = cb.values || {};
     const isWild = (d) => (d in own ? isWildValue(own[d]) : wild.has(d));
     const val = (d) => (d in own ? Number(own[d]) || 0 : values[d] || 0);
-    const top = Math.max(0, ...defIds.filter((d) => !isWild(d)).map(val));
-    const sum = defIds.reduce((s, d) => s + (isWild(d) ? top : val(d)), 0);
+    const sum = defIds.reduce((s, d) => s + (isWild(d) ? C.wildWorth(d, defIds, val, isWild) : val(d)), 0);
     let pts = sum;
     if (cb.points && cb.points !== 'sum') {
       try { pts = Number(runExpr(cb.points, { sum, count: defIds.length })) || 0; } catch { pts = 0; }

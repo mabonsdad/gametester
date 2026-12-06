@@ -980,7 +980,7 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Hunt (8, doubled); a Dinner with its Villager +1 (4)');
   assert.equal(total('p2'), 13 + 8, 'Moon: a Pack with Villagers as Werewolves (6+2+2+2, +1 for the Werewolf); Dinner +1 doubled');
   assert.equal(total('p3'), 8 + 3, 'Trust: Sisters 4+4; Lovers with Cupid 0');
-  assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
+  assert.equal(total('p4'), 11, 'Fortune: a Vision with a Defender (wild, but it copies only a card it could defend: the Seer or Villager, 1) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
@@ -1240,4 +1240,21 @@ test('bots never give a card away: a card put into another player\'s Day takes a
       }
     }
   }
+});
+
+import { werewolfProject as wwProject, WEREWOLF_SPIRITS as wwSpirits } from '../../static/js/model.js';
+import { setsCompiled as wwCompiled, setsCfg as wwCfg } from '../../static/js/engine.js';
+import { compileSets as wwCompile } from '../../static/js/sets.js';
+
+test('a Defender only copies the cards it could defend, in any set', () => {
+  const p = wwProject();
+  const C = wwCompiled(p, null, null);
+  const pts = (Cx, id, ids) => Cx.pointsOf(Cx.combos.find((c) => c.id === id), ids);
+  assert.equal(pts(C, 'guard', ['defender', 'witch']), 6);
+  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'witch']), 6);
+  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'werewolf']), 2); // nothing to copy: 0
+  assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'vampire']), 5);
+  const F = wwCompile(p, wwCfg(p), { power: wwSpirits.find((x) => x.id === 'fortune') });
+  assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 1 + 2 + 5); // copies the Seer
+  assert.equal(pts(F, 'vision', ['seer', 'defender', 'witch', 'vampire']), 1 + 3 + 3 + 5);
 });
