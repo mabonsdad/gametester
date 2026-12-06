@@ -1022,7 +1022,7 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Moon: only one Villager in a Pack');
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Moon: a full Pack, +1 a Werewolf');
   assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 4+4; Lovers with Cupid 0 +1');
-  assert.equal(total('p4'), 19, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal; Seer +1');
+  assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
@@ -1312,7 +1312,7 @@ test('a Defender copies the best other card in any set', () => {
   assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'werewolf']), 4);
   assert.equal(pts(C, 'lovers', ['cupid', 'defender', 'vampire']), 10);
   const F = wwCompile(p, wwCfg(p), { power: wwSpirits.find((x) => x.id === 'fortune') });
-  assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 5 + 2 + 5 + 1, 'the Seer +1');
+  assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 5 + 2 + 5);
 });
 
 test('Weirdwolves: the face-up row starts with 1 card and grows each turn of the first round', () => {
