@@ -20,7 +20,10 @@
 // see compileSets. A card whose value is "same" (or
 // "wild" / "copy") is wild: in a trick it is worth as much as the most
 // valuable other card in that trick, so its worth depends on what it is
-// combined (stacked) with.
+// combined (stacked) with. If the wild card has a set of its own (one that
+// starts with that card alone, e.g. "defender + villager/seer/witch"), it only
+// copies the cards that set pairs it with, in any set: a Defender in Lovers
+// with a Witch is worth 3, with a Werewolf nothing.
 //
 // The cards in a zone are scored as the best way of splitting them into
 // combos: each card belongs to at most one combo, cards in no combo score
