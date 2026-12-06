@@ -4,6 +4,7 @@
 //   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json] [--spoilers k]
 //
 // --spirits off: games without spirit powers (cards and seats only).
+// --variants opening=1,actions=1: other player options (choice numbers).
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+nobank,
@@ -24,6 +25,7 @@ const jsonOut = flag('--json');
 const spoilers = Number(flag('--spoilers')) || 0;
 const styles = (flag('--styles') || '').split(',').filter(Boolean);
 const spiritsOff = flag('--spirits') === 'off';
+const variants = Object.fromEntries((flag('--variants') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const styleOf = (pid) => styles[Number(pid.slice(1)) - 1] || (Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard');
 let games = [];
 const mergeAt = args.indexOf('--merge');
@@ -32,7 +34,7 @@ if (mergeAt >= 0) {
 } else {
   const [n = 100, seed0 = 1] = args.map(Number);
   const base = normalizeProject(werewolfProject());
-  const p = applyVariants(base, { spirits: spiritsOff ? 0 : 1 }); // 1 = every player gets a random spirit
+  const p = applyVariants(base, { ...variants, spirits: spiritsOff ? 0 : 1 }); // 1 = every player gets a random spirit
   const players = ['A', 'B', 'C', 'D'].map((name) => ({ name, controller: 'ai-random' }));
   for (let seed = seed0; seed < seed0 + n; seed++) {
     const st = createGame(p, { players, seed });
