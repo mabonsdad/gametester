@@ -3,6 +3,8 @@
 //
 //   node tools/spirit_balance.mjs [games=100] [first seed=1] [--json out.json] [--spoilers k]
 //
+// --spirits off: games without spirit powers (cards and seats only).
+//
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+nobank,
 // spoiler+nobank). The table then also shows the win rate by style.
@@ -21,6 +23,7 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.spli
 const jsonOut = flag('--json');
 const spoilers = Number(flag('--spoilers')) || 0;
 const styles = (flag('--styles') || '').split(',').filter(Boolean);
+const spiritsOff = flag('--spirits') === 'off';
 const styleOf = (pid) => styles[Number(pid.slice(1)) - 1] || (Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard');
 let games = [];
 const mergeAt = args.indexOf('--merge');
@@ -29,7 +32,7 @@ if (mergeAt >= 0) {
 } else {
   const [n = 100, seed0 = 1] = args.map(Number);
   const base = normalizeProject(werewolfProject());
-  const p = applyVariants(base, { spirits: 1 }); // On: every player gets a random spirit
+  const p = applyVariants(base, { spirits: spiritsOff ? 0 : 1 }); // 1 = every player gets a random spirit
   const players = ['A', 'B', 'C', 'D'].map((name) => ({ name, controller: 'ai-random' }));
   for (let seed = seed0; seed < seed0 + n; seed++) {
     const st = createGame(p, { players, seed });
@@ -45,7 +48,8 @@ if (mergeAt >= 0) {
     delete plain.powers; // the same cards scored without any power
     games.push({ seed, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
-      return { spirit: st.powers[x.id], bot: styleOf(x.id), score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)) };
+      return { seat: x.id, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)),
+        pts: b.zones.flatMap((z) => z.tricks.map((t) => [t.label, t.points * z.multiplier, z.defId])) };
     }) });
     process.stderr.write(`\rgame ${seed - seed0 + 1}/${n}`);
   }
@@ -79,4 +83,44 @@ for (const g of games) {
 if (Object.keys(byBot).length > 1) {
   console.log('\nbot          seats  win%  score');
   for (const [k, rows] of Object.entries(byBot)) console.log(`${k.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)}`);
+}
+
+// By seat (p1 plays first).
+const bySeat = {};
+for (const g of games) {
+  const top = Math.max(...g.players.map((x) => x.score));
+  const winners = g.players.filter((x) => x.score === top).length;
+  for (const x of g.players) if (x.seat) (bySeat[x.seat] ||= []).push({ win: x.score === top ? 1 / winners : 0, score: x.score });
+}
+if (Object.keys(bySeat).length) {
+  console.log('\nseat         games  win%  score');
+  for (const [k, rows] of Object.entries(bySeat).sort()) console.log(`${k.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)}`);
+}
+
+// By set: how often a player makes it, what it scores (Day sets doubled), its
+// share of all points, and the win rate of players who made at least one.
+const bySet = {};
+let players = 0;
+let allPts = 0;
+for (const g of games) {
+  const top = Math.max(...g.players.map((x) => x.score));
+  const winners = g.players.filter((x) => x.score === top).length;
+  for (const x of g.players) {
+    if (!x.pts) continue;
+    players++;
+    allPts += x.score;
+    const made = new Set();
+    for (const [label, pts, zone] of x.pts) {
+      const r = (bySet[label] ||= { n: 0, pts: 0, day: 0, holders: 0, wins: 0 });
+      r.n++; r.pts += pts; if (zone === 'day') r.day++;
+      made.add(label);
+    }
+    for (const label of made) { bySet[label].holders++; bySet[label].wins += x.score === top ? 1 / winners : 0; }
+  }
+}
+if (players) {
+  console.log('\nset          per player  avg pts  in Day  share of points  win% when made');
+  for (const [k, r] of Object.entries(bySet).sort((a, b) => b[1].pts - a[1].pts)) {
+    console.log(`${k.padEnd(12)} ${(r.n / players).toFixed(2).padStart(10)} ${(r.pts / r.n).toFixed(1).padStart(8)} ${(100 * r.day / r.n).toFixed(0).padStart(6)}% ${(100 * r.pts / allPts).toFixed(0).padStart(15)}% ${(100 * r.wins / r.holders).toFixed(0).padStart(14)}%`);
+  }
 }
