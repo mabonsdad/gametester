@@ -2327,6 +2327,11 @@ function checkSets(project, st, action, actor) {
 // style: 'standard' (the quick bot) or 'spoiler' (the same, plus the
 // spoiling tactics in spoilerValue). Both bank valuable cards in the safe
 // zone to finish their sets later (bankValue); '+nobank' turns that off.
+// 'bold' is the spoiler bot taking more risks in the Day: lone Day cards it
+// holds a spare of in hand (so it can still finish the set if one is taken,
+// e.g. two Villagers down and more in hand for a Feast) count as half the
+// risk. Rewarding slow Day sets as well (0.8 a turn, not 0.55) cost it about
+// 7 points a game in a first test, so it does not.
 export function setsBotTurn(project, st, pid, style = 'standard') {
   const sim = clone({ ...st, log: [], timeline: [] });
   const out = [];
@@ -2362,7 +2367,7 @@ function botContext(project, st, pid, style = 'standard') {
   return {
     C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total, common, virtual, holdCache: new Map(),
     // Banking won seat 1 37% of games against 29% without it (400 games): on unless '+nobank'.
-    spoil: /spoiler/.test(style), bank: !/nobank/.test(style),
+    spoil: /spoiler|bold/.test(style), bank: !/nobank/.test(style), bold: /bold/.test(style),
   };
 }
 
@@ -2569,7 +2574,11 @@ function botExposure(project, st, pid, ctx) {
       }
     }
   }
-  return worst * 1.6; // the owner loses the cards, another player gains the set
+  if (!ctx.bold) return worst * 1.6; // the owner loses the cards, another player gains the set
+  // The bold bot: a stolen card it has a spare of in hand is easily replaced.
+  const hand = st.zones[`${pid}.hand`].cards.map((u) => st.cards[u].defId);
+  const backed = lone.every((d) => hand.includes(d));
+  return worst * (backed ? 0.8 : 1.6);
 }
 
 // The sets pid's free cards could still make: in the give zone (worth more

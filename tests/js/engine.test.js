@@ -1393,3 +1393,18 @@ test('Weirdwolves option: bots play whole games discarding onto the face-up card
     assert.ok(under.every((u) => st.cards[u].zone === 'discard'));
   }
 });
+
+test('Weirdwolves: the bold bot plays whole games with legal moves', () => {
+  const p = normalizeProject(applyVariants(werewolfProject(), { spirits: 1 }));
+  Object.assign(p.automation.sets, { handLimit: 5, marketDiscard: 'all' });
+  const st = createGame(p, { players: players4, seed: 12 });
+  let guard = 0;
+  while (st.status === 'playing' && guard++ < 400) {
+    const pid = activePlayer(st).id;
+    for (const a of setsBotTurn(p, st, pid, pid === 'p1' ? 'bold' : 'spoiler')) {
+      apply(p, st, { ...a, actor: pid });
+      if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
+    }
+  }
+  assert.equal(st.status, 'ended');
+});
