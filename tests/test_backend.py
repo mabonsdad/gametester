@@ -188,6 +188,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/shares/{tok}")[0], 200)
         self.assertEqual(self.call("GET", f"/api/play/{tok}", auth=False)[0], 404)
 
+    def test_share_high_scores(self):
+        self.login()
+        _, p, _ = self.call("POST", "/api/projects", {"name": "G", "cards": []})
+        storage = self.lf.app.storage
+        tok = storage.share_create(p["id"], "A")["token"]
+        other = storage.share_create(p["id"], "B")["token"]
+        scores = lambda t: self.call("GET", f"/api/play/{t}/scores", auth=False)[1]["entries"]
+        self.assertEqual(scores(tok), [])
+        entry = lambda sid, pid, score, **kw: {"id": f"{sid}:{pid}", "name": "Robin", "score": score, "place": 1, "of": 3, "won": True,
+                                                "spirit": "Fortune Seer", "vs": "2 AI", "via": "solo", "when": 1000, **kw}
+        # Saved while playing: no scores yet
+        self.call("PUT", f"/api/play/{tok}/sessions/v_g1", {"state": {"status": "playing"}, "scores": [entry("v_g1", "p1", 9)]}, auth=False)
+        self.assertEqual(scores(tok), [])
+        # The finished game records its entries; saving it again does not add them twice
+        for _ in range(2):
+            self.call("PUT", f"/api/play/{tok}/sessions/v_g1", {"state": {"status": "ended"}, "scores": [entry("v_g1", "p1", 9)]}, auth=False)
+        self.call("PUT", f"/api/play/{tok}/sessions/v_g2", {"state": {"status": "ended"}, "scores": [
+            entry("v_g2", "p1", 14, name="A very long name that goes on and on"),
+            entry("v_g1", "p2", 99),            # another game's id: ignored
+            entry("v_g2", "p3", 5, place=9),    # place beyond the number of players: ignored
+            entry("v_g2", "p4", "lots"),        # not a number: ignored
+        ]}, auth=False)
+        got = scores(tok)
+        self.assertEqual([(e["id"], e["score"]) for e in got], [("v_g2:p1", 14), ("v_g1:p1", 9)])
+        self.assertEqual(len(got[0]["name"]), 24)
+        # Each link has its own table
+        self.assertEqual(scores(other), [])
+        # Online rooms write theirs separately; the table merges both
+        storage._put(f"rooms/scores/{tok}.json", {"entries": [entry("v_room_ABCD", "p1", 11, via="room")]})
+        self.assertEqual([e["score"] for e in scores(tok)], [14, 11, 9])
+        self.assertEqual(self.call("GET", "/api/play/not-a-real-token-123/scores", auth=False)[0], 404)
+
     def test_share_ai_turn_limit(self):
         self.login()
         _, p, _ = self.call("POST", "/api/projects", {"name": "G", "cards": []})

@@ -20,6 +20,7 @@ import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
 import { bestTrickUsing, matchGroup } from './sets.js';
+import { ordinal, scoreEntries } from './highscores.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -300,10 +301,56 @@ function welcome() {
           h('div', { class: 'pv-form' }, variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)))) : null,
         problem,
         startBtn),
+      shareInfo ? highScores() : null,
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
   drawMode();
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
+}
+
+// ================================================================ high scores (per share link)
+// The link's best scores so far (filled in when they arrive). `mine`: entry
+// ids to pick out (the game just played); `rows`: how many to show at first.
+function highScores({ mine = [], rows = 10, title = 'High scores', token = room?.shareToken || api.shareToken(), retry = false } = {}) {
+  const body = h('div', { class: 'pv-hs-body' }, h('p', { class: 'muted small' }, 'Loading…'));
+  const box = h('details', { class: 'pv-hs', open: true }, h('summary', {}, `🏆 ${title}`), body);
+  let shown = rows;
+  const fill = (entries) => {
+    if (!entries.length) { body.replaceChildren(h('p', { class: 'muted small' }, 'No scores yet: finish a game to be the first on the table.')); return; }
+    const rank = (e) => 1 + entries.findIndex((x) => x.id === e.id);
+    const mineRows = entries.filter((e) => mine.includes(e.id));
+    const top = entries.slice(0, shown);
+    const extra = mineRows.filter((e) => !top.includes(e)); // your game, further down
+    const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const row = (e) => h('tr', { class: mine.includes(e.id) ? 'mine' : '' },
+      h('td', { class: 'pv-hs-rank' }, String(rank(e))),
+      h('td', { class: 'pv-hs-name' }, e.name, e.won ? h('span', { class: 'pv-hs-won', title: 'Won that game' }, ' 🏆') : null),
+      h('td', { class: 'pv-hs-score' }, String(e.score)),
+      h('td', { class: 'pv-hs-place' }, e.won ? `Won (of ${e.of})` : `${ordinal(e.place)} of ${e.of}`),
+      h('td', { class: 'pv-hs-spirit' }, e.spirit || '–'),
+      h('td', { class: 'pv-hs-vs' }, e.vs ? `vs ${e.vs}` : ''),
+      h('td', { class: 'pv-hs-when' }, when(e.when)));
+    body.replaceChildren(...[
+      mineRows.length ? h('p', { class: 'pv-hs-you' }, mineRows.map((e) => `${mineRows.length > 1 ? `${e.name}: ` : 'Your '}${e.score} points ${rank(e) === 1 ? 'is the best score on this link!' : `is ${ordinal(rank(e))} of ${entries.length} on this link.`}`).join(' ')) : null,
+      h('table', { class: 'pv-hs-table' },
+        h('thead', {}, h('tr', {}, ['#', 'Name', 'Points', 'Result', 'Spirit', 'Against', 'When'].map((t, i) => h('th', { class: ['pv-hs-rank', 'pv-hs-name', 'pv-hs-score', 'pv-hs-place', 'pv-hs-spirit', 'pv-hs-vs', 'pv-hs-when'][i] }, t)))),
+        h('tbody', {}, top.map(row), extra.length ? [h('tr', { class: 'pv-hs-gap' }, h('td', { colspan: 7 }, '…')), extra.map(row)] : null)),
+      entries.length > shown ? h('button', { type: 'button', class: 'btn small', onclick: () => { shown += 20; fill(entries); } }, `Show more (${entries.length - shown} more)`) : null,
+      h('p', { class: 'muted small' }, 'Scores from games played with this link: you against the bots, and online rooms.'),
+    ].filter(Boolean));
+  };
+  const load = async (tries) => {
+    try {
+      const r = await api.playScores(token);
+      // The game just finished may take a moment to arrive.
+      if (tries > 0 && mine.length && !mine.every((id) => r.entries.some((e) => e.id === id))) { setTimeout(() => load(tries - 1), 1500); return; }
+      fill(r.entries || []);
+    } catch (e) {
+      body.replaceChildren(h('p', { class: 'muted small' }, `High scores are not available: ${e.message}`));
+    }
+  };
+  if (token) load(retry ? 3 : 0); else body.replaceChildren(h('p', { class: 'muted small' }, 'High scores are kept for share links.'));
+  return box;
 }
 
 // The rulebook as written by the designer. The welcome screen shows the
@@ -734,12 +781,15 @@ function save(now = false) {
   clearTimeout(saveTimer);
   const go = async () => {
     session.state = st;
+    // A finished game through a share link: its people's scores go on the link's high score table.
+    if (shareInfo && st?.status === 'ended') session.scores = scoreEntries(game, st, { sid: session.id, via: 'solo' });
     try { await api.saveSession(base.id, session); } catch (e) {
       if (!saveFailed) toast(`Could not save this game: ${e.message}`, 'warn', 6000);
       saveFailed = true;
     }
   };
-  if (now) go(); else saveTimer = setTimeout(go, 700);
+  if (now) return go();
+  saveTimer = setTimeout(go, 700);
 }
 
 // ================================================================ events -> feed, bubbles, celebrations
@@ -2304,6 +2354,7 @@ function gameOver() {
     document.getElementById('toasts')?.replaceChildren(); // the last turn's news would cover the results
     const dlg = modal(iWon ? 'You win!' : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'win' : 'wins'}!`, setsResults(winners, iWon, names), buttons);
     dlg.el.classList.add('pv-modal', 'pv-results-modal');
+    addHighScores(dlg);
     return;
   }
   const dlg = modal(iWon ? '🏆 You win!' : 'Game over', h('div', { class: 'stack pv-results' },
@@ -2314,6 +2365,15 @@ function gameOver() {
     h('p', { class: 'muted small' }, `${st.handsPlayed ? `${st.handsPlayed} ${isShedding(game) ? 'round' : 'hand'}${st.handsPlayed > 1 ? 's' : ''} · ` : ''}${st.turn.number} turns`)),
   buttons);
   dlg.el.classList.add('pv-modal');
+  addHighScores(dlg);
+}
+
+// After a game through a share link: where it puts you on the link's high scores.
+function addHighScores(dlg) {
+  if (!shareInfo && !room?.shareToken) return;
+  const sid = room ? `v_room_${room.code}` : session?.id;
+  if (!sid) return;
+  dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: 'High scores on this link', retry: true }));
 }
 
 // Set collection results: the winner (in their spirit's colours and picture),

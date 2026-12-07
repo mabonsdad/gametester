@@ -156,6 +156,9 @@ export async function jobCreate(provider, prompt, meta) {
   return call('POST', share ? `api/play/${enc(share)}/ai/jobs` : 'api/ai/jobs', { provider, prompt, meta });
 }
 
+// A share link's high scores: { entries: [{ id, name, score, place, of, won, spirit, vs, via, when }] }, best first.
+export const playScores = (token = share) => call('GET', `api/play/${enc(token)}/scores`);
+
 export const jobGet = (id) => call('GET', share ? `api/play/${enc(share)}/ai/jobs/${enc(id)}` : `api/ai/jobs/${enc(id)}`);
 export const jobCancel = (id) => call('DELETE', share ? `api/play/${enc(share)}/ai/jobs/${enc(id)}` : `api/ai/jobs/${enc(id)}`);
 

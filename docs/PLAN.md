@@ -113,6 +113,15 @@ unchanged.
    * Share links (`shares/<token>.json`) give anonymous access to one
      project's player view through `/api/play/<token>/...`, with a per-link
      daily AI-turn cap; they can be revoked.
+   * Each share link has its own high score table: every person's final
+     score in games finished through that link (bots are not listed), shown
+     on the welcome screen and, with your rank, on the results screen.
+     The player view sends its entries (`static/js/highscores.js`) with the
+     finished session; the server checks them and keeps the best 100 in
+     `scores/<token>.json`. Online rooms record theirs in
+     `rooms/scores/<token>.json` (the only place that service may write);
+     `GET /api/play/<token>/scores` merges the two. Scores are not checked
+     against the game, so a determined player could post a fake one.
 
 ## 5. AI seats
 

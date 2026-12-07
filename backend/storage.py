@@ -6,6 +6,9 @@ Key layout (in ./data locally, or in the S3 data bucket on AWS):
     projects/<project_id>/images/<file>
     projects/<project_id>/sessions/<session_id>.json
     jobs/<job_id>.json
+    shares/<token>.json                 (share links)
+    scores/<token>.json                 (a share link's high scores)
+    rooms/scores/<token>.json           (the same from online rooms, written by that service)
     trash/<project_id>-<time>/...       (deleted projects, recoverable)
 """
 import base64
@@ -308,3 +311,70 @@ def share_count_ai_turn(rec):
 def share_count_play(rec):
     rec["plays"] = int(rec.get("plays") or 0) + 1
     _put(f"shares/{rec['token']}.json", rec)
+
+
+# ---------------------------------------------------------------- high scores (per share link)
+# Each person's final score in games played through the link, best first
+# (static/js/highscores.js makes the entries; online rooms add theirs too).
+MAX_SCORES = 100
+
+
+def scores_get(token):
+    share_get(token)
+    entries = []
+    for key in (f"scores/{token}.json", f"rooms/scores/{token}.json"):
+        entries += (_get(key) or {}).get("entries", [])
+    seen = set()
+    out = []
+    for e in sorted(entries, key=lambda e: (-(e.get("score") or 0), e.get("when") or 0)):
+        if e.get("id") not in seen:
+            seen.add(e.get("id"))
+            out.append(e)
+    return {"entries": out[:MAX_SCORES]}
+
+
+def _clean_score(e, sid):
+    if not isinstance(e, dict):
+        return None
+    eid = e.get("id")
+    if not isinstance(eid, str) or not eid.startswith(f"{sid}:") or len(eid) > 100:
+        return None
+    try:
+        score = float(e.get("score"))
+        place = int(e.get("place"))
+        of = int(e.get("of"))
+        when = int(e.get("when") or now_ms())
+    except (TypeError, ValueError):
+        return None
+    if not (-1e6 < score < 1e6) or not (1 <= place <= of <= 12):
+        return None
+    text = lambda k, n: str(e.get(k) or "")[:n]
+    return {
+        "id": eid,
+        "name": text("name", 24) or "Player",
+        "score": int(score) if score == int(score) else score,
+        "place": place,
+        "of": of,
+        "won": bool(e.get("won")),
+        "spirit": text("spirit", 40),
+        "vs": text("vs", 40),
+        "via": "room" if e.get("via") == "room" else "solo",
+        "when": min(when, now_ms()),
+    }
+
+
+def scores_add(token, sid, entries):
+    """Record a finished game's entries (each game once). Returns True if written."""
+    clean = [c for c in (_clean_score(e, sid) for e in (entries or [])[:12]) if c]
+    if not clean:
+        return False
+    key = f"scores/{token}.json"
+    data = _get(key) or {}
+    have = {e.get("id") for e in data.get("entries", [])}
+    new = [c for c in clean if c["id"] not in have]
+    if not new:
+        return False
+    merged = data.get("entries", []) + new
+    merged.sort(key=lambda e: (-e.get("score", 0), e.get("when", 0)))
+    _put(key, {"entries": merged[:MAX_SCORES]})
+    return True
