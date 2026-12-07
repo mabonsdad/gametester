@@ -150,6 +150,7 @@ export function blankProject(name = 'Untitled game') {
       setup: '',
       objective: '',
       turnRules: '',
+      turnEnd: '', // the end of a turn (e.g. a hand limit), shown after the turn rules
       endGame: '',
       scoring: '',
       aiHints: '',
@@ -541,16 +542,33 @@ const WEREWOLF_TURN = {
     '1. Take one of the face-up cards (four once the first round is over): add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
     '2. Play a card from your hand face down to your Night sets (on your right).\n' +
     '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
-    "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
-    'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
+    "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.",
   draw:
     'Take two actions (the same action twice is fine). Each card you draw, swap or play is one action:\n' +
     '1. Draw a card from the deck.\n' +
     '2. Swap a card from your hand for one of the face-up cards (yours takes its place).\n' +
     '3. Play a card from your hand face down to your Night sets (on your right).\n' +
     '4. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
-    "5. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.\n" +
-    'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
+    "5. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.",
+};
+
+// The end of a turn: the hand limit and where discards go (an option).
+const WEREWOLF_DISCARD = {
+  all: {
+    label: 'Hold 5 cards; discards cover a face-up card, and whoever takes it takes the lot',
+    text: 'At the end of your turn you may hold at most 5 cards. Put any extra face up on top of one of the face-up cards, covering it (there is no discard pile). Whoever takes a covered card takes the cards under it too, for the same one action: each one into their hand or straight to their Night sets, as they choose. The gap is then refilled from the deck. Play then passes to the next player.',
+    set: { 'automation.sets.handLimit': 5, 'automation.sets.marketDiscard': 'all' },
+  },
+  reveal: {
+    label: 'Hold 5 cards; discards cover a face-up card until it is taken',
+    text: 'At the end of your turn you may hold at most 5 cards. Put any extra face up on top of one of the face-up cards, covering it (there is no discard pile). When someone takes a covered card, the card under it is face up again in its place, instead of a new card from the deck. Play then passes to the next player.',
+    set: { 'automation.sets.handLimit': 5, 'automation.sets.marketDiscard': 'reveal' },
+  },
+  pile: {
+    label: 'Hold 6 cards; discard onto a discard pile (old rules)',
+    text: 'At the end of your turn you may hold at most 6 cards: discard any extra. Play then passes to the next player.',
+    set: { 'automation.sets.handLimit': 6, 'automation.sets.marketDiscard': 'off' },
+  },
 };
 
 // Spirit powers (an advanced option): each player is a spirit whose power
@@ -651,7 +669,9 @@ export function werewolfProject() {
       marketZone: 'dayrow',
       discardZone: 'discard',
       actions: 2,
-      handLimit: 6,
+      // Discards go on top of a face-up card; taking it takes the cards under it too.
+      handLimit: 5,
+      marketDiscard: 'all',
       zones: [{ zone: 'day', multiplier: 2, secret: false }, { zone: 'night', multiplier: 1, secret: true }],
       giveZone: 'day',
       captureZone: 'night',
@@ -680,6 +700,7 @@ export function werewolfProject() {
     setup: 'Each player starts with a hand of 3 cards. One card is laid face up in the centre of the table for the first player; the rest form the deck, which refills any gap among the face-up cards. At the start of each turn of the first round one more card is turned face up (2 for the second player, 3 for the third), until there are four.',
     objective: '',
     turnRules: WEREWOLF_TURN.pick,
+    turnEnd: WEREWOLF_DISCARD.all.text,
     endGame: WEREWOLF_END.round,
     scoring: '',
     aiHints: 'A lone card in your Day sets can be used by another player to take a set; a set you finish within one turn is never at risk - for example play a Werewolf and a Villager. Taking a face-up card straight to your Night sets is safe and costs only one action. A card you put into another player\'s Day sets that does not complete a set stays there as theirs; a set that needs two of your cards takes two goes. Build big sets (Mob, Pack, Banquet) where they are safe. Watch other players\' lone cards for sets you can complete and take.',
@@ -726,6 +747,9 @@ export function werewolfProject() {
       { label: 'From the four face-up cards (into your hand, or straight to Night)', set: { 'automation.sets.draw': false, 'automation.sets.swap': false, 'automation.sets.takeTo': ['hand', 'night'], 'rules.turnRules': WEREWOLF_TURN.pick } },
       { label: 'Draw from the deck, or swap with a face-up card (old rules)', set: { 'automation.sets.draw': true, 'automation.sets.swap': true, 'automation.sets.takeTo': [], 'rules.turnRules': WEREWOLF_TURN.draw } },
     ] },
+    { id: 'discards', label: 'Hand limit and discards', description: 'How many cards you may keep at the end of your turn, and where the rest go.', default: 0, choices: ['all', 'reveal', 'pile'].map((k) => ({
+      label: WEREWOLF_DISCARD[k].label, set: { ...WEREWOLF_DISCARD[k].set, 'rules.turnEnd': WEREWOLF_DISCARD[k].text },
+    })) },
     { id: 'actions', label: 'Actions per turn', description: 'How many actions each player takes on their turn.', default: 0, choices: [
       { label: '2 actions (standard)', set: { 'automation.sets.actions': 2 } },
       { label: '3 actions (faster game)', set: { 'automation.sets.actions': 3 } },

@@ -8,8 +8,8 @@
 // --set automation.sets.handLimit=5,...: any other project setting (JSON values).
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
-// --styles a,b,c,d: each seat's bot style (standard, spoiler, standard+nobank,
-// spoiler+nobank). The table then also shows the win rate by style.
+// --styles a,b,c,d: each seat's bot style (standard, spoiler, bold,
+// standard+nobank, spoiler+nobank). The table then also shows the win rate by style.
 //
 // A 4-player game takes a few seconds; run several copies with different
 // seeds side by side for more games (and merge their --json files with
@@ -18,7 +18,7 @@ import fs from 'node:fs';
 
 const root = new URL('../static/js/', import.meta.url);
 const { werewolfProject, normalizeProject, applyVariants } = await import(new URL('model.js', root));
-const { createGame, apply, activePlayer, setsBotTurn, setsBreakdown, clone } = await import(new URL('engine.js', root));
+const { createGame, apply, activePlayer, setsBotTurn, setsBreakdown, clone, zoneTricks } = await import(new URL('engine.js', root));
 
 const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
@@ -45,19 +45,27 @@ if (mergeAt >= 0) {
   for (let seed = seed0; seed < seed0 + n; seed++) {
     const st = createGame(p, { players, seed });
     let guard = 0;
+    const exposed = {};
     while (st.status === 'playing' && guard++ < 3000) {
       const pid = activePlayer(st).id;
       for (const a of setsBotTurn(p, st, pid, styleOf(pid))) {
         apply(p, st, { ...a, actor: pid });
         if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
       }
+      // Lone cards each player leaves in their Day at the end of their turn.
+      if (st.zones[`${pid}.day`]) exposed[pid] = (exposed[pid] || 0) + zoneTricks(p, st, `${pid}.day`).lone.length;
     }
     const plain = clone(st);
     delete plain.powers; // the same cards scored without any power
     const count = (type) => st.log.filter((e) => e.type === type).length;
-    games.push({ seed, steals: count('steal'), discards: count('discard'), turns: st.turn.number, players: st.players.map((x) => {
+    const piles = st.log.filter((e) => e.type === 'take' && (e.data?.revealed || e.data?.under)).length;
+    // Per player: steals made and suffered, and lone cards left in their Day (summed over their turns).
+    const mine = (x, type, f = () => true) => st.log.filter((e) => e.type === type && f(e, x)).length;
+    games.push({ seed, steals: count('steal'), discards: count('discard'), piles, turns: st.turn.number, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
-      return { seat: x.id, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)),
+      return { seat: x.id, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total,
+        stole: mine(x, 'steal', (e) => e.actor === x.id), lost: mine(x, 'steal', (e) => e.data?.victim === x.id),
+        lone: exposed[x.id] || 0, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)),
         pts: b.zones.flatMap((z) => z.tricks.map((t) => [t.label, t.points * z.multiplier, z.defId])) };
     }) });
     process.stderr.write(`\rgame ${seed - seed0 + 1}/${n}`);
@@ -75,7 +83,7 @@ for (const g of games) {
 const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
 console.log(`${games.length} games. A fair spirit wins 25% (4 players). "power" = points its power added to its final cards.`);
 const per = (k) => mean(games.filter((g) => k in g).map((g) => g[k]));
-if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards, ${per('turns').toFixed(0)} turns.`);
+if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards${games.some((g) => g.piles) ? ` (${per('piles').toFixed(1)} covered cards taken)` : ''}, ${per('turns').toFixed(0)} turns.`);
 console.log('spirit       games  win%  score  power  most common sets (per game)');
 for (const [sp, rows] of Object.entries(by).sort((a, b) => mean(b[1].map((x) => x.win)) - mean(a[1].map((x) => x.win)))) {
   const count = {};
@@ -89,11 +97,12 @@ const byBot = {};
 for (const g of games) {
   const top = Math.max(...g.players.map((x) => x.score));
   const winners = g.players.filter((x) => x.score === top).length;
-  for (const x of g.players) if (x.bot) (byBot[x.bot] ||= []).push({ win: x.score === top ? 1 / winners : 0, score: x.score });
+  for (const x of g.players) if (x.bot) (byBot[x.bot] ||= []).push({ ...x, win: x.score === top ? 1 / winners : 0 });
 }
 if (Object.keys(byBot).length > 1) {
-  console.log('\nbot          seats  win%  score');
-  for (const [k, rows] of Object.entries(byBot)) console.log(`${k.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)}`);
+  const extra = games.some((g) => g.players.some((x) => 'lone' in x));
+  console.log(`\nbot          seats  win%  score${extra ? '  lone Day cards left  steals made  steals suffered (per player per game)' : ''}`);
+  for (const [k, rows] of Object.entries(byBot)) console.log(`${k.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)}${extra ? `  ${mean(rows.map((x) => x.lone || 0)).toFixed(2).padStart(14)}  ${mean(rows.map((x) => x.stole || 0)).toFixed(2).padStart(11)}  ${mean(rows.map((x) => x.lost || 0)).toFixed(2).padStart(15)}` : ''}`);
 }
 
 // By seat (p1 plays first).

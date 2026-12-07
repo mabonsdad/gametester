@@ -802,3 +802,22 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-seat-toggle.on.has-seat { border-color: color-mix(in srgb, var(--seat) 75%, #000); background: color-mix(in srgb, var(--seat) 40%, #fff); color: color-mix(in srgb, var(--seat) 35%, #000); }
 .pv-seat-toggle.me.has-seat { box-shadow: 0 0 0 3px #f2c14e, inset 0 -3px 0 rgba(0,0,0,.12); }
 @media (max-width: 520px) { .pv-seat-tile.me .pv-tile-head .pv-chipcard { width: 22px; height: 30px; } }
+
+/* A face-up card with discards on top of it (marketDiscard): a small pile. */
+.pv-role-market .card.pv-covered { box-shadow: calc(var(--under, 1) * 2px) calc(var(--under, 1) * 3px) 0 -1px #2a2238, calc(var(--under, 1) * 2px) calc(var(--under, 1) * 3px) 0 0 rgba(242,193,78,.7), 0 6px 14px rgba(0,0,0,.35); }
+.pv-under { position: absolute; top: 4px; left: 4px; display: flex; flex-direction: column; align-items: center; padding: 2px 6px; border-radius: 8px; background: rgba(20,14,30,.85); color: #f2c14e; line-height: 1; pointer-events: auto; z-index: 2; }
+.pv-under b { font-size: max(12px, calc(var(--cw) * .14)); }
+.pv-under small { font-size: max(9px, calc(var(--cw) * .07)); text-transform: uppercase; letter-spacing: .05em; }
+/* Choosing where each card of a taken pile goes. */
+.pv-split { display: flex; flex-direction: column; gap: 10px; }
+.pv-split-row { display: flex; align-items: center; gap: 12px; }
+.pv-split-card { --cw: 56px; flex: none; }
+.pv-split-name { flex: 1; display: flex; flex-direction: column; }
+.pv-split-name small { opacity: .7; }
+.pv-split-opts { display: flex; gap: 6px; }
+/* Five or six choices of who plays a seat: two rows of three, so the labels fit. */
+.pv-seg.many { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pv-seg.many button { border-top: 1px solid rgba(0,0,0,.1); }
+.pv-seg.many button:nth-child(-n+3) { border-top: none; }
+.pv-seg.many button:nth-child(3n+1) { border-left: none; }
+.pv-seg.many > button:last-child:nth-child(3n+2) { grid-column: span 2; }

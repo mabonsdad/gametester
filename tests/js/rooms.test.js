@@ -92,7 +92,7 @@ test('rooms: two people and a bot play a whole game through their views', async 
   const end = await rooms.view(ctx, made.code, { secret: made.secret });
   assert.equal(end.status, 'ended');
   assert.ok(moves > 20, `people made ${moves} moves`);
-  assert.ok(['basic', 'mean'].includes(end.lobby.seats[2].plays), 'the Random AI was a real bot');
+  assert.ok(['basic', 'mean', 'bold'].includes(end.lobby.seats[2].plays), 'the Random AI was a real bot');
   assert.ok(Object.values(end.state.cards).every((c) => c.defId), 'everything is revealed at the end');
   const session = JSON.parse(await readFile(path.join(store.root, 'projects/p_test/sessions', `v_room_${made.code}.json`), 'utf8'));
   assert.equal(session.source.kind, 'room');

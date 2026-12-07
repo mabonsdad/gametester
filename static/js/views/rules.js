@@ -82,6 +82,7 @@ export async function renderRules(root, ctx) {
         field('Set-up', area(project.rules, 'setup', 2, 'What each player starts with, what is on the table.')),
         field('Objective', area(project.rules, 'objective', 2, 'How do you win?')),
         field('What you can do on your turn', area(project.rules, 'turnRules', 7, 'The core rules of play, step by step.')),
+        field('At the end of a turn (optional)', area(project.rules, 'turnEnd', 2, 'e.g. a hand limit, and what happens to the extra cards.')),
         field('When the game ends', area(project.rules, 'endGame', 2, 'e.g. When the draw pile runs out…')),
         field('Scoring', area(project.rules, 'scoring', 3, 'How points are counted, tie-breaks…')),
         field('Strategy hints for AI players (optional)', area(project.rules, 'aiHints', 3, 'Nudges to make AI play more like your target players.')))),
