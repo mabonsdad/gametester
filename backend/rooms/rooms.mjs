@@ -17,6 +17,7 @@ import { applyVariants, normalizeProject } from '../../static/js/model.js';
 import { randomBot } from '../../static/js/ai.js';
 import { finishTurn } from '../../static/js/turns.js';
 import { themeOf } from '../../static/js/themes.js';
+import { mergeScores, scoreEntries } from '../../static/js/highscores.js';
 import { ConflictError, getJSON, putJSON } from './store.mjs';
 
 export class RoomError extends Error {
@@ -216,6 +217,30 @@ async function saveSession(ctx, room) {
     state: room.state,
   };
   await putJSON(ctx.store, `projects/${room.projectId}/sessions/${room.sessionId}.json`, session);
+  if (room.state.status === 'ended') {
+    try { await recordScores(ctx, room); } catch (e) { console.error('high scores not recorded', e); } // never in the way of play
+  }
+}
+
+// A finished game: each person's score goes on the share link's high score
+// table (each game once). Kept under rooms/ (where this service may write);
+// the API merges it with the player view's scores/<token>.json.
+async function recordScores(ctx, room) {
+  if (!room.shareToken || !TOKEN_RE.test(room.shareToken)) return;
+  const entries = scoreEntries(room.game, room.state, { sid: room.sessionId, via: 'room', when: room.updated || ctx.now() });
+  if (!entries.length) return;
+  const key = `rooms/scores/${room.shareToken}.json`;
+  for (let i = 0; i < 5; i++) {
+    const cur = await getJSON(ctx.store, key);
+    const list = cur?.value?.entries || [];
+    if (entries.every((e) => list.some((x) => x.id === e.id))) return;
+    try {
+      await putJSON(ctx.store, key, { entries: mergeScores(list, entries) }, cur ? { ifMatch: cur.etag } : { ifNoneMatch: '*' });
+      return;
+    } catch (e) {
+      if (!(e instanceof ConflictError)) throw e;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ API

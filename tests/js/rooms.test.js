@@ -97,6 +97,10 @@ test('rooms: two people and a bot play a whole game through their views', async 
   const session = JSON.parse(await readFile(path.join(store.root, 'projects/p_test/sessions', `v_room_${made.code}.json`), 'utf8'));
   assert.equal(session.source.kind, 'room');
   assert.equal(session.state.status, 'ended');
+  // Both people's scores go on the share link's high score table, once each
+  const scores = JSON.parse(await readFile(path.join(store.root, `rooms/scores/${TOKEN}.json`), 'utf8')).entries;
+  assert.deepEqual(scores.map((e) => e.id).sort(), [`v_room_${made.code}:${end.state.players[0].id}`, `v_room_${made.code}:${end.state.players[1].id}`].sort());
+  assert.ok(scores.every((e) => e.via === 'room' && e.vs === '1 person, 1 AI'));
 });
 
 test('rooms: someone away for two minutes on their turn is played for; two moves at once do not clash', async () => {

@@ -821,3 +821,23 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-seg.many button:nth-child(-n+3) { border-top: none; }
 .pv-seg.many button:nth-child(3n+1) { border-left: none; }
 .pv-seg.many > button:last-child:nth-child(3n+2) { grid-column: span 2; }
+
+/* High scores for a share link (welcome screen and game over). */
+.pv-hs { margin-top: 16px; }
+.pv-hs > summary { font-weight: 700; cursor: pointer; }
+.pv-hs-body { margin-top: 8px; overflow-x: auto; }
+.pv-hs-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pv-hs-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; opacity: .7; padding: 4px 6px; border-bottom: 1px solid rgba(0,0,0,.15); }
+.pv-hs-table td { padding: 5px 6px; border-bottom: 1px solid rgba(0,0,0,.07); white-space: nowrap; }
+.pv-hs-table .pv-hs-rank { width: 2em; text-align: right; opacity: .7; }
+.pv-hs-table .pv-hs-score { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pv-hs-table .pv-hs-name { white-space: normal; }
+.pv-hs-table tr.mine td { background: rgba(242,193,78,.28); font-weight: 700; }
+.pv-hs-table tr.pv-hs-gap td { text-align: center; opacity: .5; padding: 0; }
+.pv-hs-you { font-weight: 700; margin: 0 0 6px; }
+.pv-results-modal .pv-hs { margin: 16px 18px 12px; }
+@media (max-width: 600px) {
+  .pv-hs-table .pv-hs-vs, .pv-hs-table .pv-hs-when { display: none; }
+  .pv-hs-table { font-size: 13px; }
+}
+@media (max-width: 400px) { .pv-hs-table .pv-hs-spirit { display: none; } }

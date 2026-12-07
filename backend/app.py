@@ -218,7 +218,15 @@ def play_session_save(req, token, sid):
         raise storage.StorageError("Not your session", 403)
     session["id"] = sid
     session["source"] = {**(session.get("source") or {}), "kind": "share", "token": token, "via": rec.get("label")}
-    return json_response(storage.save_session(rec["projectId"], session))
+    out = storage.save_session(rec["projectId"], session)
+    # A finished game: its players' scores go on the link's high score table.
+    if (session.get("state") or {}).get("status") == "ended" and isinstance(session.get("scores"), list):
+        storage.scores_add(token, sid, session["scores"])
+    return json_response(out)
+
+
+def play_scores(req, token):
+    return json_response(storage.scores_get(token))
 
 
 def play_job_create(req, token):
@@ -288,6 +296,7 @@ ROUTES = [
     # Share links: no login, the token is checked by each handler.
     ("GET", rf"/api/play/{ID}", play_project, False),
     ("PUT", rf"/api/play/{ID}/sessions/{ID}", play_session_save, False),
+    ("GET", rf"/api/play/{ID}/scores", play_scores, False),
     ("POST", rf"/api/play/{ID}/ai/jobs", play_job_create, False),
     ("GET", rf"/api/play/{ID}/ai/jobs/{ID}", play_job_get, False),
     ("DELETE", rf"/api/play/{ID}/ai/jobs/{ID}", play_job_cancel, False),
