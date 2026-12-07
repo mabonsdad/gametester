@@ -29,9 +29,9 @@ const SEEN_EVERY_MS = 15 * 1000; // how often a poll records "still here"
 const IDLE_CLOSE_MS = 24 * 3600 * 1000; // a room nobody has touched for a day closes
 const MAX_SEATS = 6;
 // Seat types. 'random' is one of the bots, picked when the game starts.
-const BOTS = { basic: 'ai-random', mean: 'ai-spoiler' };
-const RANDOM_POOL = ['basic', 'mean'];
-const SEAT_TYPES = ['human', 'open', 'basic', 'mean', 'random', 'none'];
+const BOTS = { basic: 'ai-random', mean: 'ai-spoiler', bold: 'ai-bold' };
+const RANDOM_POOL = ['basic', 'mean', 'bold'];
+const SEAT_TYPES = ['human', 'open', 'basic', 'mean', 'bold', 'random', 'none'];
 const WORDS = ['WOLF', 'MOON', 'FANG', 'OWL', 'FOX', 'OAK', 'ELM', 'HAWK', 'BEAR', 'LARK', 'PINE', 'MIST', 'ROOK', 'CROW', 'LYNX', 'MOTH'];
 const CODE_RE = /^[A-Z]{2,5}-\d{4}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -185,7 +185,7 @@ function runBots(ctx, room) {
     if (human && !away) return;
     const turn = st.turn.number;
     if (away) apply(game, st, { type: 'note', actor: 'system', text: `${p.name} is away: a Basic AI plays this turn for them.` });
-    const style = p.controller === 'ai-spoiler' ? 'spoiler' : 'standard';
+    const style = ({ 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[p.controller] || 'standard';
     const acts = isSets(game) ? setsBotTurn(game, st, p.id, style) : randomBot(game, st, p.id).actions;
     for (const a of acts) {
       try { apply(game, st, { ...a, actor: p.id }); } catch { break; }
@@ -201,7 +201,7 @@ function runBots(ctx, room) {
 async function saveSession(ctx, room) {
   if (!room.state) return;
   const names = room.state.players.map((p) => p.name).join(', ');
-  const label = (s) => ({ human: 'Person', basic: 'Basic AI', mean: 'Mean AI' }[s] || s);
+  const label = (s) => ({ human: 'Person', basic: 'Basic AI', mean: 'Mean AI', bold: 'Bold AI' }[s] || s);
   const session = {
     id: room.sessionId,
     name: `Online room ${room.code}: ${names}`,
@@ -321,7 +321,7 @@ export async function setSeat(ctx, code, { secret, seat, type, spirit } = {}) {
     if (s.host && type && type !== 'human') throw new RoomError('That is your own seat');
     const next = room.seats.map((x) => ({ ...x }));
     if (type) {
-      if (!['open', 'basic', 'mean', 'random', 'none'].includes(type)) throw new RoomError(`Unknown seat type ${type}`);
+      if (!['open', 'basic', 'mean', 'bold', 'random', 'none'].includes(type)) throw new RoomError(`Unknown seat type ${type}`);
       next[seat] = { type, spirit: s.spirit || 'none' }; // a person in that seat is removed
     }
     if (spirit) next[seat].spirit = spirit;

@@ -208,6 +208,20 @@ insights (score chart, lead changes, AI feelings, notes).
       turns, or straight away).
     * The quick bot plays a simple strategy: steal or finish a trick, start a
       trick it can finish this turn face up, build face down, swap, draw.
+      The mean bot (`spoiler`) adds spoiling tactics and looks further
+      ahead; the bold bot (`bold`, seat type Bold AI) is the mean bot
+      counting lone Day cards it holds a spare of in hand as half the risk.
+    * Discards onto the face-up cards (`sets.marketDiscard`, Weirdwolves
+      option "Hand limit and discards", default `all` with a hand limit of
+      5): a discard covers a face-up card; the cards under one are kept in
+      `st.hand.piles[top card]` (bottom first) and lie in the discard zone,
+      which the player view hides. Taking a covered card: `all` takes the
+      cards under it too, each into the hand or Night (`take` action field
+      `under: { uid: zone }`); `reveal` uncovers the card under it instead
+      of a refill from the deck. `off` keeps the discard pile.
+    * The rules have an optional `turnEnd` text (the end of a turn: hand
+      limit and discards), shown after the turn rules, so an option can
+      change it without rewriting `turnRules`.
     * The card editor has an optional emoji icon for cards without an image.
     * Stacking (`st.stacks`, `sets.stackZones`, default the give zone): a
       free `stack` action, or `"stack": true` on a play, groups cards that

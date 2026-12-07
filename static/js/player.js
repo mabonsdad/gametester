@@ -39,9 +39,10 @@ let feedSeen = 0;
 const SEAT_TYPES = [
   { id: 'human', label: 'You', short: 'You', icon: '🙂', controller: 'human', note: 'You play this seat (only one seat can be you)' },
   // Random: one of these bots, picked when the game starts (you are not told which).
-  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean'], note: 'Random AI: a Basic or a Mean AI, picked at random' },
+  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean', 'bold'], note: 'Random AI: a Basic, Mean or Bold AI, picked at random' },
   { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
   { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
+  { id: 'bold', label: 'Bold AI', short: 'Bold', icon: '🎯', controller: 'ai-bold', note: 'Bold AI: a Mean AI that takes more risks in its Day sets' },
   // Online rooms only: a seat another person takes with the room code.
   { id: 'open', label: 'A friend', short: 'Friend', icon: '👥', online: true, note: 'A friend: someone who joins with the room code' },
   { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
@@ -233,7 +234,7 @@ function welcome() {
           h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
           look ? look.icon : h('span', { class: 'pv-avatar small' }, mine ? '🙂' : friend ? '👥' : opp[1]),
           mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? 'A friend joins here' : opp[0])),
-        h('div', { class: 'pv-seg', role: 'radiogroup', 'aria-label': `Seat ${i + 1}: who plays` }, kinds.map((x) => h('button', {
+        h('div', { class: `pv-seg ${kinds.length > 4 ? 'many' : ''}`, role: 'radiogroup', 'aria-label': `Seat ${i + 1}: who plays` }, kinds.map((x) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', title: x.note,
           onclick: () => {
             if (x.id === 'human') seats.forEach((y) => { if (y.type === 'human') y.type = 'basic'; });
@@ -317,13 +318,13 @@ function rulesContent(project, brief = false, { intro = true, key = true } = {})
     return [i ? '\n' : null, m ? [h('b', {}, m[1]), ':', m[2]] : l];
   }))] : null);
   const auto = describeAutomation(project).filter((l) => !/^Legal-move checking/.test(l));
-  const any = ['intro', 'overview', 'setup', 'objective', 'turnRules', 'endGame', 'scoring'].some((k) => r[k]?.trim());
+  const any = ['intro', 'overview', 'setup', 'objective', 'turnRules', 'turnEnd', 'endGame', 'scoring'].some((k) => r[k]?.trim());
   return h('div', { class: `pv-rules ${brief ? 'brief' : ''}` },
     // The welcome screen shows the story at the top instead.
     !brief && intro && r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
     brief ? (r.overview?.trim() ? h('p', { class: 'pre' }, r.overview) : null) : sec('The game', r.overview),
     key ? symbolKey(project) : null,
-    sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', r.turnRules),
+    sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', [r.turnRules, r.turnEnd].filter((x) => x?.trim()).join('\n')),
     [sec('End of the game', r.endGame), named('Scoring', r.scoring)],
     !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
     !brief && auto.length ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
@@ -373,7 +374,7 @@ function quickRules(project, { brief = false, C = null, pw = null } = {}) {
       h('div', { class: 'pv-qr-acts' }, pick, play, steal),
       h('p', { class: 'pv-qr-note' }, [n > 1 ? 'Any mix of actions - the same one twice is fine.' : null,
         auto ? `Your ${zoneDef(project, S.giveZone).name} sort themselves into sets; a card in no set is a lone card.` : null,
-        limit ? `End your turn with at most ${limit} cards in your hand: discard the rest.` : null].filter(Boolean).join(' '))),
+        limit ? `End your turn with at most ${limit} cards in your hand: ${S.marketDiscard && S.marketDiscard !== 'off' ? `put the rest on top of face-up cards. Taking a covered card ${S.marketDiscard === 'reveal' ? 'uncovers the one under it' : 'takes the cards under it too (hand or Night, your choice)'}.` : 'discard the rest.'}` : null].filter(Boolean).join(' '))),
     sec('Scoring',
       h('ul', { class: 'pv-cs-notes' },
         multiplierNotes(project).map((x) => h('li', { class: 'pv-cs-mult' }, x)),
@@ -421,7 +422,7 @@ async function openRoom(code) {
   return message('This game has already started', h('p', {}, 'Ask the host to start a new room for you.'));
 }
 
-const seatKind = (s) => ({ human: s.host ? 'Host' : 'Player', open: 'Waiting for a friend…', basic: 'Basic AI', mean: 'Mean AI', random: 'Random AI' }[s.type] || s.type);
+const seatKind = (s) => ({ human: s.host ? 'Host' : 'Player', open: 'Waiting for a friend…', basic: 'Basic AI', mean: 'Mean AI', bold: 'Bold AI', random: 'Random AI' }[s.type] || s.type);
 const seatIcon = (s) => ({ open: '👥', basic: '🤖', mean: '😈', random: '🎲' }[s.type] || (s.seat === room?.seat ? '🙂' : '🧑'));
 function spiritName(id) {
   if (!id || id === 'none') return '';
@@ -531,10 +532,10 @@ function lobbyScreen(lob) {
     const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
     const seatControls = (s) => {
       if (!host || s.host || s.type === 'none') return null;
-      const types = [['open', 'Friend', '👥'], ['random', 'Random', '🎲'], ['basic', 'Basic', '🤖'], ['mean', 'Mean', '😈']];
+      const types = [['open', 'Friend', '👥'], ['random', 'Random', '🎲'], ['basic', 'Basic', '🤖'], ['mean', 'Mean', '😈'], ['bold', 'Bold', '🎯']];
       const set = (type) => async () => { try { draw(await rooms.seat(l.code, room.secret, { seat: s.seat, type })); } catch (e) { problem.textContent = e.message; } };
       if (s.type === 'human') return h('button', { class: 'btn small pv-remove', onclick: set('open') }, `Remove ${s.name}`);
-      return h('div', { class: 'pv-seg' }, types.map(([t, label, icon]) => h('button', { type: 'button', class: s.type === t ? 'on' : '', onclick: set(t) }, h('span', { class: 'pv-seg-icon' }, icon), h('span', { class: 'pv-seg-label' }, label))),
+      return h('div', { class: 'pv-seg many' }, types.map(([t, label, icon]) => h('button', { type: 'button', class: s.type === t ? 'on' : '', onclick: set(t) }, h('span', { class: 'pv-seg-icon' }, icon), h('span', { class: 'pv-seg-label' }, label))),
         h('button', { type: 'button', title: 'Leave this seat empty', onclick: set('none') }, h('span', { class: 'pv-seg-icon' }, '✕'), h('span', { class: 'pv-seg-label' }, 'Empty')));
     };
     const startBtn = host ? h('button', {
@@ -869,6 +870,8 @@ async function aiMayCatchHuman() {
 
 // A move by the human. Returns false if it was not allowed.
 async function act(action) {
+  if (action?.type === 'take' && !action.under && isSets(game) && setsCfg(game).marketDiscard === 'all' && underOf(action.with).length
+    && (setsCfg(game).takeTo || []).length > 1) return chooseTakeSplit(action);
   if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
@@ -919,6 +922,7 @@ function playCard(u) {
   if (!lm) return freeFormMenu(u);
   if (lm.options) {
     // Set collection: discard straight away when a discard is due; otherwise pick the card up.
+    if (lm.discarding && coverDiscard(lm)) { sel = sel === u ? null : u; return render(); }
     if (lm.discarding) return act(lm.options.find((o) => o.card === u)?.action);
     if (lm.cards[u]) { shake(u); return toast(lm.cards[u], 'warn', 3000); }
     sel = sel === u ? null : u;
@@ -940,6 +944,37 @@ function playCard(u) {
 }
 
 // Set collection: the ways to take face-up card u (into the hand, or straight to a zone).
+// Discards go on top of a face-up card (marketDiscard): pick a card, then a face-up card.
+const coverDiscard = (lm) => !!lm?.discarding && lm.options.some((o) => o.kind === 'discard' && o.onto);
+// The cards under a face-up card (discards covering it), top first.
+const underOf = (u) => (st.hand?.piles?.[u] || []).slice().reverse();
+
+// Taking a covered card takes the cards under it too: choose, card by card,
+// whether each goes into your hand or straight to your Night sets.
+function chooseTakeSplit(action) {
+  const S = setsCfg(game);
+  const under = underOf(action.with);
+  const dests = (S.takeTo || []).map((z) => `${HUMAN}.${z}`).filter((z) => st.zones[z]);
+  const to = st.zones[action.to] ? action.to : `${HUMAN}.${action.to}`;
+  const pick = Object.fromEntries([action.with, ...under].map((u) => [u, to]));
+  const zname = (zid) => (st.zones[zid].defId === 'hand' ? 'Hand' : zoneDef(game, st.zones[zid].defId)?.name);
+  const rows = h('div', { class: 'pv-split' });
+  const draw = () => {
+    rows.replaceChildren(...[action.with, ...under].map((u, i) => h('div', { class: 'pv-split-row' },
+      h('div', { class: 'pv-split-card' }, cardFace(cardDef(game, st, u), { size: 70 })),
+      h('div', { class: 'pv-split-name' }, h('b', {}, cname(u)), h('small', {}, i ? 'under it' : 'on top')),
+      h('div', { class: 'pv-split-opts' }, dests.map((z) => h('button', {
+        class: `btn ${pick[u] === z ? 'primary' : ''}`, onclick: () => { pick[u] = z; draw(); },
+      }, zname(z)))))));
+  };
+  draw();
+  modal(`Take ${cname(action.with)} and the card${under.length === 1 ? '' : 's'} under it`, h('div', {},
+    h('p', { class: 'muted' }, 'One action takes them all. Choose where each one goes.'), rows), [
+    { label: 'Cancel' },
+    { label: 'Take them', kind: 'primary', onClick: () => { act({ ...action, to: pick[action.with], under: Object.fromEntries(under.map((u) => [u, pick[u]])) }); } },
+  ]);
+}
+
 const takeOptions = (u) => (myTurn() ? (legalMoves(game, st, HUMAN)?.options || []).filter((o) => o.kind === 'take' && o.with === u) : []);
 
 // A tapped face-up card: arrows from it to where it can go (each a drop target
@@ -1441,20 +1476,33 @@ function zoneView(zid) {
   } else if (market) {
     const swaps = selOptions().filter((o) => o.kind === 'swap');
     const takes = !sel && lm?.options && !lm.discarding ? lm.options.filter((o) => o.kind === 'take') : [];
+    const covers = sel && coverDiscard(lm) ? lm.options.filter((o) => o.kind === 'discard' && o.card === sel) : [];
+    const S = setsCfg(game);
     body = z.cards.length ? z.cards.map((u) => {
       const el = cardEl(u);
       const o = swaps.find((x) => x.with === u);
       const t = takes.filter((x) => x.with === u);
+      const cover = covers.find((x) => x.onto === u);
       el.dataset.card = u;
-      if (o) { el.classList.add('pv-drawable'); el.title = `Swap your ${cname(sel)} for ${cname(u)}`; el.addEventListener('click', () => act(o.action)); }
+      const under = underOf(u);
+      if (under.length) {
+        // Discards on top of it: a pile, with the cards under it named.
+        el.classList.add('pv-covered');
+        el.style.setProperty('--under', Math.min(3, under.length));
+        el.append(h('span', { class: 'pv-under', title: `Under it: ${under.map(cname).join(', ')}` }, h('b', {}, `+${under.length}`), h('small', {}, 'under')));
+      }
+      const pileNote = under.length ? `\nUnder it: ${under.map(cname).join(', ')}${S.marketDiscard === 'reveal' ? ' (the top one is uncovered when it is taken)' : ' (taken with it)'}` : '';
+      if (cover) { el.classList.add('pv-drawable', 'pv-drop'); el.title = `Discard your ${cname(sel)} on top of ${cname(u)}${pileNote}`; el.addEventListener('click', () => act(cover.action)); }
+      else if (o) { el.classList.add('pv-drawable'); el.title = `Swap your ${cname(sel)} for ${cname(u)}`; el.addEventListener('click', () => act(o.action)); }
       else if (t.length) {
         el.classList.add('pv-drawable', 'pv-draggable');
-        el.title = `${cname(u)}: ${dragHint(u, 'market')}`;
+        el.title = `${cname(u)}: ${dragHint(u, 'market')}${pileNote}`;
         if (selMarket === u) el.classList.add('picked');
         el.addEventListener('click', () => { selMarket = selMarket === u ? null : u; sel = null; stackSel = []; render(); });
         el.addEventListener('pointerdown', (e) => startPress(e, u, 'market', el));
       }
       else if (myTurn() && swaps.length) el.title = 'To swap: tap a card in your hand, then tap this card';
+      else if (pileNote) el.title = `${cname(u)}${pileNote}`;
       return el;
     }) : h('div', { class: 'pv-empty' }, 'empty');
   } else {
@@ -1486,7 +1534,10 @@ function statusLine() {
 }
 
 function tableArea() {
-  const shared = st.zoneOrder.filter((z) => !st.zones[z].owner);
+  const S = isSets(game) ? setsCfg(game) : null;
+  // With discards on the face-up cards there is no discard pile to show (it only holds the covered cards).
+  const noPile = S && S.marketDiscard && S.marketDiscard !== 'off';
+  const shared = st.zoneOrder.filter((z) => !st.zones[z].owner && !(noPile && z === S.discardZone));
   return h('section', { class: 'pv-table' },
     isSets(game) ? null : statusLine(),
     h('div', { class: 'pv-zones' }, shared.map(zoneView)),
@@ -1560,7 +1611,7 @@ function myArea() {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} Tap the cards to discard.` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
+    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
       : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
     : 'Waiting for the other players…';
   const chips = [];
@@ -1586,7 +1637,7 @@ function myArea() {
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
         myTurn() && lm?.lastTurn && !lm.discarding ? h('div', { class: 'pv-alert pv-last' }, h('b', {}, '🌕 Your last turn!'), ' The deck is empty - after this, the Night sets are revealed.') : null,
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null,
-        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
+        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
         context ? h('p', { class: 'pv-tip' }, context) : null,
         actions.filter((b) => !/End turn/.test(b.textContent)).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !/End turn/.test(b.textContent))) : null),
@@ -1603,7 +1654,7 @@ function myArea() {
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, `${zoneDef(game, st.zones[z].defId).name}: ${st.zones[z].cards.length} card${st.zones[z].cards.length === 1 ? '' : 's'}`))),
     sets ? mySets() : null,
     h('div', { class: 'pv-me-info' },
-      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), ` Tap ${cards.length - lm.handLimit === 1 ? 'a card' : `${cards.length - lm.handLimit} cards`} in your hand to discard ${cards.length - lm.handLimit === 1 ? 'it' : 'them'}.`) : null,
+      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
@@ -1661,18 +1712,26 @@ function handCard(u, lm, sets) {
   }
   if (sel === u) el.classList.add('picked');
   if (lm) {
-    if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }
+    if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${coverDiscard(lm) ? 'Drag onto a face-up card to discard it there (or tap it, then tap a face-up card)' : lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }
   } else if (myTurn()) {
     el.classList.add('ok');
   }
   if (myTurn()) {
     el.addEventListener('click', () => playCard(u));
-    if (sets && lm?.options && !lm.discarding && !lm.cards[u]) {
+    if (sets && lm?.options && (!lm.discarding || coverDiscard(lm)) && !lm.cards[u]) {
       el.classList.add('pv-draggable');
       el.addEventListener('pointerdown', (e) => startPress(e, u, 'hand', el));
     }
   } else infoOnClick(el, d);
   return el;
+}
+
+// What to do with the cards over the hand limit.
+function discardHelp(n, lm) {
+  const what = n === 1 ? 'a card' : `${n} cards`;
+  if (!coverDiscard(lm)) return ` Tap ${what} in your hand to discard ${n === 1 ? 'it' : 'them'}.`;
+  const S = setsCfg(game);
+  return ` Put ${what} on top of the face-up cards: drag ${n === 1 ? 'it' : 'each one'} onto one (or tap it, then tap the face-up card). ${S.marketDiscard === 'reveal' ? 'It covers that card until someone takes it.' : 'Whoever takes it takes the cards under it too.'}`;
 }
 
 // The deck may run out before your next turn: say so, so this turn counts.
@@ -1877,7 +1936,11 @@ let noClickUntil = 0; // the click that ends a drag is not a tap
 // Where card u (from 'hand' or 'market') can go now: one option per place.
 function dragOptions(u, from) {
   const lm = myTurn() ? legalMoves(game, st, HUMAN) : null;
-  if (!lm?.options || lm.retiring || lm.discarding) return [];
+  if (!lm?.options || lm.retiring) return [];
+  if (lm.discarding) {
+    if (from !== 'hand') return [];
+    return lm.options.filter((o) => o.kind === 'discard' && o.card === u && o.onto).map((o) => ({ place: `card:${o.onto}`, option: o }));
+  }
   const opts = from === 'market'
     ? lm.options.filter((o) => o.kind === 'take' && o.with === u)
     : from === 'day' ? lm.options.filter((o) => o.card === u && o.kind === 'give')
@@ -2040,6 +2103,7 @@ function setTargets(x, from) {
 
 function placeName(o) {
   if (o.kind === 'swap') return `a ${st.zones[setsCfg(game).marketZone]?.name || 'face-up'} card to swap`;
+  if (o.kind === 'discard') return 'one of the face-up cards';
   const z = st.zones[o.to];
   if (!z) return '';
   const name = z.defId === 'hand' ? 'hand' : zoneDef(game, z.defId)?.name || z.name;

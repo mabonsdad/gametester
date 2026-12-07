@@ -1215,7 +1215,9 @@ const SETS_DEFAULTS = {
   // Discards over the hand limit: 'off' = onto the discard pile; otherwise face
   // up on top of one of the face-up cards, covering it. Taking a covered card:
   // 'reveal' = the card under it is face up again (no refill from the deck);
-  // 'all' = you take the cards under it too, into your hand (the gap is refilled).
+  // 'all' = you take the cards under it too (the gap is refilled), each into
+  // your hand or a zone of takeTo (action field under: { uid: zone }; by
+  // default where the top card goes).
   // The cards under a face-up card are kept in st.hand.piles[top card] (bottom
   // first) and lie in the discard zone meanwhile.
   marketDiscard: 'off',
@@ -1779,12 +1781,18 @@ function setsApply(project, st, a, actor) {
       setsUsed(project, st, actor);
       return;
     }
+    const underTo = under.map((u) => {
+      const z = a.under?.[u] ? resolveZone(st, a.under[u], actor) : dest;
+      if (!z || st.zones[z]?.owner !== actor || !(S.takeTo || []).includes(st.zones[z].defId)) throw new Error(`The cards under it go to your ${(S.takeTo || []).map((x) => zoneDef(project, x)?.name).join(' or ')}.`);
+      return z;
+    });
     placeCard(project, st, a.with, dest);
-    for (const u of under) placeCard(project, st, u, handZ);
+    under.forEach((u, i) => placeCard(project, st, u, underTo[i]));
     const top = deck?.cards[deck.cards.length - 1];
     if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
-    const extra = under.length ? ` and the card${under.length === 1 ? '' : 's'} under it (${under.map((u) => cardName(project, st, u)).join(', ')}) into their hand` : '';
-    log(st, actor, 'take', `${who} took ${aName(name)}${into}${extra}.`, { data: { with: a.with, to: dest, refill: top || null, under: under.length ? under.slice() : undefined } });
+    const where = (z) => (st.zones[z].defId === 'hand' ? 'hand' : zoneDef(project, st.zones[z].defId)?.name);
+    const extra = under.length ? ` with the card${under.length === 1 ? '' : 's'} under it: ${under.map((u, i) => `${cardName(project, st, u)} (${where(underTo[i])})`).join(', ')}` : '';
+    log(st, actor, 'take', `${who} took ${aName(name)}${into}${extra}.`, { data: { with: a.with, to: dest, refill: top || null, under: under.length ? under.slice() : undefined, underTo: under.length ? underTo : undefined } });
     setsUsed(project, st, actor);
     return;
   }
@@ -2252,6 +2260,31 @@ function setsLegal(project, st, pid, out) {
     const top = reserveOf(project, st, pid);
     if (top) out.options.push({ kind: 'take', with: top, to: zid, gain: 0, reserve: true, label: `Take ${nm(top)} from the top of the ${st.zones[S.drawZone].name} ${into}`, action: { type: 'take', with: top, to: zid } });
   }
+  // Discards on the face-up cards ('all'): the cards under one are taken with
+  // it, each into your hand or another zone you may take into (up to 3 under
+  // it are split every way; deeper piles go all one way).
+  const dests = (S.takeTo || []).map((z) => `${pid}.${z}`).filter((zid) => st.zones[zid]);
+  const where = (zid) => (st.zones[zid].defId === 'hand' ? 'hand' : zoneDef(project, st.zones[zid].defId)?.name);
+  if (S.marketDiscard === 'all' && dests.length > 1) {
+    for (const m of market) {
+      const under = H.piles?.[m] || [];
+      if (!under.length || under.length > 3) continue;
+      for (const zid of dests) {
+        let splits = [[]];
+        for (let i = 0; i < under.length; i++) splits = splits.flatMap((sp) => dests.map((d) => [...sp, d]));
+        for (const sp of splits) {
+          if (sp.every((d) => d === zid)) continue; // the plain take above
+          const map = Object.fromEntries(under.map((u, i) => [u, sp[i]]));
+          out.options.push({ kind: 'take', with: m, to: zid, under: map, gain: 0, label: `Take ${nm(m)} (${where(zid)}) with ${under.map((u, i) => `${nm(u)} (${where(sp[i])})`).join(', ')}`, action: { type: 'take', with: m, to: zid, under: map } });
+        }
+      }
+    }
+  }
+  // Say what comes with a covered card.
+  for (const o of out.options) {
+    const under = o.kind === 'take' && !o.under && H.piles?.[o.with];
+    if (under?.length) o.label += S.marketDiscard === 'reveal' ? `, uncovering ${nm(under.at(-1))}` : ` with ${under.map(nm).join(', ')} (all ${o.to.endsWith('.hand') ? 'into your hand' : `to your ${where(o.to)}`})`;
+  }
   // Your own lone cards in the give zone can be put into another player's too.
   const ownGiveZ = S.giveZone ? `${pid}.${S.giveZone}` : null;
   if (ownGiveZ && st.zones[ownGiveZ] && (S.giveFrom || ['hand']).includes(S.giveZone)) {
@@ -2293,9 +2326,9 @@ function checkSets(project, st, action, actor) {
     case 'move': {
       const to = action.type === 'move' ? resolveZone(st, action.to, actor) : null;
       const swapTo = action.type === 'swap' && action.to ? resolveZone(st, action.to, actor) : undefined;
-      const ok = lm.options.some((o) => o.action.type === action.type && o.action.card === action.card && (action.type === 'swap' ? o.action.with === action.with && o.action.to === swapTo : o.action.to === to));
+      const ok = lm.options.some((o) => o.action.type === action.type && o.action.card === action.card && (action.type === 'swap' ? o.action.with === action.with && o.action.to === swapTo : o.action.to === to && o.action.onto === action.onto));
       if (ok) return null;
-      if (lm.discarding) return `Discard down to ${lm.handLimit} cards first: move a card from your hand to the ${st.zones[S.discardZone]?.name || 'discard pile'}.`;
+      if (lm.discarding) return marketDiscards(project, st) ? `Discard down to ${lm.handLimit} cards first: put a card from your hand on top of one of the face-up cards.` : `Discard down to ${lm.handLimit} cards first: move a card from your hand to the ${st.zones[S.discardZone]?.name || 'discard pile'}.`;
       if (!lm.actionsLeft) return 'You have no actions left - end your turn.';
       const c = st.cards[action.card];
       if (!c || c.zone !== `${actor}.hand`) return 'Use a card from your own hand.';
@@ -3045,7 +3078,7 @@ export function describeAutomation(project) {
     } else if (zoneDef(project, S.giveZone)) {
       lines.push(`Only a player's cards that are in no set can be used to complete a set in their ${zn(S.giveZone)}.`);
     }
-    if (Number(S.handLimit)) lines.push(`Hand limit: at the end of your turn you must discard down to ${S.handLimit} cards.`);
+    if (Number(S.handLimit)) lines.push(`Hand limit: at the end of your turn you must discard down to ${S.handLimit} cards${S.marketDiscard && S.marketDiscard !== 'off' ? `, putting each one on top of a face-up card in the ${zn(S.marketZone)}. Taking a covered card ${S.marketDiscard === 'reveal' ? 'uncovers the card under it (no refill)' : 'takes the cards under it too, each into your hand or another zone you may take into'}` : ''}.`);
     lines.push('Sets:');
     const C = setsC(project);
     for (const cb of C.combos) lines.push(`  • ${cb.label}: ${cb.slots.map((s) => s.text).join(' + ')}${cb.points && cb.points !== 'sum' ? ` - scores ${cb.points} (sum = the cards' values)` : ''}`);

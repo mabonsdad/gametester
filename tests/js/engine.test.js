@@ -417,7 +417,7 @@ test('set collection: patterns and the best split into tricks', () => {
 });
 
 test('set collection: actions, swaps, steals, hand limit and the end of the game', () => {
-  const p = normalizeProject(applyVariants(werewolfProject(), { pickup: 1, opening: 1 })); // draw and swap, 4 face-up cards
+  const p = normalizeProject(applyVariants(werewolfProject(), { pickup: 1, opening: 1, discards: 2 })); // draw and swap, 4 face-up cards, a discard pile
 
   p.automation.sets.arrange = 'manual';
   const st = createGame(p, { players: players4.slice(0, 3), seed: 5 });
@@ -1074,7 +1074,7 @@ test('Weirdwolves spirits: the Fortune Spirit sees and can take the top card of 
 
 test('Weirdwolves spirits: the Panic Spirit takes 3 actions but cannot make Vision or Lovers', () => {
   const base = normalizeProject(werewolfProject());
-  const p = applyVariants(base, { spirits: 1 });
+  const p = applyVariants(base, { spirits: 1, discards: 2 }); // hold 6
   const st = createGame(p, { players: players4, seed: 6 });
   st.powers = { p1: 'panic', p2: 'trust', p3: 'moon', p4: 'hunger' };
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['cupid', 'werewolf', 'villager']), null, 'no Lovers');
@@ -1355,7 +1355,11 @@ test('Weirdwolves option: discards go on top of a face-up card; taking it uncove
     assert.notEqual(activePlayer(st).id, pid, 'the turn ends once down to the limit');
     const next = activePlayer(st).id;
     const deck = st.zones.nightpile.cards.length;
-    apply(p, st, { type: 'take', with: y, to: 'night', actor: next });
+    if (mode === 'all') {
+      const opts = legalMoves(p, st, next).options.filter((o) => o.kind === 'take' && o.with === y);
+      assert.equal(opts.length, 2 * 4, 'the top card and each card under it go to the hand or Night');
+    }
+    apply(p, st, { type: 'take', with: y, to: 'night', under: { [x]: 'hand' }, actor: next });
     assert.equal(st.cards[y].zone, `${next}.night`);
     if (mode === 'reveal') {
       assert.equal(st.zones.dayrow.cards[2], x, 'the card under it is face up again');
@@ -1363,8 +1367,8 @@ test('Weirdwolves option: discards go on top of a face-up card; taking it uncove
       assert.deepEqual(st.hand.piles[x], [m]);
       assert.equal(st.zones.nightpile.cards.length, deck, 'no refill');
     } else {
-      assert.equal(st.cards[x].zone, `${next}.hand`);
-      assert.equal(st.cards[m].zone, `${next}.hand`);
+      assert.equal(st.cards[x].zone, `${next}.hand`, 'as chosen');
+      assert.equal(st.cards[m].zone, `${next}.night`, 'by default where the top card goes');
       assert.equal(st.zones.dayrow.cards.length, 4);
       assert.equal(st.zones.nightpile.cards.length, deck - 1, 'the gap is refilled');
       assert.ok(!st.hand.piles[y]);

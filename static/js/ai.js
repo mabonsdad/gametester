@@ -16,6 +16,7 @@ export const CONTROLLERS = {
   'ai-chaos': { label: 'AI: random legal moves (smoke test)', ai: true },
   'ai-random': { label: 'AI: basic bot (quick bot)', ai: true },
   'ai-spoiler': { label: 'AI: mean bot (quick bot with spoiling tactics)', ai: true },
+  'ai-bold': { label: 'AI: bold bot (mean bot that takes more risks in the Day)', ai: true },
   'ai-manual': { label: 'AI: copy/paste prompt (any chatbot)', ai: true },
   'ai-bridge': { label: 'AI: Claude in chat (bridge)', ai: true, server: true },
   'ai-anthropic': { label: 'AI: Claude API', ai: true, server: true },
@@ -74,7 +75,10 @@ ${S.draw !== false ? `     {"type":"draw"}                                      
      {"type":"move","card":"<id>","to":"<zone>","stack":true}  also stack the set this card completes (protects it)
      {"type":"move","card":"<your hand card id${(S.giveFrom || ['hand']).includes(S.giveZone) ? ', or one of your own lone cards in your ' + S.giveZone : ''}>","to":"<another player's zone, e.g. p2.${S.giveZone}>"}   ${S.giveNeedsTrick === false ? 'takes the set it completes there with their lone cards; if it completes none, the card stays there as theirs' : 'only when it completes a set there (listed in the state)'}
      {"type":"steal","cards":["<id>","<id>"],"to":"<e.g. p2.${S.giveZone}>"}   put several hand cards there to complete a set with their lone cards; one action per card
-     {"type":"move","card":"<your hand card id>","to":"${S.discardZone}"}      only when you are told to discard
+${S.marketDiscard && S.marketDiscard !== 'off' ? `     {"type":"move","card":"<your hand card id>","to":"${S.marketZone}","onto":"<face-up card id>"}   only when you are told to discard: put it on top of that face-up card
+${S.marketDiscard === 'all' ? `     {"type":"take","with":"<covered face-up card id>","to":"hand","under":{"<id of a card under it>":"night"}}   the cards under it come too; "under" sends any of them elsewhere (default: with the top card)
+` : ''}` : `     {"type":"move","card":"<your hand card id>","to":"${S.discardZone}"}      only when you are told to discard
+`}
      {"type":"endTurn"}                                       to stop before using all your actions
 ${S.arrange === 'auto' ? '' : `     {"type":"stack","cards":["<id>","<id>"]}                 FREE (not an action): stack your own unstacked cards that form a set
      {"type":"arrange","zone":"${S.giveZone}","groups":[["<id>","<id>"],["<id>","<id>","<id>"]]}   FREE: regroup ALL your stacked sets in that zone (each group a whole set; cards left out become lone)
@@ -137,7 +141,7 @@ ${harness}
 
 # Game: ${project.name}
 ${project.description || ''}
-${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Set-up', r.setup)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', r.turnRules)}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Spirit powers', powersDoc(project))}${sec('Strategy hints', r.aiHints)}
+${sec('Automated by the harness', automated)}${sec('Overview', r.overview)}${sec('Set-up', r.setup)}${sec('Objective', r.objective)}${sec('Turn structure', [phases, auto].filter(Boolean).join('\n'))}${sec('Turn rules', [r.turnRules, r.turnEnd].filter((x) => x?.trim()).join('\n'))}${sec('End of game', r.endGame)}${sec('Scoring', r.scoring)}${sec('Spirit powers', powersDoc(project))}${sec('Strategy hints', r.aiHints)}
 ## Zones
 ${zones}
 ${counters ? `\n## Counters (per player)\n${counters}\n` : ''}
@@ -223,7 +227,7 @@ Other players' powers: ${st.players.filter((o) => o.id !== pid).map((o) => `${o.
 ${powers}Actions left this turn: ${lm.actionsLeft ?? 0} of ${lm.actionsPerTurn ?? S.actions}. ${deck?.name || 'Draw pile'}: ${deck?.cards.length ?? 0} card(s) left.${lm.lastTurn ? ' The draw pile is empty: THIS IS YOUR LAST TURN.' : st.hand.lastSeat != null ? ` The draw pile is empty: everyone gets one last turn; the game ends after ${st.players[st.hand.lastSeat].name}'s next turn.` : ''}
 ${lm.summary}
 Your hand (${(st.zones[`${pid}.hand`]?.cards || []).length}, limit ${S.handLimit || 'none'}): ${nmList(st.zones[`${pid}.hand`]?.cards || [])}
-Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}${(lm.options || []).some((o) => o.reserve) ? `\nTop of the ${deck?.name || 'deck'} (only you can see it; take it like a face-up card): ${nm(lm.options.find((o) => o.reserve).with)}` : ''}
+Face-up cards you can ${(S.takeTo || []).length ? 'take' : 'swap with'} (${st.zones[S.marketZone]?.name || S.marketZone}): ${nmList(st.zones[S.marketZone]?.cards || [])}${(st.zones[S.marketZone]?.cards || []).filter((u) => st.hand.piles?.[u]?.length).map((u) => `\nUnder ${nm(u)} (top first): ${nmList(st.hand.piles[u].slice().reverse())}${S.marketDiscard === 'all' ? ' - taken with it' : ''}`).join('')}${(lm.options || []).some((o) => o.reserve) ? `\nTop of the ${deck?.name || 'deck'} (only you can see it; take it like a face-up card): ${nm(lm.options.find((o) => o.reserve).with)}` : ''}
 ${lm.retiring ? `You have too many sets: move one of these (it does not use an action):\n${lm.options.filter((o) => o.kind === 'retire').map((o) => `- ${JSON.stringify(o.action)}: ${o.label}`).join('\n')}\n` : ''}
 Your sets (the best arrangement, worked out by the harness):
 ${mine.zones.map((z) => '- ' + zoneText(pid, z, true)).join('\n')}
@@ -360,14 +364,14 @@ export function randomSetsTurn(project, st, pid) {
   return out;
 }
 
-// Set collection: the quick bot, or (style 'spoiler') the spoiler bot.
-export const botStyle = (controller) => (controller === 'ai-spoiler' ? 'spoiler' : 'standard');
+// Set collection: the quick bot, the spoiler (mean) bot or the bold bot.
+export const botStyle = (controller) => ({ 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[controller] || 'standard';
 export function randomBot(project, st, pid, style = botStyle(player(st, pid)?.controller)) {
   const lm = legalMoves(project, st, pid);
   // Random bots say required announcements only 60% of the time, so penalties get exercised.
   const say = (card) => announcementsDue(project, st, pid, card).filter(() => Math.random() < 0.6);
   if (lm && isSets(project)) {
-    return { reasoning: style === 'spoiler' ? 'Spoiler bot: quick bot with spoiling tactics.' : 'Quick bot: simple set-collection strategy.', actions: setsBotTurn(project, st, pid, style), winConfidence: null, experience: '', designerNotes: '' };
+    return { reasoning: style === 'spoiler' ? 'Spoiler bot: quick bot with spoiling tactics.' : style === 'bold' ? 'Bold bot: spoiler bot that takes more risks in the Day.' : 'Quick bot: simple set-collection strategy.', actions: setsBotTurn(project, st, pid, style), winConfidence: null, experience: '', designerNotes: '' };
   }
   if (lm && isShedding(project)) {
     const card = lm.legal[Math.floor(Math.random() * lm.legal.length)];
@@ -405,6 +409,7 @@ export async function requestTurn(project, st, ui, feedback = '') {
   switch (p.controller) {
     case 'ai-random':
     case 'ai-spoiler':
+    case 'ai-bold':
       return { parsed: randomBot(project, st, p.id), prompt };
     case 'ai-chaos':
       return { parsed: isSets(project) ? { reasoning: 'Random moves.', actions: randomSetsTurn(project, st, p.id), winConfidence: null, experience: '', designerNotes: '' } : randomBot(project, st, p.id), prompt };

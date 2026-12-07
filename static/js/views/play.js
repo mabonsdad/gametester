@@ -909,7 +909,7 @@ export async function renderPlay(root, ctx, args) {
       h('ul', { class: 'auto-list' }, autoLines.map((l) => h('li', { class: l.startsWith('  ') ? 'sub' : '' }, l.trim()))),
       sec('Objective', r.objective),
       project.turn.phases.length ? [h('h4', {}, 'Phases'), h('ol', {}, project.turn.phases.map((p) => h('li', {}, h('b', {}, p.name), p.description ? ` - ${p.description}` : '')))] : null,
-      sec('On your turn', r.turnRules), sec('End of game', r.endGame), sec('Scoring', r.scoring),
+      sec('On your turn', [r.turnRules, r.turnEnd].filter((x) => x?.trim()).join('\n')), sec('End of game', r.endGame), sec('Scoring', r.scoring),
       !r.objective && !r.turnRules ? h('p', { class: 'muted' }, 'No rulebook text yet - add it in Rules & setup.') : null);
   }
 
