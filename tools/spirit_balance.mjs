@@ -55,7 +55,8 @@ if (mergeAt >= 0) {
     const plain = clone(st);
     delete plain.powers; // the same cards scored without any power
     const count = (type) => st.log.filter((e) => e.type === type).length;
-    games.push({ seed, steals: count('steal'), discards: count('discard'), turns: st.turn.number, players: st.players.map((x) => {
+    const piles = st.log.filter((e) => e.type === 'take' && (e.data?.revealed || e.data?.under)).length;
+    games.push({ seed, steals: count('steal'), discards: count('discard'), piles, turns: st.turn.number, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
       return { seat: x.id, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)),
         pts: b.zones.flatMap((z) => z.tricks.map((t) => [t.label, t.points * z.multiplier, z.defId])) };
@@ -75,7 +76,7 @@ for (const g of games) {
 const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
 console.log(`${games.length} games. A fair spirit wins 25% (4 players). "power" = points its power added to its final cards.`);
 const per = (k) => mean(games.filter((g) => k in g).map((g) => g[k]));
-if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards, ${per('turns').toFixed(0)} turns.`);
+if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards${games.some((g) => g.piles) ? ` (${per('piles').toFixed(1)} covered cards taken)` : ''}, ${per('turns').toFixed(0)} turns.`);
 console.log('spirit       games  win%  score  power  most common sets (per game)');
 for (const [sp, rows] of Object.entries(by).sort((a, b) => mean(b[1].map((x) => x.win)) - mean(a[1].map((x) => x.win)))) {
   const count = {};

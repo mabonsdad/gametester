@@ -1332,3 +1332,64 @@ test('Weirdwolves: the face-up row starts with 1 card and grows each turn of the
   const all = normalizeProject(applyVariants(werewolfProject(), { opening: 1 }));
   assert.equal(createGame(all, { players: players4, seed: 7 }).zones.dayrow.cards.length, 4, 'the option: all 4 from the start');
 });
+
+test('Weirdwolves option: discards go on top of a face-up card; taking it uncovers the one under, or takes both', () => {
+  for (const mode of ['reveal', 'all']) {
+    const p = normalizeProject(werewolfProject());
+    Object.assign(p.automation.sets, { marketRamp: false, handLimit: 3, marketDiscard: mode });
+    const st = createGame(p, { players: players4, seed: 9 });
+    const pid = activePlayer(st).id;
+    for (let i = 0; i < 2; i++) apply(p, st, { type: 'take', with: st.zones.dayrow.cards[0], to: 'hand', actor: pid });
+    assert.ok(st.hand.discarding);
+    const lm = legalMoves(p, st, pid);
+    assert.equal(lm.options.filter((o) => o.kind === 'discard').length, 5 * 4, 'each hand card onto each face-up card');
+    const [x, y] = st.zones[`${pid}.hand`].cards;
+    const m = st.zones.dayrow.cards[2];
+    assert.throws(() => apply(p, st, { type: 'move', card: x, to: 'discard', actor: pid }), /top of one of the face-up cards/);
+    apply(p, st, { type: 'move', card: x, to: 'dayrow', onto: m, actor: pid });
+    assert.equal(st.zones.dayrow.cards[2], x, 'it takes the covered card\'s place');
+    assert.equal(st.cards[m].zone, 'discard');
+    assert.deepEqual(st.hand.piles[x], [m]);
+    apply(p, st, { type: 'move', card: y, to: 'dayrow', onto: x, actor: pid });
+    assert.deepEqual(st.hand.piles[y], [m, x], 'piles grow');
+    assert.notEqual(activePlayer(st).id, pid, 'the turn ends once down to the limit');
+    const next = activePlayer(st).id;
+    const deck = st.zones.nightpile.cards.length;
+    apply(p, st, { type: 'take', with: y, to: 'night', actor: next });
+    assert.equal(st.cards[y].zone, `${next}.night`);
+    if (mode === 'reveal') {
+      assert.equal(st.zones.dayrow.cards[2], x, 'the card under it is face up again');
+      assert.ok(st.cards[x].faceUp);
+      assert.deepEqual(st.hand.piles[x], [m]);
+      assert.equal(st.zones.nightpile.cards.length, deck, 'no refill');
+    } else {
+      assert.equal(st.cards[x].zone, `${next}.hand`);
+      assert.equal(st.cards[m].zone, `${next}.hand`);
+      assert.equal(st.zones.dayrow.cards.length, 4);
+      assert.equal(st.zones.nightpile.cards.length, deck - 1, 'the gap is refilled');
+      assert.ok(!st.hand.piles[y]);
+    }
+  }
+});
+
+test('Weirdwolves option: bots play whole games discarding onto the face-up cards', () => {
+  for (const mode of ['reveal', 'all']) {
+    const p = normalizeProject(werewolfProject());
+    Object.assign(p.automation.sets, { handLimit: 5, marketDiscard: mode });
+    const st = createGame(p, { players: players4, seed: 3 });
+    const total = Object.keys(st.cards).length;
+    let guard = 0;
+    while (st.status === 'playing' && guard++ < 400) {
+      const pid = activePlayer(st).id;
+      for (const a of setsBotTurn(p, st, pid, 'standard')) {
+        apply(p, st, { ...a, actor: pid });
+        if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
+      }
+    }
+    assert.equal(st.status, 'ended');
+    assert.equal(Object.values(st.zones).reduce((n, z) => n + z.cards.length, 0), total, 'no card lost');
+    assert.ok(st.log.some((e) => e.type === 'discard' && e.data?.onto));
+    const under = Object.values(st.hand.piles || {}).flat();
+    assert.ok(under.every((u) => st.cards[u].zone === 'discard'));
+  }
+});
