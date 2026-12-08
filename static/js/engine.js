@@ -1374,20 +1374,44 @@ function stealRisk(project, st, zid, loose) {
 // of a Pack are less of a loss than an Alpha Wolf left out of three Dinners).
 // At the end of the game nothing can be taken: the most points.
 function autoGroup(project, st, zid, final) {
-  const C = setsC(project, st, zid);
   const defOf = (u) => st.cards[u].defId;
   const pinned = new Set(zoneStacks(project, st, zid).flatMap((g) => g.cards));
   const rest = st.zones[zid].cards.filter((u) => !pinned.has(u));
-  const ids = rest.map(defOf);
+  return assignCards(groupPick(project, st, zid, rest.map(defOf), final), rest, defOf).tricks.map((t) => t.cards);
+}
+
+// The grouping autoGroup makes of these cards (types): the fewest lone cards,
+// or the most points when that is worth the risk (always at the end).
+function groupPick(project, st, zid, ids, final) {
+  const C = setsC(project, st, zid);
   const cover = bestTricks(C, ids, 'cover');
   const most = bestTricks(C, ids, 'points');
-  let pick = cover;
-  if (most.total > cover.total) {
-    const s = scoreZones(project).find((z) => z.zone === st.zones[zid].defId);
-    const m = s ? mult(s) : 1;
-    if (final || most.total * m - stealRisk(project, st, zid, most.loose) > cover.total * m - stealRisk(project, st, zid, cover.loose)) pick = most;
-  }
-  return assignCards(pick, rest, defOf).tricks.map((t) => t.cards);
+  if (most.total <= cover.total) return cover;
+  const s = scoreZones(project).find((z) => z.zone === st.zones[zid].defId);
+  const m = s ? mult(s) : 1;
+  return final || most.total * m - stealRisk(project, st, zid, most.loose) > cover.total * m - stealRisk(project, st, zid, cover.loose) ? most : cover;
+}
+
+// Sets you arranged yourself (dropping a card onto another) stay as they are,
+// unless grouping all the cards again is better: no more lone cards and no
+// fewer points, and one of them better (e.g. your Potions, then a Seer and an
+// Alpha Wolf join its Witch and Werewolf in a Vision). At the end: more points.
+// add: a card type about to join the zone.
+function pinsInTheWay(project, st, zid, final = false, add = null) {
+  const pins = zoneStacks(project, st, zid);
+  if (!pins.length) return false;
+  const defOf = (u) => st.cards[u].defId;
+  const pinned = new Set(pins.flatMap((g) => g.cards));
+  const extra = add ? [add] : [];
+  const used = (b) => b.tricks.reduce((a, t) => a + t.defIds.length, 0);
+  const cur = groupPick(project, st, zid, [...st.zones[zid].cards.filter((u) => !pinned.has(u)).map(defOf), ...extra], final);
+  const all = [...st.zones[zid].cards.map(defOf), ...extra];
+  const alt = groupPick(project, st, zid, all, final);
+  const curUsed = pinned.size + used(cur);
+  const curPts = pins.reduce((a, g) => a + g.points, 0) + cur.total;
+  if (final) return alt.total > curPts;
+  // Either the grouping the cards would get, or the one with the fewest lone cards.
+  return [alt, bestTricks(setsC(project, st, zid), all, 'cover')].some((b) => used(b) >= curUsed && b.total >= curPts && (used(b) > curUsed || b.total > curPts));
 }
 
 function addStack(st, zid, cards) {
@@ -1449,8 +1473,7 @@ function zonePointsIfSets(project, st, zid, add, stackAs) {
     const rest = (st.zones[zid]?.cards || []).filter((u) => !pinned.has(u)).map((u) => st.cards[u].defId);
     const kept = bestTricks(C, [...rest, ...(add ? [add] : [])], 'cover');
     const free = bestTricks(C, all, 'cover');
-    const used = (b) => b.tricks.reduce((a, t) => a + t.defIds.length, 0);
-    if (pins.length && used(free) > used(kept) + pinned.size) return free.total;
+    if (pinsInTheWay(project, st, zid, false, add)) return free.total; // the arranged sets give way (see pinsInTheWay)
     return pins.reduce((a, g) => a + g.points, 0) + kept.total;
   }
   const t = zoneTricks(project, st, zid);
@@ -1575,6 +1598,7 @@ function setsRescore(project, st, final = false) {
   for (const zid of Object.keys(st.zones)) {
     if (!autoArranged(project, st, zid)) continue;
     st.autoSets ||= {};
+    if (final && pinsInTheWay(project, st, zid, true)) st.stacks[zid] = [];
     if (final || st.zones[zid].owner === active) st.autoSets[zid] = autoGroup(project, st, zid, final);
     else if (st.autoSets[zid]) st.autoSets[zid] = keptAutoSets(project, st, zid, new Set(zoneStacks(project, st, zid).flatMap((g) => g.cards))).map((g) => g.cards);
   }
@@ -1874,6 +1898,7 @@ function setsApply(project, st, a, actor) {
       st.stacks ||= {};
       st.stacks[to] = a.groups.map((g) => g.slice());
     }
+    if (!a.groups && autoArranged(project, st, to) && pinsInTheWay(project, st, to)) st.stacks[to] = [];
     let stacked = null;
     if (stackAs && !a.groups) {
       const pool = before.lone.slice();

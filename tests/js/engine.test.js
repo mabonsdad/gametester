@@ -881,6 +881,34 @@ test('set collection: grouped automatically, but sets arranged by hand stay as t
   assert.equal(t.lone.length, 2);
 });
 
+test('set collection: a set arranged by hand gives way when cards played make a better grouping', () => {
+  for (const spirit of [null, 'power']) {
+    const base = normalizeProject(werewolfProject());
+    const pick = spirit ? base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Power Spirit/.test(c.label)) : 0;
+    const p = applyVariants(base, { spirits: pick });
+    const st = createGame(p, { players: players4.slice(0, 3), seed: 17 });
+    const put = (d, zone) => {
+      const u = Object.values(st.cards).find((c) => c.defId === d && c.zone === 'nightpile').uid;
+      st.zones.nightpile.cards.splice(st.zones.nightpile.cards.indexOf(u), 1);
+      st.zones[zone].cards.push(u);
+      st.cards[u].zone = zone;
+      return u;
+    };
+    const labels = () => zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label).sort();
+    while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+    // Potions made by dropping the Witch onto a Dinner: arranged by hand.
+    const potions = ['witch', 'villager', 'werewolf'].map((d) => put(d, 'p1.day'));
+    apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [potions], actor: 'p1' });
+    assert.ok(zoneTricks(p, st, 'p1.day').tricks[0].pinned);
+    // A Seer, then an Alpha Wolf: the Witch and Werewolf go into a Vision (more cards safe, more points).
+    apply(p, st, { type: 'move', card: put('seer', 'p1.hand'), to: 'day', actor: 'p1' });
+    assert.deepEqual(labels(), ['Potions'], `${spirit}: the Seer alone makes nothing better`);
+    apply(p, st, { type: 'move', card: put('alpha-wolf', 'p1.hand'), to: 'day', actor: 'p1' });
+    assert.deepEqual(labels(), ['Vision'], `${spirit}: Seer + Alpha Wolf + Witch + Werewolf`);
+    assert.deepEqual(zoneTricks(p, st, 'p1.day').lone.map((u) => st.cards[u].defId), ['villager']);
+  }
+});
+
 test('set collection: sets regroup only on their owner\'s turn; sets arranged by hand stay', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4.slice(0, 3), seed: 16 });
