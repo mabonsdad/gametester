@@ -1075,7 +1075,9 @@ test('Weirdwolves spirits: the Fortune Spirit sees and can take the top card of 
 test('Weirdwolves spirits: the Panic Spirit takes 3 actions but cannot make Vision or Lovers', () => {
   const base = normalizeProject(werewolfProject());
   const p = applyVariants(base, { spirits: 1, discards: 2 }); // hold 6
-  const st = createGame(p, { players: players4, seed: 6 });
+  // A deal where p1's random spirit gave them no starting cards (a plain hand of 3).
+  let st;
+  for (let seed = 6; !st || p.automation.sets.powers.list.find((x) => x.id === st.powers.p1)?.start; seed++) st = createGame(p, { players: players4, seed });
   st.powers = { p1: 'panic', p2: 'trust', p3: 'moon', p4: 'hunger' };
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['cupid', 'werewolf', 'villager']), null, 'no Lovers');
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['seer', 'witch', 'werewolf', 'vampire']), null, 'no Vision');
@@ -1090,6 +1092,37 @@ test('Weirdwolves spirits: the Panic Spirit takes 3 actions but cannot make Visi
   assert.equal(st.zones['p1.hand'].cards.length, 6, 'three cards picked up');
   assert.notEqual(activePlayer(st).id, 'p1', 'the turn ends after the third action');
   assert.equal(legalMoves(p, st, activePlayer(st).id).actionsPerTurn, 2);
+});
+
+test('Weirdwolves spirits: the Power Spirit scores +2 per moon card; its pairs keep cards safe but score nothing', () => {
+  const base = normalizeProject(werewolfProject());
+  const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Power Spirit/.test(c.label));
+  const p = applyVariants(base, { spirits: pick });
+  const st = createGame(p, { players: players4, seed: 4 });
+  assert.equal(st.powers.p1, 'power');
+  const mine = (z) => st.zones[`p1.${z}`].cards.map((u) => st.cards[u].defId);
+  assert.ok(mine('hand').includes('witch'), 'starts with a Witch');
+  const C = setsCompiled(p, st, 'p1.night');
+  const pts = (ids) => bestTricks(C, ids).total;
+  assert.equal(pts(['seer', 'werewolf', 'witch', 'vampire']), 1 + 2 + 3 + 5 + 2 * 4, 'Vision: +2 for each moon card');
+  assert.equal(pts(['witch', 'villager', 'werewolf']), 6 + 4, 'Potions');
+  assert.equal(pts(['cupid', 'villager', 'sister']), 4, 'Lovers without moon cards: no bonus');
+  for (const pair of [['werewolf', 'villager'], ['hunter', 'werewolf'], ['sister', 'sister'], ['defender', 'witch']]) {
+    assert.equal(pts(pair), 0, `${pair} scores nothing`);
+    const m = matchGroup(C, pair);
+    assert.ok(m && m.points === 0, `${pair} is still a set`);
+  }
+  assert.equal(pts(['werewolf', 'villager', 'witch']), 10, 'a Dinner and a Witch make Potions');
+  assert.equal(bestTricks(setsCompiled(p, st, 'p2.night'), ['werewolf', 'villager']).total, 3, 'other spirits score Dinner as usual');
+  // In the Day a Dinner is safe: no lone cards for others to take.
+  for (const d of ['werewolf', 'villager']) {
+    const c = Object.values(st.cards).find((x) => x.defId === d && x.zone === 'nightpile');
+    st.zones.nightpile.cards.splice(st.zones.nightpile.cards.indexOf(c.uid), 1);
+    st.zones['p1.day'].cards.push(c.uid);
+    Object.assign(c, { zone: 'p1.day', faceUp: true });
+  }
+  const day = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual([day.lone.length, day.tricks.map((t) => t.id), day.total], [0, ['hunt'], 0]);
 });
 
 test('Weirdwolves spirits: whole bot games with spirits keep every card and end', () => {

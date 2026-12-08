@@ -86,7 +86,9 @@ export function parsePattern(pattern, cards) {
 // player only:
 //   { values: { cupid: 4 },                       card values for this player
 //     combos: { feast: { pattern, points, values }, ... },  changed combos (by id; a new id adds one;
-//                                                             { off: true }: this player cannot make it)
+//                                                             { off: true }: this player cannot make it;
+//                                                             { scoreless: true }: it is still a set, which
+//                                                             keeps its cards safe, but scores nothing)
 //     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }
 // A bonus adds points to every set with that card in it (perCard: for each
 // copy of that card in the set); afterMultiplier: the
@@ -116,7 +118,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (cb.off) continue;
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
-    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots });
+    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless });
   }
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
@@ -135,6 +137,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     const isWild = (d) => (d in own ? isWildValue(own[d]) : wild.has(d));
     const val = (d) => (d in own ? Number(own[d]) || 0 : values[d] || 0);
     const sum = defIds.reduce((s, d) => s + (isWild(d) ? C.wildWorth(d, defIds, val, isWild) : val(d)), 0);
+    if (cb.scoreless) { C.ptsCache.set(key, 0); return 0; } // a set that locks its cards but scores nothing
     let pts = sum;
     if (cb.points && cb.points !== 'sum') {
       try { pts = Number(runExpr(cb.points, { sum, count: defIds.length })) || 0; } catch { pts = 0; }
@@ -215,8 +218,8 @@ export function bestTricks(C, defIds, mode = 'points') {
         forEachFill(x.slots, c, t0, (chosen) => {
           const ids = chosen.map((i) => types[i]);
           const pts = C.pointsOf(x.cb, ids);
-          if (pts <= 0) return;
-          const v = weight(ids, pts) + best(c).v;
+          if (pts <= 0 && !x.cb.scoreless) return;
+          const v = weight(ids, pts) + (x.cb.scoreless ? 1e-6 : 0) + best(c).v;
           if (v > res.v) res = { v, pick: { cb: x.cb, chosen: chosen.slice(), pts }, skip: -1 };
         });
       }
@@ -289,7 +292,7 @@ export function matchGroup(C, defIds) {
       if (counts.some((n) => n > 0)) return; // some cards left over
       const ids = chosen.map((i) => types[i]);
       const pts = C.pointsOf(x.cb, ids);
-      if (pts > 0 && (!best || pts > best.points)) best = { id: x.cb.id, label: x.cb.label, defIds: ids, points: pts };
+      if ((pts > 0 || x.cb.scoreless) && (!best || pts > best.points)) best = { id: x.cb.id, label: x.cb.label, defIds: ids, points: pts };
     });
   }
   return best;

@@ -220,6 +220,11 @@ insights (score chart, lead changes, AI feelings, notes).
       The mean bot (`spoiler`) adds spoiling tactics and looks further
       ahead; the bold bot (`bold`, seat type Bold AI) is the mean bot
       counting lone Day cards it holds a spare of in hand as half the risk.
+      A player whose power makes some sets score nothing (Weirdwolves'
+      Power Spirit: pairs still lock their cards, `combos.<id>.scoreless`)
+      plans ahead: held cards and its pairs count for the sets they could
+      still become, and a pair in its Day as a step towards a bigger set
+      there (a Dinner, then a Witch: Potions).
     * Discards onto the face-up cards (`sets.marketDiscard`, Weirdwolves
       option "Hand limit and discards", default `all` with a hand limit of
       5): a discard covers a face-up card; the cards under one are kept in
