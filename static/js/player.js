@@ -1866,6 +1866,7 @@ function toggleCheat() {
 // Points for a trick written with named cards: a number or a range (e.g. a
 // slot with alternatives). Tricks with "any" cards score the cards' values.
 function trickPoints(C, cb, project = game) {
+  if (cb.scoreless) return [0, 0]; // still a set (its cards are safe), but it scores nothing
   // A fixed number of points (e.g. a bonus) needs no cards worked out.
   if (/^\s*-?\d+(\.\d+)?\s*$/.test(cb.points || '')) return [Number(cb.points), Number(cb.points)];
   if (cb.slots.some((s) => !s.ids)) return null;

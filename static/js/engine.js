@@ -2401,7 +2401,19 @@ function botContext(project, st, pid, style = 'standard') {
     C: setsC(project), thieves: thieves.length ? thieves : [setsC(project)], types: project.cards.map((c) => c.id), odds, style, total, common, virtual, holdCache: new Map(),
     // Banking won seat 1 37% of games against 29% without it (400 games): on unless '+nobank'.
     spoil: /spoiler|bold/.test(style), bank: !/nobank/.test(style), bold: /bold/.test(style),
+    // A player whose pair sets score nothing (the Power Spirit) plans ahead: what
+    // held cards and pairs could still become (holdValue, stepValue).
+    plan: Object.values(playerPower(project, st, pid)?.combos || {}).some((c) => c.scoreless),
   };
+}
+
+// Cards free to build with: those in no set, and those in sets that score
+// nothing (a Power player's pairs): a Dinner is a step towards Potions or a Pack.
+function freeCards(project, st, zid, which = 'loose') {
+  const r = zoneTricks(project, st, zid);
+  const C = setsC(project, st, zid);
+  const zero = new Set(C.combos.filter((c) => c.scoreless).map((c) => c.id));
+  return [...r[which], ...r.tricks.filter((t) => zero.has(t.id)).flatMap((t) => t.cards)].map((u) => st.cards[u].defId);
 }
 
 // Banking: lone cards in the safe zone (Night) are worth part of the sets
@@ -2413,7 +2425,7 @@ function bankValue(project, st, pid, ctx) {
   const S = setsCfg(project);
   const zid = `${pid}.${S.captureZone}`;
   if (!st.zones[zid]) return 0;
-  const lone = zoneTricks(project, st, zid).loose.map((u) => st.cards[u].defId);
+  const lone = freeCards(project, st, zid);
   const deck = st.zones[S.drawZone]?.cards.length || 0;
   const time = Math.min(1, deck / Math.max(1, ctx.total * 0.5));
   if (!lone.length || time <= 0) return 0;
@@ -2487,7 +2499,7 @@ function holdValue(project, st, pid, ctx) {
   const time = Math.min(1, deck / Math.max(1, ctx.total * 0.5));
   if (time <= 0) return 0;
   const hand = st.zones[`${pid}.hand`].cards.map((u) => st.cards[u].defId);
-  const night = zoneTricks(project, st, zid).loose.map((u) => st.cards[u].defId);
+  const night = freeCards(project, st, zid);
   const C = setsC(project, st, zid);
   const parts = holdParts(project, st, pid, ctx, C, [...hand, ...night]);
   const handParts = parts.slice(0, hand.length).sort((a, b) => b - a);
@@ -2625,7 +2637,7 @@ function botPotential(project, st, pid, ctx, safeZ) {
   const dayS = zones.find((z) => z.zone === S.giveZone);
   let dayPot = 0;
   if (dayS && st.zones[dayZ]) {
-    const lone = zoneTricks(project, st, dayZ).lone.map((u) => st.cards[u].defId);
+    const lone = freeCards(project, st, dayZ, 'lone');
     const limit = Number(S.zoneLimits?.[S.giveZone]) || 99;
     for (const t of bestTricks(setsC(project, st, dayZ), [...lone, ...hand]).tricks) {
       const pool = lone.slice();
@@ -2636,10 +2648,41 @@ function botPotential(project, st, pid, ctx, safeZ) {
   }
   let nightPot = 0;
   const safeS = safeZ && zones.find((z) => `${pid}.${z.zone}` === safeZ);
-  if (safeS) nightPot = bestTricks(setsC(project, st, safeZ), [...zoneTricks(project, st, safeZ).loose.map((u) => st.cards[u].defId), ...hand]).total * mult(safeS) * 0.8;
+  if (safeS) nightPot = bestTricks(setsC(project, st, safeZ), [...freeCards(project, st, safeZ), ...hand]).total * mult(safeS) * 0.8;
   const C = setsC(project, st, pid);
   const handBase = S.cardsScore ? hand.reduce((a, d) => a + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) : 0;
   return Math.max(dayPot, nightPot) + handBase;
+}
+
+// A Power player's pair sets in Day (safe, scoring nothing) are stepping
+// stones: a Dinner there plus a Witch next turn is Potions, scored as a Day set.
+// Each is worth the best set it could grow into with the hand and the cards
+// still to come, less for every card still to be found.
+function stepValue(project, st, pid, ctx) {
+  const S = setsCfg(project);
+  const dayZ = `${pid}.${S.giveZone}`;
+  if (!S.giveZone || !st.zones[dayZ]) return 0;
+  const deck = st.zones[S.drawZone]?.cards.length || 0;
+  const time = Math.min(1, deck / Math.max(1, ctx.total * 0.4));
+  if (time <= 0) return 0;
+  const C = setsC(project, st, dayZ);
+  const zero = new Set(C.combos.filter((c) => c.scoreless).map((c) => c.id));
+  const hand = st.zones[`${pid}.hand`].cards.map((u) => st.cards[u].defId);
+  const m = mult(scoreZones(project).find((z) => z.zone === S.giveZone));
+  let v = 0;
+  for (const t of zoneTricks(project, st, dayZ).tricks) {
+    if (!zero.has(t.id)) continue;
+    const ids = t.cards.map((u) => st.cards[u].defId);
+    const b = bestTrickUsing(C, [...hand, ...ctx.virtual], ids);
+    if (!b || b.points <= 0) continue;
+    const pool = hand.slice();
+    let disc = 1;
+    const rest = b.defIds.slice();
+    for (const d of ids) rest.splice(rest.indexOf(d), 1);
+    for (const d of rest) { const j = pool.indexOf(d); if (j >= 0) pool.splice(j, 1); else disc *= ctx.common.includes(d) ? 0.85 : 0.6; }
+    v += b.points * m * disc;
+  }
+  return 0.5 * v * time;
 }
 
 function botValue(project, st, pid, ctx, safeZ) {
@@ -2649,7 +2692,8 @@ function botValue(project, st, pid, ctx, safeZ) {
   let v = b.total + 0.5 * botPotential(project, st, pid, ctx, safeZ) + 0.2 * hand;
   if (st.status === 'playing') v -= botExposure(project, st, pid, ctx);
   if (ctx.spoil && st.status === 'playing') v += spoilerValue(project, st, pid, ctx);
-  if (ctx.spoil && st.status === 'playing') v += holdValue(project, st, pid, ctx) - 0.3 * rivalsLone(project, st, pid);
+  if (ctx.plan && st.status === 'playing') v += stepValue(project, st, pid, ctx);
+  if ((ctx.spoil || ctx.plan) && st.status === 'playing') v += holdValue(project, st, pid, ctx) - (ctx.spoil ? 0.3 * rivalsLone(project, st, pid) : 0);
   else if (ctx.bank && st.status === 'playing') v += bankValue(project, st, pid, ctx);
   return v;
 }

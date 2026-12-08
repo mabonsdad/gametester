@@ -598,6 +598,13 @@ export const WEREWOLF_SPIRITS = [
     values: { sister: 4 },
     bonus: [{ card: 'cupid', points: 1, perCard: true }],
     start: ['cupid', 'sister'] },
+  // Tried in bot games (400 each, win rate; a fair spirit wins 25%): +2 29%,
+  // +2 without the Witch 16%, +3 33%, +3 with the Witch 53%.
+  { id: 'power', name: 'Power Spirit', card: 'witch',
+    text: 'Every Night character (moon card) in a set scores +2. Pair sets (Defend, Sisters, Hunt, Dinner) still keep their cards safe, but score nothing. You start with a Witch.',
+    bonus: ['witch', 'werewolf', 'seer', 'alpha-wolf', 'vampire'].map((card) => ({ card, points: 2, perCard: true })),
+    combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true } },
+    start: ['witch'] },
   { id: 'panic', name: 'Panic Spirit', card: 'villager',
     text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards), but you cannot make Vision or Lovers sets.',
     actions: 3,
