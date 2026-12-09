@@ -192,3 +192,13 @@ html.pv-html:has(body.theme-werewolf) { background: var(--ww-night, #0b1026); }
 .theme-werewolf .pv-qr-sec > h4 { text-transform: none; font-size: 17px; border-color: #cdb88a; }
 .theme-werewolf .pv-rules-modal .pv-res-title { font-family: var(--ww-serif); }
 .theme-werewolf .pv-cs-label { color: #7a5a33; opacity: 1; }
+
+/* ---------- how to play: the tour */
+.theme-werewolf .pv-tour-box { background: linear-gradient(170deg, #f7eed8, #e9dab4); color: var(--ww-ink); border: 1px solid #b89a5c; }
+.theme-werewolf .pv-tour-text h2 { font-family: var(--ww-serif); font-variant: small-caps; letter-spacing: .04em; color: #3b2414; }
+.theme-werewolf .pv-tour-label { font-variant: small-caps; letter-spacing: .04em; color: #3b2414; }
+.theme-werewolf .pv-tour-tagline { color: #5a3d22; }
+.theme-werewolf .pv-tour-dot { color: var(--ww-blood); }
+.theme-werewolf .pv-tour-art { box-shadow: inset 0 0 60px rgba(0,0,0,.5); }
+.theme-werewolf .pv-tour-p-intro .pv-tour-art::before { content: ''; position: absolute; top: 18px; right: 22px; width: 54px; height: 54px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fffbe9, #e6d29a 60%, #b49a5c); box-shadow: 0 0 40px rgba(233, 196, 106, .7); }

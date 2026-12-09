@@ -122,6 +122,18 @@ unchanged.
      `rooms/scores/<token>.json` (the only place that service may write);
      `GET /api/play/<token>/scores` merges the two. Scores are not checked
      against the game, so a determined player could post a fake one.
+   * How to play (`static/js/tour.js`): a tour of a few pages shown over the
+     set-up (or join) screen the first time a browser opens a share link,
+     remembered per link in localStorage (`cgtb.player.tour`; raise
+     `rules.tourVersion` to show it to everyone again). The How to play and
+     Rules buttons open it again; its last link opens the quick reference.
+     Set games get pages built from their settings (sets, the face-up row
+     filling up, actions, Day and Night, hand limit, the end, spirits), so
+     the words follow the options; other games get their written rules on
+     one page. Telemetry: `tourShown`, `tourPage`, `tourClosed` (how, and on
+     which page); before a game starts these are kept and added to its
+     session. Next: animated pictures on each page, and tour text the
+     designer can edit.
 
 ## 5. AI seats
 
