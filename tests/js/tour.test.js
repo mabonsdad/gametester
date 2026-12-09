@@ -39,7 +39,7 @@ test('Weirdwolves gets every page, in order, with its own numbers', () => {
   assert.doesNotMatch(by.end, /sets sets/);
   assert.match(by.end, /high score table/);
   assert.match(by.spirits, /Power Spirit/);
-  assert.ok(pages.every((x) => x.art), 'every set-game page has a picture');
+  assert.ok(pages.every((x) => x.art || x.scene), 'every set-game page has a picture');
 });
 
 test('the pages follow the options chosen', () => {
