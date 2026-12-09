@@ -1473,3 +1473,71 @@ test('Weirdwolves: the bold bot plays whole games with legal moves', () => {
   }
   assert.equal(st.status, 'ended');
 });
+
+// ------------------------------------------------------------------ dropping a card onto another (drag and drop)
+import { dropGroups } from '../../static/js/engine.js';
+
+function hungerDay(seed = 17) {
+  const base = normalizeProject(werewolfProject());
+  const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Hunger Spirit/.test(c.label));
+  const p = applyVariants(base, { spirits: pick });
+  const st = createGame(p, { players: ['A', 'B', 'C'].map((name) => ({ name, controller: 'ai-random' })), seed });
+  const take = (d) => {
+    const c = Object.values(st.cards).find((k) => k.defId === d && k.zone === 'p1.hand') || Object.values(st.cards).find((k) => k.defId === d && !k.zone.startsWith('p1.'));
+    const z = st.zones[c.zone].cards;
+    if (c.zone !== 'p1.hand') { z.splice(z.indexOf(c.uid), 1); st.zones['p1.hand'].cards.push(c.uid); c.zone = 'p1.hand'; }
+    return c.uid;
+  };
+  const toP1 = () => { while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id }); };
+  const lay = (defs) => {
+    toP1();
+    for (const d of defs) apply(p, st, { type: 'move', card: take(d), to: 'day', actor: 'p1' });
+    if (activePlayer(st).id === 'p1') apply(p, st, { type: 'endTurn', actor: 'p1' });
+  };
+  return { p, st, take, toP1, lay };
+}
+const daySets = (p, st) => {
+  const r = zoneTricks(p, st, 'p1.day');
+  return { sets: r.tricks.map((t) => t.label).sort(), lone: r.lone.length };
+};
+
+test('drag and drop: the Cannibal dropped onto a Dinner eats the two Dinners, not the Hunt and the Feast', () => {
+  const { p, st, take, toP1, lay } = hungerDay();
+  for (const g of [['hunter', 'werewolf'], ['vampire', 'werewolf'], ['werewolf'], ['werewolf', 'villager'], ['werewolf', 'villager']]) lay(g);
+  toP1();
+  assert.deepEqual(daySets(p, st), { sets: ['Dinner', 'Dinner', 'Feast', 'Hunt'], lone: 0 });
+  const can = take('cannibal');
+  const r = zoneTricks(p, st, 'p1.day');
+  // Whichever Werewolf it is dropped on, nothing is left alone.
+  for (const t of r.tricks) {
+    const y = t.cards.find((u) => st.cards[u].defId === 'werewolf');
+    const d = dropGroups(p, st, 'p1.day', can, y);
+    assert.equal(d.m.label, 'Banquet');
+    assert.equal(d.o.lone, 0, `dropped on the ${t.label}`);
+    assert.deepEqual(d.broken.filter((b) => b !== 'Dinner'), [], `dropped on the ${t.label}: only Dinners are used`);
+  }
+  const y = r.tricks.find((t) => t.label === 'Dinner').cards.find((u) => st.cards[u].defId === 'werewolf');
+  const d = dropGroups(p, st, 'p1.day', can, y);
+  assert.deepEqual(d.broken, ['Dinner'], 'the Dinner it was dropped on is used up whole; the other one is broken');
+  apply(p, st, { type: 'move', card: can, to: 'day', groups: d.groups, actor: 'p1' });
+  assert.deepEqual(daySets(p, st), { sets: ['Banquet', 'Feast', 'Hunt'], lone: 0 });
+});
+
+test('drag and drop: on any layout, a drop leaves exactly the cards alone that it said it would', () => {
+  const pool = ['villager', 'villager', 'werewolf', 'werewolf', 'werewolf', 'hunter', 'witch', 'vampire', 'sister', 'seer'];
+  for (let seed = 1; seed <= 30; seed++) {
+    const { p, st, take, toP1, lay } = hungerDay(seed);
+    let s = seed;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 4; i++) lay([pool[Math.floor(rnd() * pool.length)], pool[Math.floor(rnd() * pool.length)]]);
+    toP1();
+    const x = take(['cannibal', 'werewolf', 'villager', 'alpha-wolf'][seed % 4]);
+    for (const y of st.zones['p1.day'].cards) {
+      const d = dropGroups(p, st, 'p1.day', x, y);
+      if (!d) continue;
+      const copy = structuredClone(st);
+      apply(p, copy, { type: 'move', card: x, to: 'day', groups: d.groups, actor: 'p1' });
+      assert.equal(daySets(p, copy).lone, d.o.lone, `seed ${seed}: the drop does what it said`);
+    }
+  }
+});

@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, competitors, createGame,
-  describeAutomation, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
+  describeAutomation, dropGroups, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
@@ -19,7 +19,7 @@ import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
-import { bestTrickUsing, matchGroup } from './sets.js';
+import { matchGroup } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
 import { markTourSeen, setsTourPages, showTour, tourKey, tourSeen } from './tour.js';
 
@@ -2100,41 +2100,31 @@ function setTargets(x, from) {
     groups.push([x, y]);
     out.push({ el, option: { label: `${verb} ${cname(x)} with the ${cname(y)}: ${m.label}${note}`, action: action(groups, [src]) } });
   }
-  // Onto any other card: the best set with the two of them, taking the other
-  // cards it needs from lone cards first, then from other sets (a set that
-  // loses a card breaks up and its cards are grouped again). E.g. an Alpha Wolf
-  // onto a Werewolf in a Dinner makes a Pack from the three Dinners' Werewolves.
+  // Onto any other card: a set with the two of them, taking the other cards it
+  // needs from the zone (engine dropGroups: the set that leaves the fewest lone
+  // cards, then the most points; sets that lose a card break up and their cards
+  // are grouped again). E.g. an Alpha Wolf onto a Werewolf in a Dinner makes a
+  // Pack from the three Dinners' Werewolves.
   const taken = new Set(out.map((t) => t.el));
-  const pinnedCards = r.stacks.filter((t) => t.pinned).flatMap((t) => t.cards);
-  const order = [...r.lone, ...stacks.flat().filter((u) => !pinnedCards.includes(u)), ...pinnedCards];
+  const loneNow = r.lone.filter((u) => u !== x).length;
   const build = (y) => {
-    const pool = st.zones[zid].cards.filter((u) => u !== x && u !== y);
-    const pair = valid([x, y]);
-    const more = bestTrickUsing(C, pool.map(defOf), [defOf(x), defOf(y)]);
-    const m = !more || (pair && pair.points >= more.points) ? pair : more;
-    if (!m) return null;
-    const need = m.defIds.slice();
-    for (const d of [defOf(x), defOf(y)]) need.splice(need.indexOf(d), 1);
-    const set = [x, y];
-    for (const d of need) set.push(order.find((u) => u !== x && u !== y && !set.includes(u) && defOf(u) === d));
-    if (set.some((u) => !u)) return null;
-    const broken = [];
-    const groups = [];
-    stacks.forEach((g, i) => {
-      if (!g.some((u) => set.includes(u))) { if (r.stacks[i].pinned) groups.push(g.slice()); return; }
-      if (g.every((u) => set.includes(u))) return;
-      broken.push(r.stacks[i].label);
-      const rest = g.filter((u) => !set.includes(u));
-      if (r.stacks[i].pinned && valid(rest)) groups.push(rest);
-    });
-    groups.push(set);
-    const n = broken.length;
+    const d = dropGroups(game, st, zid, x, y);
+    if (!d) return null;
+    const n = d.broken.length;
+    const more = d.o.lone - loneNow;
+    const notes = [
+      n ? `breaks up ${n === 1 ? `the ${d.broken[0]}` : `${n} sets: ${d.broken.join(', ')}`}` : '',
+      more > 0 ? `leaves ${more === 1 ? 'a card' : `${more} cards`} on ${more === 1 ? 'its' : 'their'} own` : '',
+    ].filter(Boolean);
     return {
-      label: `${verb} ${cname(x)} to make a ${m.label}: ${set.map(cname).join(' + ')}${n ? ` (breaks up ${n === 1 ? `the ${broken[0]}` : `${n} sets: ${broken.join(', ')}`})` : ''}`,
-      action: fromHand ? { type: 'move', card: x, to: zid, groups } : { type: 'arrange', zone: zid, groups },
-      points: m.points,
+      label: `${verb} ${cname(x)} to make a ${d.m.label}: ${d.set.map(cname).join(' + ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+      action: fromHand ? { type: 'move', card: x, to: zid, groups: d.groups } : { type: 'arrange', zone: zid, groups: d.groups },
+      lone: d.o.lone,
+      points: d.o.points,
     };
   };
+  // Of two drops, the one that leaves fewer cards alone, then more points.
+  const better = (a, b) => !b || a.lone < b.lone || (a.lone === b.lone && a.points > b.points);
   // Each card, and each set as a whole (the best set with any of its cards, for
   // a drop between or on cards that cannot make one).
   const bestIn = new Map();
@@ -2147,7 +2137,7 @@ function setTargets(x, from) {
     const option = build(y);
     if (!option) continue;
     out.push({ el, option });
-    if (groupEl && !(bestIn.get(groupEl)?.points >= option.points)) bestIn.set(groupEl, option);
+    if (groupEl && better(option, bestIn.get(groupEl))) bestIn.set(groupEl, option);
   }
   for (const [el, option] of bestIn) out.push({ el, option });
   // Out of its set, onto empty space in the zone: left alone.
