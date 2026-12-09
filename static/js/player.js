@@ -21,6 +21,7 @@ import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
 import { bestTrickUsing, matchGroup } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
+import { markTourSeen, setsTourPages, showTour, tourKey, tourSeen } from './tour.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -111,6 +112,7 @@ async function boot() {
   document.title = base.name;
   theme = applyTheme(base);
   welcome();
+  if (!tourSeen(tourKeyNow(), base)) openTour(base, 'first');
 }
 
 // A share link's game (also how an online room's players get its rules and pictures).
@@ -292,7 +294,7 @@ function welcome() {
       h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name),
         intro ? h('p', { class: 'pv-tagline' }, intro)
           : [theme.tagline ? h('p', { class: 'pv-tagline' }, theme.tagline) : null, base.description ? h('p', { class: 'muted' }, base.description) : null])),
-      h('details', { class: 'pv-howto', open: true }, h('summary', {}, 'How to play'), isSets(base) ? quickRules(base, { brief: true }) : rulesContent(base, true)),
+      h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'welcome') }, '? How to play')),
       h('div', { class: 'pv-form' },
         modeBox,
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'), seatBox,
@@ -558,12 +560,13 @@ function joinScreen(lob) {
   draw();
   app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room' },
     ...roomHeader(lob, 'You have been invited to an online game'),
-    h('details', { class: 'pv-howto' }, h('summary', {}, 'How to play'), isSets(base) ? quickRules(base, { brief: true }) : rulesContent(base, true)),
+    h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'join') }, '? How to play')),
     h('div', { class: 'pv-form' },
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Your name'), nameIn),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, open.length > 1 ? 'Choose a free seat' : 'Players'), seatsBox),
       problem, btn))));
   nameIn.focus();
+  if (!tourSeen(tourKeyNow(), base)) openTour(base, 'join');
 }
 
 // The waiting area: who is here, ready ticks; the host fills the seats and starts.
@@ -759,7 +762,7 @@ function start() {
     created: Date.now(),
     source: { kind: shareInfo ? 'share' : 'player', via: shareInfo?.label || 'test bench', playerName: choices.name },
     options: { opponents: n - 1, seats: seatsText, choices: picksText },
-    telemetry: [],
+    telemetry: preTele.splice(0),
     state: st,
   };
   tele('start', { opponents: n - 1, seats: seatsText, choices: picksText, viewport: `${innerWidth}x${innerHeight}`, browser: navigator.userAgent });
@@ -772,8 +775,12 @@ function start() {
   if (st.powers) showSpirits(HUMAN, true);
 }
 
+// What happens before a game starts (the tour) is kept and added to its record.
+let preTele = [];
 function tele(type, data = {}) {
-  session?.telemetry.push({ t: Date.now(), turn: st?.turn.number, type, ...data });
+  const e = { t: Date.now(), turn: st?.turn.number, type, ...data };
+  if (session && st) session.telemetry.push(e);
+  else preTele = [...preTele, e].slice(-60);
 }
 
 function save(now = false) {
@@ -1130,7 +1137,7 @@ function burgerMenu() {
       h('button', { class: `btn ${cheatOpen ? 'primary' : ''}`, onclick: close(() => { cheatOpen = !cheatOpen; if (cheatOpen) tele('cheatOpened'); }) }, '📜 Sets & scores'),
       h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
         `📖 ${theme.feedTitle}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
-      h('button', { class: 'btn', onclick: close(showRules) }, '? Rules'),
+      h('button', { class: 'btn', onclick: close(openRules) }, '? Rules'),
       isSets(game) ? h('button', { class: 'btn', onclick: close(toggleSetLayout), title: 'How your sets are laid out on the table' }, setLayout() === 'vertical' ? '↔ Lay sets side by side' : '↕ Stack sets in piles') : null,
       room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, '🚪 Leave the online game') : [
         h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
@@ -1153,7 +1160,7 @@ function topBar() {
     h('div', { class: 'pv-top-btns' },
       isSets(game) ? h('button', { class: `btn small ${cheatOpen ? 'primary' : ''}`, onclick: toggleCheat, title: 'Which cards make which sets, and what they score' }, '📜 Sets') : null,
       feedButton(),
-      h('button', { class: 'btn small', onclick: showRules, title: 'Rules' }, '? Rules'),
+      h('button', { class: 'btn small', onclick: openRules, title: 'Rules' }, '? Rules'),
       h('button', { class: 'btn small', onclick: menu, title: 'Menu' }, '☰')));
 }
 
@@ -2298,41 +2305,65 @@ app.addEventListener('click', (e) => {
 }, true);
 
 // ================================================================ dialogs
-function showRules() {
+// ================================================================ how to play
+// The tour (tour.js) is shown once per share link in this browser, before the
+// first game; the How to play and Rules buttons open it again.
+const tourKeyNow = () => tourKey(base, shareInfo ? api.shareToken() : null);
+function openTour(project = game || base, from = 'menu') {
+  const inGame = !!st && from === 'menu';
+  const pages = isSets(project)
+    ? setsTourPages(project, { highScores: !!shareInfo, inGame })
+    : [{ id: 'rules', title: `How to play ${project.name}`, art: null, text: rulesContent(project, true) }];
+  showTour({
+    label: `How to play ${project.name}`,
+    pages,
+    finish: inGame ? 'Back to the game' : from === 'join' ? 'Join the game ▶' : 'Set up a game ▶',
+    extra: isSets(project) ? { label: '📜 Quick reference: every set, card and rule', onClick: () => showRules(project) } : null,
+    onClose: () => markTourSeen(tourKeyNow(), base),
+    tele: (type, d) => tele(type, { ...d, from }),
+  });
+}
+// The Rules buttons in a game: the tour for set games, the written rules otherwise.
+function openRules() {
+  if (isSets(game)) openTour(game, 'menu');
+  else showRules();
+}
+
+function showRules(project = game) {
   tele('rulesOpened');
-  const cardTypes = game.cards.filter((c) => c.rules || c.stats?.effect);
-  const options = session?.options?.choices && Object.keys(session.options.choices).length ? session.options.choices : null;
+  const cardTypes = project.cards.filter((c) => c.rules || c.stats?.effect);
+  const options = st && session?.options?.choices && Object.keys(session.options.choices).length ? session.options.choices : null;
   const cardList = cardTypes.length ? h('div', { class: 'pv-cardlist' }, cardTypes.map((c) => h('div', { class: 'pv-cardrow' }, cardFace(c, { size: 64 }), h('div', {}, h('b', {}, c.name), h('p', { class: 'small' }, c.rules || c.description))))) : null;
-  if (!isSets(game)) {
-    modal(`${game.name}: rules`, h('div', {},
-      rulesContent(game),
+  if (!isSets(project)) {
+    modal(`${project.name}: rules`, h('div', {},
+      rulesContent(project),
       options ? [h('h4', {}, 'Options in this game'), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${k}: ${v}`)))] : null,
       cardList ? [h('h4', {}, 'Special cards'), cardList] : null),
-    [{ label: 'Back to the game', kind: 'primary' }], { wide: true });
+    [{ label: st ? 'Back to the game' : 'Close', kind: 'primary' }], { wide: true });
     return;
   }
   // Set games: styled like the spirit and results windows.
-  const back = game.cardBack || {};
-  const pw = st && playerPower(game, st, HUMAN);
+  const back = project.cardBack || {};
+  const pw = st && playerPower(project, st, HUMAN);
   const body = h('div', { class: 'pv-res pv-rules-window' },
     h('div', { class: 'pv-res-hero', style: { '--spirit': back.color || '#3b2a4a', '--art': back.image ? `url("${absUrl(back.image)}")` : 'none' } },
-      cardBack(game, { size: 72, extraClass: 'pv-res-card' }),
+      cardBack(project, { size: 72, extraClass: 'pv-res-card' }),
       h('div', { class: 'pv-res-head' },
         h('div', { class: 'pv-res-meta' }, 'How to play'),
-        h('div', { class: 'pv-res-title' }, game.name),
+        h('div', { class: 'pv-res-title' }, project.name),
         theme?.tagline ? h('div', { class: 'pv-res-sub' }, theme.tagline) : null)),
     h('div', { class: 'pv-rules-body' },
-      quickRules(game, { C: st ? setsCompiled(game, st, HUMAN) : null, pw }),
+      quickRules(project, { C: st ? setsCompiled(project, st, HUMAN) : null, pw }),
       st?.powers ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Every spirit in this game'), spiritsSection()) : null,
       cardList ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Every card'), cardList) : null,
       options ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Options in this game'), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${k}: ${v}`)))) : null));
-  const dlg = modal(`${game.name}: rules`, body, [{ label: 'Back to the game', kind: 'primary' }], { wide: true });
+  const dlg = modal(`${project.name}: rules`, body, [{ label: st ? 'Back to the game' : 'Close', kind: 'primary' }], { wide: true });
   dlg.el.classList.add('pv-modal', 'pv-results-modal', 'pv-rules-modal');
 }
 
 function menu() {
   modal('Menu', h('div', { class: 'stack' },
-    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); showRules(); } }, 'Rules'),
+    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); openRules(); } }, 'Rules'),
     room ? h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); leaveRoom(); } }, 'Leave the online game') : [
       h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('restart'); save(true); start(); } }, 'Restart with the same options'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('quit'); save(true); st = null; welcome(); } }, 'Change options / quit')]),
@@ -2436,7 +2467,7 @@ function confetti() {
 
 // ================================================================ keyboard
 document.addEventListener('keydown', (e) => {
-  if (!st || document.querySelector('.modal-overlay')) return;
+  if (!st || document.querySelector('.modal-overlay, .pv-tour')) return;
   if ((e.key === 'Enter' || e.key === ' ') && st.pending) { e.preventDefault(); continuePlay(); }
 });
 
