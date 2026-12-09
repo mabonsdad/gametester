@@ -15,7 +15,7 @@
 
 import { END_AT, ENFORCE, SCORE_EVENTS, SCORE_WHO, zoneDef } from './model.js';
 import { run as runExpr } from './expr.js';
-import { assignCards, bestTrickUsing, bestTrickWith, bestTricks, compileSets, matchGroup } from './sets.js';
+import { assignCards, bestTrickUsing, bestTrickWith, bestTricks, compileSets, matchGroup, tricksUsing } from './sets.js';
 
 // ------------------------------------------------------------------ RNG
 function rand(st) {
@@ -1412,6 +1412,70 @@ function pinsInTheWay(project, st, zid, final = false, add = null) {
   if (final) return alt.total > curPts;
   // Either the grouping the cards would get, or the one with the fewest lone cards.
   return [alt, bestTricks(setsC(project, st, zid), all, 'cover')].some((b) => used(b) >= curUsed && b.total >= curPts && (used(b) > curUsed || b.total > curPts));
+}
+
+// What a zone would hold with these groups arranged by hand and the rest of
+// its cards (and `add`, a card about to join it) grouped automatically.
+// -> { lone, points } | null (a group that is not a set)
+export function groupsOutcome(project, st, zid, groups, add = null) {
+  const C = setsC(project, st, zid);
+  const defOf = (u) => st.cards[u].defId;
+  const pins = groups.map((g) => matchGroup(C, g.map(defOf)));
+  if (pins.some((m) => !m)) return null;
+  const inGroups = new Set(groups.flat());
+  const cards = st.zones[zid].cards.includes(add) || !add ? st.zones[zid].cards : [...st.zones[zid].cards, add];
+  const rest = cards.filter((u) => !inGroups.has(u)).map(defOf);
+  const b = groupPick(project, st, zid, rest, false);
+  const used = b.tricks.reduce((a, t) => a + t.defIds.length, 0);
+  const sig = (id, ids) => `${id}:${ids.slice().sort().join(',')}`;
+  const sets = [...pins.map((m) => sig(m.id, m.defIds)), ...b.tricks.map((t) => sig(t.id, t.defIds))];
+  return { lone: rest.length - used, points: pins.reduce((a, m) => a + m.points, 0) + b.total, sets, sig };
+}
+
+// Dropping card x (from the hand, or from this zone) onto card y in the zone:
+// of every set holding both, the one that leaves the fewest lone cards in the
+// zone, then the most points - not simply the best-scoring set. (A Cannibal
+// dropped on a Dinner takes the two Dinners for a Banquet, not every
+// Werewolf, which would break up the Hunt and the Feast and leave their
+// cards lone.) Other cards it needs come from lone cards first, then from
+// sets made automatically, then from sets arranged by hand.
+// -> { m: the set, set: its cards, groups: the zone's arranged groups after,
+//      broken: labels of the sets it breaks up } | null
+export function dropGroups(project, st, zid, x, y) {
+  const C = setsC(project, st, zid);
+  const defOf = (u) => st.cards[u].defId;
+  const r = zoneTricks(project, st, zid);
+  const order = [...r.lone, ...r.stacks.filter((t) => !t.pinned).flatMap((t) => t.cards), ...r.stacks.filter((t) => t.pinned).flatMap((t) => t.cards)];
+  const pool = st.zones[zid].cards.filter((u) => u !== x && u !== y);
+  const two = [defOf(x), defOf(y)];
+  const cands = [matchGroup(C, two), ...tricksUsing(C, pool.map(defOf), two)].filter(Boolean);
+  let best = null;
+  for (const m of cands) {
+    const need = m.defIds.slice();
+    for (const d of two) need.splice(need.indexOf(d), 1);
+    const set = [x, y];
+    for (const d of need) set.push(order.find((u) => u !== x && u !== y && !set.includes(u) && defOf(u) === d));
+    if (set.some((u) => !u)) continue;
+    const groups = [];
+    for (const t of r.stacks) {
+      if (!t.cards.some((u) => set.includes(u))) { if (t.pinned) groups.push(t.cards.slice()); continue; }
+      const rest = t.cards.filter((u) => !set.includes(u));
+      if (t.pinned && rest.length && matchGroup(C, rest.map(defOf))) groups.push(rest);
+    }
+    groups.push(set);
+    const o = groupsOutcome(project, st, zid, groups, x);
+    if (!o) continue;
+    // The sets that are gone afterwards (the others may swap cards but look the same).
+    const left = o.sets.slice();
+    const broken = [];
+    for (const t of r.stacks) {
+      const i = left.indexOf(o.sig(t.id, t.cards.map(defOf)));
+      if (i >= 0) left.splice(i, 1);
+      else if (!t.cards.every((u) => set.includes(u))) broken.push(t.label);
+    }
+    if (!best || o.lone < best.o.lone || (o.lone === best.o.lone && o.points > best.o.points)) best = { m, set, groups, broken, o };
+  }
+  return best;
 }
 
 function addStack(st, zid, cards) {

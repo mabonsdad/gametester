@@ -298,6 +298,31 @@ export function matchGroup(C, defIds) {
   return best;
 }
 
+// Every combo (each mix of card types once) that uses ALL of `extras`
+// together with some of `pool` - at least one. -> [{ id, label, defIds, points }]
+export function tricksUsing(C, pool, extras, limit = 200) {
+  if (!extras.length) return [];
+  const { types, idx, counts, combos } = prepare(C, [...pool, ...extras]);
+  const need = {};
+  for (const d of extras) need[d] = (need[d] || 0) + 1;
+  const must = idx.get(extras[0]);
+  const out = new Map();
+  for (const x of combos) {
+    forEachFill(x.slots, counts, must, (chosen) => {
+      if (out.size >= limit) return;
+      const defIds = chosen.map((i) => types[i]);
+      const have = {};
+      for (const d of defIds) have[d] = (have[d] || 0) + 1;
+      if (Object.entries(need).some(([d, n]) => (have[d] || 0) < n)) return;
+      if (defIds.length <= extras.length) return;
+      const pts = C.pointsOf(x.cb, defIds);
+      const key = `${x.cb.id}:${defIds.slice().sort().join(',')}`;
+      if ((pts > 0 || x.cb.scoreless) && !out.has(key)) out.set(key, { id: x.cb.id, label: x.cb.label, defIds, points: pts });
+    });
+  }
+  return [...out.values()];
+}
+
 // The most valuable single combo that uses ALL of `extras` together with some
 // of `pool` - at least one - (cards put into another player's zone to complete
 // a trick there).
