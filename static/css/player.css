@@ -878,7 +878,6 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* the pictures */
 .pv-tour-card { box-shadow: 0 4px 12px rgba(0,0,0,.45); }
 .pv-tour-cards { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
-.pv-tour-card.new { box-shadow: 0 0 0 3px #f2c14e, 0 4px 12px rgba(0,0,0,.45); }
 .pv-tour-fan { display: flex; align-items: center; justify-content: center; --cw: 74px; padding-top: 10px; }
 .pv-tour-fan .pv-tour-card { margin: 0 -14px; transform-origin: 50% 120%; }
 .pv-tour-fan .pv-tour-card:nth-child(1) { transform: rotate(-24deg) translateY(10px); }
@@ -887,42 +886,11 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-tour-fan .pv-tour-card:nth-child(4) { transform: rotate(5deg); }
 .pv-tour-fan .pv-tour-card:nth-child(5) { transform: rotate(14deg) translateY(2px); }
 .pv-tour-fan .pv-tour-card:nth-child(6) { transform: rotate(24deg) translateY(10px); }
-.pv-tour-sets { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.pv-tour-set { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.pv-tour-set.lone { margin-top: 6px; opacity: .8; }
-.pv-tour-tag { display: flex; align-items: center; gap: 6px; font-size: 14px; }
-.pv-tour-pts { min-width: 24px; padding: 1px 7px; border-radius: 999px; background: #f2c14e; color: #2b1d05; font-weight: 800; text-align: center; font-size: 13px; }
-.pv-tour-set.lone .pv-tour-pts { background: rgba(255,255,255,.25); color: inherit; }
-.pv-tour-grow { font-size: 13px; color: #ffe39a; font-weight: 700; }
-.pv-tour-ramp { display: flex; flex-direction: column; gap: 8px; --cw: 40px; }
-.pv-tour-ramp-row { display: flex; align-items: center; gap: 10px; }
-.pv-tour-ramp-row .pv-tour-cards { justify-content: flex-start; flex-wrap: nowrap; }
-.pv-tour-ramp-who { width: 52px; font-size: 13px; opacity: .85; text-align: right; }
 .pv-tour-acts { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 320px; }
 .pv-tour-act { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
 .pv-tour-act > div { display: flex; flex-direction: column; font-size: 13px; line-height: 1.3; }
 .pv-tour-act b { font-size: 16px; }
 .pv-tour-ico { font-size: 26px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #f2c14e; color: #2b1d05; flex: none; }
-.pv-tour-zones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; --cw: 44px; }
-.pv-tour-zone { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px; border-radius: 12px; }
-.pv-tour-zone.day { background: rgba(255, 214, 120, .18); border: 1px solid rgba(255, 214, 120, .45); }
-.pv-tour-zone.night { background: rgba(120, 140, 255, .14); border: 1px solid rgba(160, 175, 255, .35); }
-.pv-tour-zone-head { display: flex; align-items: center; gap: 6px; font-size: 14px; }
-.pv-tour-mult { padding: 1px 7px; border-radius: 999px; background: #f2c14e; color: #2b1d05; font-weight: 800; font-size: 13px; }
-.pv-tour-zone .pv-tour-cards { gap: 4px; }
-.pv-tour-cards.lone { flex-direction: column; gap: 4px; }
-.pv-tour-card.at-risk { box-shadow: 0 0 0 3px #e0524f, 0 4px 12px rgba(0,0,0,.45); }
-.pv-tour-risk, .pv-tour-safe { font-size: 12px; opacity: .9; }
-.pv-tour-risk { color: #ffb4a8; }
-.pv-tour-limit { display: flex; flex-direction: column; align-items: center; gap: 10px; --cw: 40px; }
-.pv-tour-hand { display: flex; }
-.pv-tour-hand .pv-tour-card + .pv-tour-card { margin-left: -8px; }
-.pv-tour-hand .pv-tour-card.extra { transform: translateY(-10px); box-shadow: 0 0 0 3px #e0524f, 0 4px 12px rgba(0,0,0,.45); }
-.pv-tour-arrow { font-size: 13px; color: #ffe39a; font-weight: 700; }
-.pv-tour-cards.row { flex-wrap: nowrap; align-items: flex-end; }
-.pv-tour-pile { position: relative; padding: 0 10px 12px 0; }
-.pv-tour-pile .pv-tour-card.on { position: absolute; left: 5px; top: 5px; }
-.pv-tour-pile .pv-tour-card.on.two { left: 10px; top: 10px; }
 .pv-tour-tally { width: 100%; max-width: 330px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .pv-tour-tally-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto 36px; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.1); }
 .pv-tour-tally-row b { text-align: right; font-size: 16px; }
@@ -932,14 +900,88 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-tour-spirits { display: grid; grid-template-columns: repeat(4, auto); gap: 10px 8px; --cw: 50px; justify-content: center; }
 .pv-tour-spirit { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; text-align: center; max-width: 72px; line-height: 1.15; }
 
+/* moving pictures (scenes): the game's own sets, lone cards and piles */
+.pv-tour-page.has-scene .pv-tour-art { padding: 12px; place-items: stretch; }
+.pv-tour-scene { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.pv-tour-cap { min-height: 2.6em; display: flex; align-items: center; justify-content: center; text-align: center; max-width: 100%; padding: 4px 12px; border-radius: 12px;
+  background: rgba(0,0,0,.35); color: #ffe9b0; font-size: 13.5px; line-height: 1.3; }
+.pv-tour-cap b { color: #fff3d0; }
+.pv-tour-players { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.pv-tour-who { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 4px; border-radius: 999px; font-size: 12.5px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); transition: background .3s, color .3s, box-shadow .3s; }
+.pv-tour-who.on { background: #f2c14e; color: #2b1d05; font-weight: 700; box-shadow: 0 0 14px rgba(242,193,78,.6); }
+.pv-tour-av { font-size: 15px; line-height: 1; }
+.pv-tour-under { font-size: 11px; opacity: .7; text-align: center; margin-top: 2px; }
+.pv-tour-flying { position: absolute; left: 0; top: 0; z-index: 5; }
+.pv-tour-table.pv-table { flex: none; min-height: 0; width: fit-content; max-width: 100%; padding: 10px 14px 6px; gap: 4px; }
+.pv-tour-table .pv-zones { flex-wrap: nowrap; gap: 14px; align-items: flex-start; }
+.pv-tour-table .pv-role-market { flex-basis: auto; order: 0; }
+.pv-tour-table .pv-zone { gap: 2px; }
+.pv-tour-table .pv-zone-cards { flex-wrap: nowrap; gap: 6px; min-height: 0; }
+.pv-tour-table .pv-pile { position: relative; }
+.pv-tour-slot { position: relative; width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .07); outline: 2px dashed rgba(255,255,255,.3); outline-offset: -2px; }
+.pv-tour-slot > .card { position: absolute; left: 0; top: 0; }
+.pv-tour-slot[data-k]:empty::after { content: 'turn ' attr(data-k); position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; opacity: .55; text-align: center; }
+.pv-tour-handwrap { display: flex; flex-direction: column; align-items: center; }
+.pv-tour-handrow { display: flex; gap: 5px; min-height: calc(var(--cw) * 1.4); padding: 4px; border-radius: 10px; }
+.pv-tour-handrow.tight .card + .card { margin-left: calc(var(--cw) * -.22); }
+.pv-tour-handrow .card { box-shadow: 0 0 0 2px rgba(242,193,78,.7), 0 4px 10px rgba(0,0,0,.45); }
+.pv-tour-handrow.pv-tour-over { outline: 3px solid #ff5a5a; outline-offset: 2px; animation: pv-limit-flash .9s ease-in-out infinite; }
+.pv-tour-handrow .card.pv-tour-extra-card { translate: 0 -10px; box-shadow: 0 0 0 3px #ff5a5a, 0 4px 12px rgba(0,0,0,.45); }
+.pv-tour-art .pv-my-zone { min-height: 0; min-width: 150px; padding: 6px 8px; }
+.pv-tour-art .pv-my-zone .pv-zone-label { font-size: 12px; }
+.pv-tour-art .pv-sets { min-height: calc(var(--cw) * 1.4 + 18px); justify-content: center; }
+.pv-tour-art .pv-tg.pv-tour-side .pv-tg-cards > .card + .card { margin-left: 4px !important; margin-top: 0 !important; }
+.pv-tour-art .pv-sets.vertical .pv-tg.pv-tour-side .pv-tg-cards { flex-direction: row; }
+.pv-tour-zonepair { display: flex; gap: 8px; align-items: stretch; justify-content: center; max-width: 100%; }
+.pv-tour-zonepair .pv-my-zone { min-width: 0; }
+.pv-tour-flash { animation: pv-tour-flash 1.1s ease-out; }
+.pv-tour-flash.red { animation-name: pv-tour-flash-red; }
+@keyframes pv-tour-flash { 0% { box-shadow: 0 0 0 3px #f2c14e, 0 0 26px rgba(242,193,78,.9); } 100% { box-shadow: 0 0 0 0 rgba(242,193,78,0); } }
+@keyframes pv-tour-flash-red { 0% { box-shadow: 0 0 0 3px #ff6b5d, 0 0 26px rgba(255,107,93,.85); } 100% { box-shadow: 0 0 0 0 rgba(255,107,93,0); } }
+.pv-tour-zoomed { z-index: 8; }
+.pv-tour-dim { position: absolute; inset: 0; z-index: 7; background: rgba(5,6,16,.6); }
+.pv-tour-note { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 9; padding: 8px 12px; border-radius: 10px; text-align: center; font-size: 14px; line-height: 1.35;
+  background: #fff7e0; color: #2b2116; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.pv-tour-ring::after { content: ''; position: absolute; left: 5%; right: 5%; bottom: 6%; height: 18%; border-radius: 4px; border: 1px solid #f2c14e; box-shadow: 0 0 6px 1px rgba(242,193,78,.9), inset 0 0 6px rgba(242,193,78,.6); animation: pv-fade .3s ease-out; }
+.pv-tour-tally-set { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-tour-tally-cards { display: flex; gap: 2px; --cw: 28px; }
+.pv-tour-tally-cards .card { box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.pv-tour-hide { visibility: hidden; }
+.pv-tour-art .pv-tg-label { white-space: normal; text-align: center; max-width: calc(var(--cw) * 2.6); line-height: 1.2; }
+.pv-tour-s-ramp, .pv-tour-s-limit { --cw: 62px; }
+.pv-tour-s-zones { --cw: 50px; }
+.pv-tour-s-end .pv-tour-tally { max-width: 360px; }
+/* the still pictures come in */
+.pv-tour-page.in .pv-tour-fan .pv-tour-card { animation: pv-tour-deal .55s cubic-bezier(.3,.7,.3,1) both; }
+.pv-tour-page.in .pv-tour-fan .pv-tour-card:nth-child(2) { animation-delay: .08s; }
+.pv-tour-page.in .pv-tour-fan .pv-tour-card:nth-child(3) { animation-delay: .16s; }
+.pv-tour-page.in .pv-tour-fan .pv-tour-card:nth-child(4) { animation-delay: .24s; }
+.pv-tour-page.in .pv-tour-fan .pv-tour-card:nth-child(5) { animation-delay: .32s; }
+.pv-tour-page.in .pv-tour-fan .pv-tour-card:nth-child(6) { animation-delay: .4s; }
+@keyframes pv-tour-deal { from { translate: 0 80px; opacity: 0; } }
+.pv-tour-page.in .pv-tour-act { animation: pv-tour-act 4.5s ease-in-out infinite; }
+.pv-tour-page.in .pv-tour-act:nth-child(2) { animation-delay: 1.5s; }
+.pv-tour-page.in .pv-tour-act:nth-child(3) { animation-delay: 3s; }
+@keyframes pv-tour-act { 0%, 33%, 100% { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.18); scale: 1; } 8%, 25% { background: rgba(242,193,78,.25); border-color: #f2c14e; scale: 1.04; } }
+.pv-tour-page.in .pv-tour-spirit { animation: pv-tour-pop .4s ease-out both; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(2) { animation-delay: .07s; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(3) { animation-delay: .14s; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(4) { animation-delay: .21s; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(5) { animation-delay: .28s; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(6) { animation-delay: .35s; }
+.pv-tour-page.in .pv-tour-spirit:nth-child(n+7) { animation-delay: .42s; }
+@keyframes pv-tour-pop { from { scale: .6; opacity: 0; } }
+
 /* a page coming in */
 .pv-tour-page.in .pv-tour-text > * { animation: pv-tour-up .35s ease-out both; }
 .pv-tour-page.in .pv-tour-words { animation-delay: .06s; }
-.pv-tour-page.in .pv-tour-art > * { animation: pv-tour-fade .4s ease-out both; }
+.pv-tour-page.in:not(.has-scene) .pv-tour-art > * { animation: pv-tour-fade .4s ease-out both; }
 @keyframes pv-tour-up { from { opacity: 0; transform: translateY(8px); } }
 @keyframes pv-tour-fade { from { opacity: 0; transform: scale(.96); } }
 @media (prefers-reduced-motion: reduce) {
-  .pv-tour-page.in .pv-tour-text > *, .pv-tour-page.in .pv-tour-art > * { animation: none; }
+  .pv-tour-page.in .pv-tour-text > *, .pv-tour-page.in .pv-tour-art > *, .pv-tour-page.in .pv-tour-fan .pv-tour-card,
+  .pv-tour-page.in .pv-tour-act, .pv-tour-page.in .pv-tour-spirit, .pv-tour-flash, .pv-tour-handrow.pv-tour-over { animation: none; }
 }
 
 /* phones: the picture on top, the words below */
@@ -948,8 +990,11 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-tour-box { width: 100%; height: 100%; height: 100dvh; border-radius: 0; }
   .pv-tour-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .pv-tour-art { padding: 14px 12px; min-height: 200px; --cw: 48px; }
+  .pv-tour-page.has-scene .pv-tour-art { height: 380px; padding: 8px; }
+  .pv-tour-s-ramp, .pv-tour-s-limit { --cw: 50px; }
+  .pv-tour-s-zones { --cw: 42px; }
+  .pv-tour-cap { font-size: 12.5px; }
   .pv-tour-fan { --cw: 62px; }
-  .pv-tour-zones { --cw: 38px; }
   .pv-tour-spirits { --cw: 42px; grid-template-columns: repeat(4, auto); }
   .pv-tour-text { padding: 14px 16px; font-size: 15px; }
   .pv-tour-text h2 { font-size: 21px; }

@@ -132,8 +132,11 @@ unchanged.
      the words follow the options; other games get their written rules on
      one page. Telemetry: `tourShown`, `tourPage`, `tourClosed` (how, and on
      which page); before a game starts these are kept and added to its
-     session. Next: animated pictures on each page, and tour text the
-     designer can edit.
+     session. The sets, draw piles, Day and Night, discard and end pages
+     have moving pictures (a scene: built, played step by step with Web
+     Animations, rested on and replayed; reduced motion shows the last
+     frame) drawn with the game's own classes for sets, lone cards and
+     covered piles. Next: tour text the designer can edit.
 
 ## 5. AI seats
 
