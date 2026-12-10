@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, competitors, createGame,
-  describeAutomation, dropGroups, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled,
+  describeAutomation, dropGroups, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
@@ -198,7 +198,7 @@ function welcome() {
   const lookOf = (i) => (hoods ? seatLook(base, seats[i].spirit, placeOf(i)) : null);
   let openSpirit = -1; // the seat whose spirit choices are open
   const spiritLabel = (id) => (id === 'random' ? ['✨', 'Random spirit'] : id === 'none' || !id ? [null, 'No spirit'] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
-  const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(base.cards.find((c) => c.id === x.card)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
+  const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(spiritDef(base, x)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
   const drawSeats = () => {
     let ai = 0;
     const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
@@ -491,7 +491,7 @@ function hoodChip(project, i) {
 // A seat's picture and colour, from its spirit (an id, or 'random' / 'none').
 function seatLook(project, spiritId, i) {
   const sp = (setsCfg(project).powers?.list || []).find((x) => x.id === spiritId);
-  const card = sp && project.cards.find((c) => c.id === sp.card);
+  const card = sp && spiritDef(project, sp);
   return card ? { icon: defChip(card), colour: card.color } : { icon: hoodChip(project, i), colour: `hsl(${hoodHue(i)} 45% 48%)` };
 }
 
@@ -1180,7 +1180,7 @@ function opponent(p, winners) {
   // card instead, and points (Night sets are secret) only once the game ends.
   const sets = isSets(game);
   const pw = sets ? playerPower(game, st, p.id) : null;
-  const face = pw ? h('button', { class: 'pv-opp-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `${p.name}'s spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, defChip(game.cards.find((c) => c.id === pw.card)))
+  const face = pw ? h('button', { class: 'pv-opp-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `${p.name}'s spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, defChip(spiritDef(game, pw)))
     : sets ? (usesHoods(game) ? h('span', { class: 'pv-opp-face' }, hoodChip(game, p.seat)) : null) : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
   const said = bubbles[p.id] || '';
   return h('div', { class: `pv-opp ${active ? 'turn' : ''} ${thinking === p.id ? 'thinking' : ''} ${partner ? 'partner' : ''}` },
@@ -1230,14 +1230,14 @@ function spiritChip(pid, { icon = true } = {}) {
   return h('button', {
     class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
     onclick: (e) => { e.stopPropagation(); showSpirits(pid); },
-  }, icon ? defChip(game.cards.find((c) => c.id === pw.card)) : null, h('span', {}, pw.name));
+  }, icon ? defChip(spiritDef(game, pw)) : null, h('span', {}, pw.name));
 }
 
 // Your picture in a set game: your spirit's card (tap for its power), or the
 // card back when you have no spirit.
 function myFace() {
   const pw = st && playerPower(game, st, HUMAN);
-  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `Your spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(game.cards.find((c) => c.id === pw.card)));
+  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `Your spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(spiritDef(game, pw)));
   const b = game.cardBack || {};
   return h('span', { class: 'pv-opp-face pv-me-face' }, b.thumb ? hoodChip(game, player(st, HUMAN).seat) : h('span', { class: 'pv-chipcard', style: { background: b.color || '#2d4f7c' } }));
 }
@@ -1248,7 +1248,7 @@ function showSpirits(first = HUMAN, starting = false) {
   if (!st?.powers) return;
   const pw = playerPower(game, st, first);
   if (!pw) return;
-  const cardOf = (x) => game.cards.find((c) => c.id === x.card);
+  const cardOf = (x) => spiritDef(game, x);
   const sc = cardOf(pw);
   const mine = first === HUMAN;
   const others = st.players.map((x) => x.id).filter((x) => x !== first).map((id) => ({ id, pw: playerPower(game, st, id) })).filter((x) => x.pw);
@@ -1279,7 +1279,7 @@ function spiritsSection() {
     h('p', { class: 'small muted' }, 'Each player is a spirit with a power over their own sets. To take a set from another player you use your own power.'),
     h('div', { class: 'pv-spirit-list' }, list.map((pw) => {
       const who = holder(pw.id);
-      return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, defChip(game.cards.find((c) => c.id === pw.card)),
+      return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, defChip(spiritDef(game, pw)),
         h('div', {}, h('b', {}, pw.name), who.length ? h('span', { class: 'pv-chip gold' }, who.join(', ')) : null, h('p', { class: 'small' }, pw.text)));
     }))];
 }
@@ -1514,7 +1514,7 @@ function zoneView(zid) {
       el.title = lm?.takeCount ? `Take ${lm.takeCount} cards` : 'Draw a card';
       el.addEventListener('click', () => (isAutomated(game) ? act({ type: 'draw' }) : act({ type: 'draw', from: zid })));
     }
-    // A power that sees the top of the deck (Fortune Spirit): take it like a face-up card.
+    // A power that sees the top of the deck (Foresight Spirit): take it like a face-up card.
     const reserve = drawPile && top && !sel && lm?.options && !lm.discarding && lm.options.some((o) => o.kind === 'take' && o.with === top);
     if (reserve) {
       el.dataset.card = top;
@@ -1962,7 +1962,7 @@ function setsGuide(project, C) {
 
 // A spirit's power, in a box of its own.
 function powerBox(project, pw, title) {
-  const card = project.cards.find((c) => c.id === pw.card);
+  const card = spiritDef(project, pw);
   return h('div', { class: 'pv-power-box', style: { '--spirit': card?.color || '#c9a227' } },
     card ? defChip(card) : null,
     h('div', {}, h('b', {}, title), h('p', {}, pw.text)));
@@ -2404,7 +2404,7 @@ function setsResults(winners, iWon, names) {
   const rows = st.players.map((p) => ({ p, b: setsBreakdown(game, st, p.id) })).sort((x, y) => y.b.total - x.b.total);
   const top = rows.find((r) => winners.includes(r.p.id)) || rows[0];
   const pw = playerPower(game, st, top.p.id);
-  const spiritCard = pw ? game.cards.find((c) => c.id === pw.card) : null;
+  const spiritCard = pw ? spiritDef(game, pw) : null;
   const hue = spiritCard?.color || '#c9a227';
   const art = spiritCard?.image ? `url("${absUrl(spiritCard.image)}")` : 'none';
   const who = (p) => (p.id === HUMAN ? 'You' : p.name);
@@ -2435,7 +2435,7 @@ function setsResults(winners, iWon, names) {
         return h('div', { class: `pv-res-row ${won ? 'won' : ''} ${r.p.id === HUMAN ? 'mine' : ''}` },
           h('div', { class: 'pv-res-rank' }, won ? '👑' : String(i + 1)),
           h('div', { class: 'pv-res-who' },
-            rpw ? defChip(game.cards.find((c) => c.id === rpw.card)) : usesHoods(game) ? hoodChip(game, r.p.seat) : null,
+            rpw ? defChip(spiritDef(game, rpw)) : usesHoods(game) ? hoodChip(game, r.p.seat) : null,
             h('div', {}, h('b', {}, who(r.p)), rpw ? h('small', {}, rpw.name) : null)),
           day.map((z) => zoneCell(z, '☀️')),
           h('span', { class: 'pv-res-op op1' }, '+'),

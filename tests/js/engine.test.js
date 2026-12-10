@@ -1050,11 +1050,11 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   put('seer', 'p4.night'); put('defender', 'p4.night'); put('cannibal', 'p4.night'); put('villager', 'p4.night');
   const total = (pid) => setsBreakdown(p, st, pid).total;
   assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Revenge (8, doubled); a Dinner with its Villager +1 (4)');
-  assert.equal(total('p2'), 14 + 8, 'Moon: a Wolfpack with a Villager for one Werewolf (6 + 3 + 3 + 2); Dinner +1 doubled');
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Moon: only one Villager in a Wolfpack');
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Moon: a full Wolfpack, +1 a Werewolf');
-  assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 4+4; Lovers with Cupid 0 +1');
-  assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
+  assert.equal(total('p2'), 14 + 8, 'Wolf: a Wolfpack with a Villager for one Werewolf (6 + 3 + 3 + 2); Dinner +1 doubled');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Wolf: only one Villager in a Wolfpack');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Wolf: a full Wolfpack, +1 a Werewolf');
+  assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 3+1 each; Lovers with Cupid 0 +1');
+  assert.equal(total('p4'), 18, 'Foresight: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
   assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['hunter', 'alpha-wolf']), null);
   assert.equal(matchGroup(setsCompiled(p, st, 'p1.night'), ['werewolf', 'villager']).points, 4);
@@ -1082,7 +1082,7 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   assert.equal(st.cards[lone].zone, 'p1.night');
 });
 
-test('Weirdwolves spirits: the Fortune Spirit sees and can take the top card of the deck', () => {
+test('Weirdwolves spirits: the Foresight Spirit sees and can take the top card of the deck', () => {
   const base = normalizeProject(werewolfProject());
   const p = applyVariants(base, { spirits: 1 });
   const st = createGame(p, { players: players4, seed: 4 });
@@ -1544,4 +1544,30 @@ test('drag and drop: on any layout, a drop leaves exactly the cards alone that i
       assert.equal(daySets(p, copy).lone, d.o.lone, `seed ${seed}: the drop does what it said`);
     }
   }
+});
+
+// ------------------------------------------------------------------ spirit cards
+import { spiritDef } from '../../static/js/engine.js';
+
+test('Weirdwolves spirits: each has its own card art, named as on the cards', () => {
+  const p = normalizeProject(werewolfProject());
+  const list = p.automation.sets.powers.list;
+  assert.deepEqual(list.map((x) => x.name).sort(), ['Courage Spirit', 'Foresight Spirit', 'Hunger Spirit', 'Panic Spirit', 'Power Spirit', 'Trust Spirit', 'Wolf Spirit']);
+  assert.doesNotMatch(JSON.stringify([list, p.variants]), /Fortune|Moon Spirit/);
+  for (const pw of list) {
+    const d = spiritDef(p, pw);
+    assert.match(d.image, /^img\/weirdwolves\/spirits\/[a-z]+\.webp$/, pw.name);
+    assert.match(d.thumb, /-thumb\.webp$/);
+    assert.equal(d.imageMode, 'card');
+    assert.equal(d.name, pw.name);
+    assert.equal(d.color, p.cards.find((c) => c.id === pw.card).color, 'in the colour of its game card');
+  }
+  // Without art of its own, a spirit is shown as its game card.
+  assert.equal(spiritDef(p, { id: 'x', name: 'X', card: 'seer' }).id, 'seer');
+  // Trust (as printed): every Sister in a set scores +1, so a Defender guarding a Sister is worth 3 (not 4).
+  const st = createGame(p, { players: players4.slice(0, 3), seed: 2 });
+  st.powers = { p1: 'trust' };
+  const C = setsCompiled(p, st, 'p1.night');
+  assert.equal(matchGroup(C, ['sister', 'sister']).points, 8);
+  assert.equal(matchGroup(C, ['defender', 'sister']).points, 7);
 });
