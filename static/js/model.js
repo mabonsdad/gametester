@@ -536,10 +536,15 @@ export const WEREWOLF_SCORING = {
   },
 };
 
+const WEREWOLF_SETUP = {
+  ramp: 'Each player is dealt a hand of 3 cards. Four cards are laid face down in the centre of the table, next to the deck. To make things fair, only one of them is face up for the first player, who can take that known card or any of the face-down ones. At the start of each turn of the first round one more is turned face up (2 for the second player, 3 for the third) until all four are; from then on there are always four face-up cards until they run out. Whenever a card is taken it is replaced from the deck.',
+  open: 'Each player is dealt a hand of 3 cards. Four cards are laid face up in the centre of the table, next to the deck. Whenever a card is taken it is replaced from the deck.',
+};
+
 const WEREWOLF_TURN = {
   pick:
     'Take two actions (the same action twice is fine). Each card you take or play is one action:\n' +
-    '1. Take one of the face-up cards (four once the first round is over): add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck.\n' +
+    '1. Take one of the four cards in the centre of the table (in the first round some are still face down: you can take one of those blind): add it to your hand, or play it straight face down to your Night sets. The gap is refilled from the deck, the same way up. In the basic game you cannot take from the deck.\n' +
     '2. Play a card from your hand face down to your Night sets (on your right).\n' +
     '3. Play a card from your hand face up to your Day sets (on your left). Face-up cards that make a set are stacked into it automatically (as few cards left out as possible, unless a bigger set is worth more than the cards it leaves out), and a stacked set is safe. A face-up card in no set is a lone card. Your sets only regroup on your own turn: cards other players put into your Day sets stay lone until then. On your turn you can also change which cards are in which set, without using an action: drag a card onto another of your Day cards to make the best set with it.\n' +
     "4. Put a card from your hand, or one of your own lone cards, into another player's Day sets. If it completes a set with their lone cards, you take that set (the most valuable one it makes) face down to your Night sets. If not, it stays there as one of their lone cards - so a set that needs two of your cards takes two goes.",
@@ -657,7 +662,7 @@ function werewolfScoringSet(p, sys) {
 }
 
 export function werewolfProject() {
-  const p = blankProject('Weirdwolves');
+  const p = blankProject('Werewolves: Spirits');
   p.theme = 'werewolf';
   p.description = 'Collect sets of werewolf-village characters from four face-up cards: face down in your Night sets, secret and safe, or face up in your Day sets for double points - where other players can use your lone cards to take a set. Two actions a turn; most points when the deck runs out wins.';
   p.players = { min: 3, max: 4, default: 4 };
@@ -706,9 +711,10 @@ export function werewolfProject() {
       draw: false,
       swap: false,
       takeTo: ['hand', 'night'],
-      // The face-up row starts with 1 card and grows by one each turn of the
-      // first round (2 for the second player, 3, then 4), so the first player
-      // has less to choose from.
+      // Four cards are dealt face down in the centre; one more is turned face
+      // up at the start of each turn of the first round (1 for the first
+      // player, 2 for the second, 3, then 4), so the first player has less to
+      // choose from. Face-down cards can be taken blind.
       marketRamp: true,
       powers: { mode: 'off', fixed: {}, list: WEREWOLF_SPIRITS.map((x) => JSON.parse(JSON.stringify(x))) },
     },
@@ -716,7 +722,7 @@ export function werewolfProject() {
   p.rules = {
     intro: 'In the remote villages of the Varkolak Mountains, chaotic spirits play with the lives and sanity of the inhabitants, cursing some to become creatures of the night and blessing others with the powers to fight them. From village to village the spirits collect moments of hope and hunger, desire and destruction, competing to see which can sow the most chaos.',
     overview: 'A tricksy card game built on the roles loved by players of the social game Werewolves. Collect sets of character cards that fulfil the power of one of the characters - the rule printed on its card - and score for every complete set.\nLay your sets face down as Night sets, secret and safe, or face up as Day sets for double points - but other players can use your face-up cards that are not yet in a set to complete a set and take it.',
-    setup: 'Each player starts with a hand of 3 cards. One card is laid face up in the centre of the table for the first player; the rest form the deck, which refills any gap among the face-up cards. At the start of each turn of the first round one more card is turned face up (2 for the second player, 3 for the third), until there are four.',
+    setup: WEREWOLF_SETUP.ramp,
     objective: '',
     turnRules: WEREWOLF_TURN.pick,
     turnEnd: WEREWOLF_DISCARD.all.text,
@@ -774,8 +780,8 @@ export function werewolfProject() {
       { label: '3 actions (faster game)', set: { 'automation.sets.actions': 3 } },
     ] },
     { id: 'opening', label: 'Face-up cards at the start', description: 'Fewer face-up cards for the first players evens out the first player\'s head start.', default: 0, choices: [
-      { label: '1 for the first player, one more each turn until there are 4', set: { 'automation.sets.marketRamp': true } },
-      { label: 'All 4 from the start', set: { 'automation.sets.marketRamp': false } },
+      { label: '4 face down, one more turned face up each turn of the first round', set: { 'automation.sets.marketRamp': true, 'rules.setup': WEREWOLF_SETUP.ramp } },
+      { label: 'All 4 face up from the start', set: { 'automation.sets.marketRamp': false, 'rules.setup': WEREWOLF_SETUP.open } },
     ] },
     { id: 'arrange', label: 'Day sets', description: 'How your face-up cards become sets.', default: 0, choices: [
       { label: 'Grouped automatically', set: { 'automation.sets.arrange': 'auto' } },

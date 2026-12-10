@@ -85,7 +85,8 @@ const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(
 const me = () => player(st, HUMAN);
 const myTurn = () => st.status === 'playing' && !st.pending && activePlayer(st).id === HUMAN;
 const isMate = (pid) => pid === HUMAN || (teamOf(st, HUMAN)?.players || []).includes(pid);
-const cname = (u) => cardDef(game, st, u)?.name || u;
+// A card's name, as you know it (a face-down card you cannot see is not named).
+const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? 'face-down card' : cardDef(game, st, u)?.name || u);
 
 // ================================================================ boot
 async function boot() {
@@ -1576,7 +1577,7 @@ function zoneView(zid) {
       else if (o) { el.classList.add('pv-drawable'); el.title = `Swap your ${cname(sel)} for ${cname(u)}`; el.addEventListener('click', () => act(o.action)); }
       else if (t.length) {
         el.classList.add('pv-drawable', 'pv-draggable');
-        el.title = `${cname(u)}: ${dragHint(u, 'market')}${pileNote}`;
+        el.title = isVisibleTo(game, st, u, HUMAN) ? `${cname(u)}: ${dragHint(u, 'market')}${pileNote}` : `A face-down card (turned up later in the first round): take it blind. ${dragHint(u, 'market')}`;
         if (selMarket === u) el.classList.add('picked');
         el.addEventListener('click', () => { selMarket = selMarket === u ? null : u; sel = null; stackSel = []; render(); });
         el.addEventListener('pointerdown', (e) => startPress(e, u, 'market', el));
@@ -1700,7 +1701,7 @@ function myArea() {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.placing && !selMarket ? `${lm.summary} Drag each glowing card there (or tap it, then tap where it goes).` : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
+    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.placing && !selMarket ? `${lm.summary} Drag each glowing card there (or tap it, then tap where it goes).` : lm.discarding ? '' : selMarket ? `${isVisibleTo(game, st, selMarket, HUMAN) ? cname(selMarket) : 'A face-down card'}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
       : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
     : 'Waiting for the other players…';
   const chips = [];

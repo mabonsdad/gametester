@@ -1746,6 +1746,7 @@ function startSets(project, st) {
   powerStartCards(project, st);
   if (setsCfg(project).marketRamp && st.zones[setsCfg(project).marketZone]) {
     H.marketFull = st.zones[setsCfg(project).marketZone].cards.length;
+    for (const u of st.zones[setsCfg(project).marketZone].cards) st.cards[u].faceUp = false;
     rampMarket(project, st);
   }
   setsRescore(project, st);
@@ -1838,7 +1839,7 @@ function setsApply(project, st, a, actor) {
     const theirs = st.cards[a.with];
     const market = st.zones[S.marketZone];
     if (!mine || mine.zone !== handZ) throw new Error('Swap a card from your own hand.');
-    if (!theirs || theirs.zone !== S.marketZone) throw new Error(`Swap it for one of the face-up cards in the ${market?.name || 'market'}.`);
+    if (!theirs || theirs.zone !== S.marketZone || theirs.faceUp === false) throw new Error(`Swap it for one of the face-up cards in the ${market?.name || 'market'}.`);
     const mineName = cardName(project, st, a.card);
     const dest = a.to ? resolveZone(st, a.to, actor) : null;
     if (dest && !(st.zones[dest]?.owner === actor && (S.swapTo || []).includes(st.zones[dest].defId))) throw new Error(`A swapped card goes to your hand${(S.swapTo || []).length ? ` or your ${S.swapTo.map((z) => zoneDef(project, z)?.name).join(' or ')}` : ''}.`);
@@ -1859,6 +1860,7 @@ function setsApply(project, st, a, actor) {
     if (!theirs || (theirs.zone !== S.marketZone && !reserve)) throw new Error(`Take one of the face-up cards in the ${market?.name || 'market'}.`);
     if (!dest || st.zones[dest]?.owner !== actor || !(S.takeTo || []).includes(st.zones[dest].defId)) throw new Error(`A card taken without a swap goes to your ${(S.takeTo || []).map((z) => zoneDef(project, z)?.name).join(' or ') || '(not allowed)'}.`);
     const name = cardName(project, st, a.with);
+    const blind = !reserve && theirs.faceUp === false; // a face-down card (first round)
     if (reserve) placeCard(project, st, a.with, dest);
     const deck = st.zones[S.drawZone];
     const zname = zoneDef(project, st.zones[dest].defId)?.name;
@@ -1901,9 +1903,14 @@ function setsApply(project, st, a, actor) {
     placeCard(project, st, a.with, dest);
     under.forEach((u, i) => placeCard(project, st, u, underTo[i]));
     const top = deck?.cards[deck.cards.length - 1];
-    if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
+    if (top) placeCard(project, st, top, S.marketZone, { faceUp: !blind });
     const where = (z) => (st.zones[z].defId === 'hand' ? 'hand' : zoneDef(project, st.zones[z].defId)?.name);
     const extra = under.length ? ` with the card${under.length === 1 ? '' : 's'} under it: ${under.map((u, i) => `${cardName(project, st, u)} (${where(underTo[i])})`).join(', ')}` : '';
+    if (blind) {
+      log(st, actor, 'take', `${who} took a face-down card (${aName(name)})${into}.`, { publicText: `${who} took a face-down card${into}.`, data: { with: a.with, to: dest, refill: top || null, blind: true } });
+      setsUsed(project, st, actor);
+      return;
+    }
     log(st, actor, 'take', `${who} took ${aName(name)}${into}${extra}.`, { data: { with: a.with, to: dest, refill: top || null, under: under.length ? under.slice() : undefined, underTo: under.length ? underTo : undefined } });
     setsUsed(project, st, actor);
     return;
@@ -1944,7 +1951,7 @@ function setsApply(project, st, a, actor) {
   if (to === S.marketZone && marketDiscards(project, st)) {
     if (!H.discarding) throw new Error(`You only discard when you have more than ${limit} cards at the end of your turn.`);
     const onto = st.cards[a.onto];
-    if (!onto || onto.zone !== S.marketZone) throw new Error(`Put it on top of one of the face-up cards.`);
+    if (!onto || onto.zone !== S.marketZone || onto.faceUp === false) throw new Error(`Put it on top of one of the face-up cards.`);
     const below = cardName(project, st, a.onto);
     swapCards(project, st, a.card, a.onto);
     placeCard(project, st, a.onto, discardZ, { faceUp: true });
@@ -2152,21 +2159,29 @@ function noteEmptyPile(project, st) {
   log(st, 'system', 'final', `The ${deck.name} is empty! ${last.id === activePlayer(st).id ? 'This is the last turn' : `Play goes on until ${last.name} has had a turn`}, so everyone has the same number of turns.`);
 }
 
-// marketRamp: in the first round the face-up row holds only as many cards as
-// the turn number (1 for the first player, then 2, 3...) until it is full.
-// Extra cards go back on top of the draw pile; missing ones are turned up from it.
+// marketRamp: the face-up row is dealt in full but face down; in the first
+// round only as many are face up as the turn number (1 for the first player,
+// then 2, 3...) until all are. A face-down card can still be taken (blind);
+// a card taken is replaced the same way up, face up or face down.
 function rampMarket(project, st) {
   const S = setsCfg(project);
   const H = st.hand;
   const market = st.zones[S.marketZone];
   const deck = st.zones[S.drawZone];
-  if (!H.marketFull || !market || !deck) return;
+  if (!H.marketFull || !market) return;
+  while (market.cards.length < H.marketFull && deck?.cards.length) placeCard(project, st, deck.cards.at(-1), S.marketZone, { faceUp: false });
   const target = Math.min(H.marketFull, st.turn.number);
-  while (market.cards.length > target) placeCard(project, st, market.cards.at(-1), S.drawZone, { faceUp: false });
-  let added = 0;
-  while (market.cards.length < target && deck.cards.length) { placeCard(project, st, deck.cards.at(-1), S.marketZone, { faceUp: true }); added++; }
-  if (added) log(st, 'system', 'refill', `${added === 1 ? 'A card is' : `${added} cards are`} turned face up: ${market.cards.length} to choose from.`);
-  if (target >= H.marketFull) H.marketFull = 0; // full: the ramp is over
+  const up = () => market.cards.filter((u) => st.cards[u].faceUp).length;
+  const turned = [];
+  for (const u of market.cards) {
+    if (up() >= target) break;
+    if (!st.cards[u].faceUp) { st.cards[u].faceUp = true; turned.push(u); }
+  }
+  if (turned.length) log(st, 'system', 'refill', `${turned.length === 1 ? 'A card is' : `${turned.length} cards are`} turned face up: ${turned.map((u) => cardName(project, st, u)).join(', ')} (${up()} of ${market.cards.length} face up).`, { data: { turned } });
+  if (target >= H.marketFull) {
+    for (const u of market.cards) st.cards[u].faceUp = true; // full: the ramp is over
+    H.marketFull = 0;
+  }
 }
 
 function setsAdvance(project, st) {
@@ -2337,7 +2352,7 @@ function setsLegal(project, st, pid, out) {
     return out;
   }
   if (H.discarding) {
-    const onto = marketDiscards(project, st) ? st.zones[S.marketZone].cards : null;
+    const onto = marketDiscards(project, st) ? st.zones[S.marketZone].cards.filter((m) => st.cards[m].faceUp !== false) : null;
     for (const u of hand) {
       out.cards[u] = '';
       out.legal.push(u);
@@ -2358,6 +2373,7 @@ function setsLegal(project, st, pid, out) {
   out.canDraw = S.draw !== false && !!deck?.cards.length;
   if (out.canDraw) out.options.push({ kind: 'draw', label: `Draw a card from the ${deck.name}`, action: { type: 'draw' }, gain: 0 });
   const market = st.zones[S.marketZone]?.cards || [];
+  const shown = market.filter((m) => st.cards[m].faceUp !== false); // face-down ones can only be taken
   const marketName = st.zones[S.marketZone]?.name || 'market';
   const own = scoreZones(project).map((s) => ({ s, zid: `${pid}.${s.zone}` })).filter((x) => st.zones[x.zid]);
   const ownBase = own.map((x) => zoneTricks(project, st, x.zid).total);
@@ -2409,18 +2425,21 @@ function setsLegal(project, st, pid, out) {
       out.options.push({ kind: 'play', card: u, to: x.zid, gain, label: `Play to your ${zname}${up ? '' : ' (face down)'}${stackAs ? ' without stacking' : ''}${gain > 0 ? ` - completes a set: +${gain}` : ''}`, action: { type: 'move', card: u, to: x.zid } });
     });
     if ((S.giveFrom || ['hand']).includes('hand')) giveOptions(u);
-    if (S.swap !== false) for (const m of market) out.options.push({ kind: 'swap', card: u, with: m, gain: 0, label: `Swap for ${nm(m)} (${marketName})`, action: { type: 'swap', card: u, with: m } });
+    if (S.swap !== false) for (const m of shown) out.options.push({ kind: 'swap', card: u, with: m, gain: 0, label: `Swap for ${nm(m)} (${marketName})`, action: { type: 'swap', card: u, with: m } });
     if (S.swap !== false) for (const z of S.swapTo || []) {
       const zid = `${pid}.${z}`;
       if (!st.zones[zid]) continue;
-      for (const m of market) out.options.push({ kind: 'swap', card: u, with: m, to: zid, gain: 0, label: `Swap for ${nm(m)} (${marketName}) and put it straight into your ${zoneDef(project, z)?.name}`, action: { type: 'swap', card: u, with: m, to: zid } });
+      for (const m of shown) out.options.push({ kind: 'swap', card: u, with: m, to: zid, gain: 0, label: `Swap for ${nm(m)} (${marketName}) and put it straight into your ${zoneDef(project, z)?.name}`, action: { type: 'swap', card: u, with: m, to: zid } });
     }
   }
   for (const z of S.takeTo || []) {
     const zid = `${pid}.${z}`;
     if (!st.zones[zid]) continue;
     const into = z === 'hand' ? 'into your hand' : `straight into your ${zoneDef(project, z)?.name}`;
-    for (const m of market) out.options.push({ kind: 'take', with: m, to: zid, gain: 0, label: `Take ${nm(m)} from the ${marketName} ${into}`, action: { type: 'take', with: m, to: zid } });
+    for (const m of market) {
+      const blind = st.cards[m].faceUp === false;
+      out.options.push({ kind: 'take', with: m, to: zid, gain: 0, blind: blind || undefined, label: blind ? `Take a face-down card from the ${marketName} ${into}` : `Take ${nm(m)} from the ${marketName} ${into}`, action: { type: 'take', with: m, to: zid } });
+    }
     const top = reserveOf(project, st, pid);
     if (top) out.options.push({ kind: 'take', with: top, to: zid, gain: 0, reserve: true, label: `Take ${nm(top)} from the top of the ${st.zones[S.drawZone].name} ${into}`, action: { type: 'take', with: top, to: zid } });
   }
@@ -2743,7 +2762,7 @@ function spoilerValue(project, st, pid, ctx) {
     const day = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks;
     if (day.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid'))) v += 2;
   }
-  const market = [...ids(S.marketZone), ...(reserveOf(project, st, pid) ? [st.cards[reserveOf(project, st, pid)].defId] : [])];
+  const market = [...(st.zones[S.marketZone]?.cards || []).filter((u) => st.cards[u].faceUp !== false).map((u) => st.cards[u].defId), ...(reserveOf(project, st, pid) ? [st.cards[reserveOf(project, st, pid)].defId] : [])];
   const reach = (d) => has(d) || market.includes(d);
   if (!endgame && (has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
     const dinners = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.filter((t) => t.id === 'hunt').length;
@@ -2928,7 +2947,7 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     const seen = new Set();
     const d = (u) => s.cards[u]?.defId;
     // Playing a card can also stack the set it completes (manual stacking): weigh both.
-    return l.options.filter((o) => kinds.includes(o.kind)).filter((o) => {
+    return l.options.filter((o) => kinds.includes(o.kind) && !o.blind).filter((o) => {
       const a = o.action;
       const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}`;
       if (seen.has(key)) return false;
@@ -2978,7 +2997,7 @@ function deepChoice(project, st, pid, ctx, lm, value) {
   const options = (l, s) => {
     const seen = new Set();
     const d = (u) => s.cards[u]?.defId;
-    return (l?.options || []).filter((o) => kinds.includes(o.kind)).filter((o) => {
+    return (l?.options || []).filter((o) => kinds.includes(o.kind) && !o.blind).filter((o) => {
       const a = o.action;
       const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}`;
       if (seen.has(key)) return false;

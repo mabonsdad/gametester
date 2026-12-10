@@ -598,7 +598,7 @@ test('set collection: Day tricks group themselves; steals can use several cards'
 
 test('Weirdwolves: named sets, and "sets" (not "tricks") in what players read', () => {
   const p = normalizeProject(werewolfProject());
-  assert.equal(p.name, 'Weirdwolves');
+  assert.equal(p.name, 'Werewolves: Spirits');
   const labels = p.automation.sets.combos.map((c) => c.label);
   assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Defend', 'Dinner', 'Execution', 'Feast', 'Lovers', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Feast').id, 'banquet', 'the Cannibal\'s set (ids stay as they were)');
@@ -1380,22 +1380,37 @@ test('a Defender copies the best other card in any set', () => {
   assert.equal(pts(F, 'vision', ['seer', 'defender', 'werewolf', 'vampire']), 1 + 5 + 2 + 5);
 });
 
-test('Weirdwolves: the face-up row starts with 1 card and grows each turn of the first round', () => {
+test('Weirdwolves: four cards start face down; one more is turned face up each turn of the first round', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4, seed: 7 });
-  const row = () => st.zones.dayrow.cards.length;
-  assert.equal(row(), 1, 'the first player has one card to choose from');
+  const row = () => st.zones.dayrow.cards;
+  const up = () => row().filter((u) => st.cards[u].faceUp).length;
+  assert.equal(row().length, 4, 'all four slots are dealt');
+  assert.equal(up(), 1, 'the first player sees one card');
   const pid = activePlayer(st).id;
-  apply(p, st, { type: 'take', with: st.zones.dayrow.cards[0], to: 'night', actor: pid });
-  assert.equal(row(), 1, 'a card taken is refilled');
-  apply(p, st, { type: 'take', with: st.zones.dayrow.cards[0], to: 'night', actor: pid });
+  const takes = legalMoves(p, st, pid).options.filter((o) => o.kind === 'take');
+  assert.ok(takes.some((o) => o.blind), 'a face-down card can be taken blind');
+  // A blind take: the others are not told what it was, and the refill stays face down.
+  const hidden = row().find((u) => !st.cards[u].faceUp);
+  apply(p, st, { type: 'take', with: hidden, to: 'hand', actor: pid });
+  assert.equal(row().length, 4);
+  assert.equal(up(), 1, 'a face-down card taken is replaced face down');
+  const entry = st.log.at(-1);
+  assert.match(entry.publicText || '', /face-down card/);
+  assert.notEqual(entry.text, entry.publicText, 'the taker is told what it was');
+  // A face-up take is replaced face up.
+  apply(p, st, { type: 'take', with: row().find((u) => st.cards[u].faceUp), to: 'night', actor: pid });
+  const refill = st.log.findLast((x) => x.type === 'take').data.refill;
+  assert.ok(st.cards[refill].faceUp, 'a face-up card taken is replaced face up');
   for (const n of [2, 3, 4, 4]) {
-    assert.equal(row(), n);
+    assert.equal(up(), n);
+    assert.equal(row().length, 4);
     apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
   }
-  assert.equal(row(), 4);
+  assert.equal(up(), 4);
   const all = normalizeProject(applyVariants(werewolfProject(), { opening: 1 }));
-  assert.equal(createGame(all, { players: players4, seed: 7 }).zones.dayrow.cards.length, 4, 'the option: all 4 from the start');
+  const g = createGame(all, { players: players4, seed: 7 });
+  assert.equal(g.zones.dayrow.cards.filter((u) => g.cards[u].faceUp).length, 4, 'the option: all 4 face up from the start');
 });
 
 test('Weirdwolves option: discards go on top of a face-up card; taking it uncovers the one under, or takes both', () => {
