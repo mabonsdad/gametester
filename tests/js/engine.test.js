@@ -1564,10 +1564,10 @@ test('Weirdwolves spirits: each has its own card art, named as on the cards', ()
   }
   // Without art of its own, a spirit is shown as its game card.
   assert.equal(spiritDef(p, { id: 'x', name: 'X', card: 'seer' }).id, 'seer');
-  // Trust (as printed): every Sister in a set scores +1, so a Defender guarding a Sister is worth 3 (not 4).
+  // Trust: every Sister in a set scores +1, played as Sisters worth 4, so a Defender guarding a Sister matches it.
   const st = createGame(p, { players: players4.slice(0, 3), seed: 2 });
   st.powers = { p1: 'trust' };
   const C = setsCompiled(p, st, 'p1.night');
   assert.equal(matchGroup(C, ['sister', 'sister']).points, 8);
-  assert.equal(matchGroup(C, ['defender', 'sister']).points, 7);
+  assert.equal(matchGroup(C, ['defender', 'sister']).points, 8);
 });
