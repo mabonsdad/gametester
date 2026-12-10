@@ -574,39 +574,46 @@ const WEREWOLF_DISCARD = {
 // Spirit powers (an advanced option): each player is a spirit whose power
 // changes how their sets are made and scored (see `powers` in the engine's
 // set-collection settings). Made for the "Sets score" scoring.
+// Each spirit's own card: the full card, and small pictures for chips.
+// card: the game card whose colour the spirit uses.
+const spiritArt = (name) => ({
+  image: `img/weirdwolves/spirits/${name}.webp`,
+  thumb: `img/weirdwolves/spirits/${name}-thumb.webp`,
+  thumbSmall: `img/weirdwolves/spirits/${name}-thumb-m.webp`,
+});
+// Spirit ids are kept from older names: fortune = Foresight Spirit, moon = Wolf Spirit.
 export const WEREWOLF_SPIRITS = [
-  { id: 'courage', name: 'Courage Spirit', card: 'hunter',
-    text: 'Every Villager in a set scores +1. A Hunter can take Revenge on an Alpha Wolf in place of a Werewolf. You start with an extra Hunter and a Defender.',
+  { id: 'courage', name: 'Courage Spirit', card: 'hunter', ...spiritArt('courage'),
+    text: 'Every Villager in a set scores +1. A Hunter\'s Revenge set can be with an Alpha Wolf or a Werewolf. You start with a Hunter and a Defender.',
     bonus: [{ card: 'villager', points: 1, perCard: true }],
     combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf' } },
     start: ['hunter', 'defender'] },
-  { id: 'fortune', name: 'Fortune Spirit', card: 'seer',
-    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision is a Seer and any 3 different cards (no other Seer).',
+  { id: 'fortune', name: 'Foresight Spirit', card: 'seer', ...spiritArt('foresight'),
+    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision set is a Seer and any 3 different cards (not just moon cards; not another Seer).',
     reserve: true,
     combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
-  { id: 'moon', name: 'Moon Spirit', card: 'alpha-wolf',
-    text: 'Every Werewolf in a set scores +1. For an Alpha Wolf to achieve a Wolfpack, it can use a Villager in place of 1 Werewolf, also scoring +1. You start with an Alpha Wolf.',
+  { id: 'moon', name: 'Wolf Spirit', card: 'alpha-wolf', ...spiritArt('wolf'),
+    text: 'Every Werewolf in a set scores +1. To make a Wolfpack, an Alpha Wolf can use a Villager instead of 1 Werewolf, and it scores +1. You start with an Alpha Wolf.',
     bonus: [{ card: 'werewolf', points: 1, perCard: true }],
     combos: { pack: { pattern: 'alpha wolf + 2 werewolf + werewolf/villager', values: { villager: 2 } } },
     start: ['alpha-wolf'] },
-  { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal',
-    text: 'Your Cannibal and Vampire can eat Werewolves as well as Villagers, and need fewer: a Feast is a Cannibal and 4 Villagers or Werewolves, Bloodlust a Vampire and 2. You start with a Cannibal and a Vampire.',
+  { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal', ...spiritArt('hunger'),
+    text: 'To make Feast and Bloodlust sets, your Cannibals and Vampires can eat Villagers or Werewolves, and need 1 fewer: a Feast is a Cannibal and 4, Bloodlust a Vampire and 2. You start with a Cannibal and a Vampire.',
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf' }, feast: { pattern: 'vampire + 2 villager/werewolf' } },
     start: ['cannibal', 'vampire'] },
-  { id: 'trust', name: 'Trust Spirit', card: 'cupid',
-    text: 'Sisters are worth 4, and every Cupid in a set scores +1. You start with a Cupid and a Sister.',
-    values: { sister: 4 },
-    bonus: [{ card: 'cupid', points: 1, perCard: true }],
+  { id: 'trust', name: 'Trust Spirit', card: 'cupid', ...spiritArt('trust'),
+    text: 'Every Sister and every Cupid in a set scores +1. You start with a Cupid and a Sister.',
+    bonus: [{ card: 'sister', points: 1, perCard: true }, { card: 'cupid', points: 1, perCard: true }],
     start: ['cupid', 'sister'] },
   // Tried in bot games (400 each, win rate; a fair spirit wins 25%): +2 29%,
   // +2 without the Witch 16%, +3 33%, +3 with the Witch 53%.
-  { id: 'power', name: 'Power Spirit', card: 'witch',
-    text: 'Every Night character (moon card) in a set scores +2. Pair sets (Defend, Sisters, Revenge, Dinner) still keep their cards safe, but score nothing. You start with a Witch.',
+  { id: 'power', name: 'Power Spirit', card: 'witch', ...spiritArt('power'),
+    text: 'Every Night character (moon card) in a set scores +2. However, sets of fewer than 3 cards (Defend, Sisters, Revenge, Dinner) score nothing, though they still keep their cards safe. You start with a Witch.',
     bonus: ['witch', 'werewolf', 'seer', 'alpha-wolf', 'vampire'].map((card) => ({ card, points: 2, perCard: true })),
     combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true } },
     start: ['witch'] },
-  { id: 'panic', name: 'Panic Spirit', card: 'villager',
-    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards), but you cannot make Vision or Lovers sets.',
+  { id: 'panic', name: 'Panic Spirit', card: 'villager', ...spiritArt('panic'),
+    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards). However, you cannot make Vision or Lovers sets.',
     actions: 3,
     combos: { vision: { off: true }, lovers: { off: true } } },
 ];

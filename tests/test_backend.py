@@ -197,7 +197,7 @@ class ApiTests(unittest.TestCase):
         scores = lambda t: self.call("GET", f"/api/play/{t}/scores", auth=False)[1]["entries"]
         self.assertEqual(scores(tok), [])
         entry = lambda sid, pid, score, **kw: {"id": f"{sid}:{pid}", "name": "Robin", "score": score, "place": 1, "of": 3, "won": True,
-                                                "spirit": "Fortune Seer", "vs": "2 AI", "via": "solo", "when": 1000, **kw}
+                                                "spirit": "Foresight Spirit", "vs": "2 AI", "via": "solo", "when": 1000, **kw}
         # Saved while playing: no scores yet
         self.call("PUT", f"/api/play/{tok}/sessions/v_g1", {"state": {"status": "playing"}, "scores": [entry("v_g1", "p1", 9)]}, auth=False)
         self.assertEqual(scores(tok), [])

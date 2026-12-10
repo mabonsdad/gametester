@@ -3,7 +3,7 @@
 // from the Rules buttons). Set-collection games get pages built from their
 // settings, so the words follow the options in play; other games pass their
 // own pages (their written rules).
-import { setsCfg, setsCompiled } from './engine.js';
+import { setsCfg, setsCompiled, spiritDef } from './engine.js';
 import { zoneDef } from './model.js';
 import { themeOf } from './themes.js';
 import { cardBack, cardFace, h } from './ui.js';
@@ -252,6 +252,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const C = setsCompiled(project, null, null);
   const face = (id, extra = '') => (byId[id] ? cardFace(byId[id], { extraClass: `pv-tour-card ${extra}` }) : null);
   const backCard = (extra = '') => cardBack(project, { extraClass: `pv-tour-card ${extra}` });
+  const spiritFace = (pw) => { const d = spiritDef(project, pw); return d ? cardFace(d, { extraClass: 'pv-tour-card' }) : null; };
   const zl = (id) => {
     const def = zoneDef(project, id);
     if (!def) return '';
@@ -766,7 +767,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     pages.push({
       id: 'spirits',
       title: 'Bonus: the spirits',
-      art: h('div', { class: 'pv-tour-spirits' }, spirits.map((pw) => h('div', { class: 'pv-tour-spirit' }, face(pw.card), h('b', {}, pw.name)))),
+      art: h('div', { class: 'pv-tour-spirits' }, spirits.map((pw) => h('div', { class: 'pv-tour-spirit' }, spiritFace(pw), h('b', {}, pw.name)))),
       text: [
         P('Each player can be a spirit with a power that bends the rules for their own sets.'),
         h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),

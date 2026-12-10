@@ -25,7 +25,7 @@ as it is and remains the default way to test a game.
   `checkAction` / `legalMoves(project, st, pid)` say what a seat may do. That
   is exactly what a game server needs.
 * **Visibility is already modelled.** `isVisibleTo(project, st, uid, pid)`
-  decides what each seat may see: hands, secret zones, Fortune's reserve
+  decides what each seat may see: hands, secret zones, the Foresight Spirit's reserve
   card. Log entries carry both `text` and a redacted `publicText`. So
   per-seat views can be cut from the full state rather than re-modelled.
 * **Seeded and replayable.** Games have a seed. The log plus the seed

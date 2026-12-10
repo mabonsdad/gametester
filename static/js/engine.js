@@ -1248,6 +1248,18 @@ export function playerPower(project, st, pid) {
   return id && Array.isArray(list) ? list.find((x) => x.id === id) || null : null;
 }
 
+// A spirit drawn as a card: its own card art when it has some (image, thumb),
+// in the colour of its game card (pw.card); else that game card itself.
+export function spiritDef(project, pw) {
+  if (!pw) return null;
+  const base = project.cards.find((c) => c.id === pw.card) || null;
+  if (!pw.image) return base;
+  return {
+    ...(base || {}), id: `spirit-${pw.id}`, name: pw.name, icon: '', description: '', rules: pw.text || '', stats: {},
+    image: pw.image, imageMode: 'card', thumb: pw.thumb || '', thumbSmall: pw.thumbSmall || pw.thumb || '',
+  };
+}
+
 // Actions per turn for pid: the game's, unless their power gives another number.
 function actionsOf(project, st, pid) {
   const n = Number(playerPower(project, st, pid)?.actions);
