@@ -56,7 +56,7 @@ export function showTour({ label = 'How to play', pages, finish = 'Done', extra 
     if (p.scene) {
       art.replaceChildren();
       art.setAttribute('aria-hidden', 'true');
-      stopScene = runScene(art, p.scene);
+      stopScene = runScene(art, p.scene, p.speed);
     } else {
       art.removeAttribute('aria-hidden');
       art.replaceChildren(p.art || '');
@@ -120,8 +120,10 @@ export function showTour({ label = 'How to play', pages, finish = 'Done', extra 
 // A page's scene: make() builds its picture and a play(A) that moves it,
 // step by step. It plays, rests on its last frame, and starts again until
 // the page is left. With reduced motion only the last frame is shown.
+// speed < 1 plays it slower (0.8: every wait and movement takes 1.25 times as long).
 const STOP = Symbol('stop');
-function runScene(host, make) {
+function runScene(host, make, speed = 1) {
+  const k = 1 / (speed || 1);
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let alive = true;
   const timers = new Set();
@@ -133,13 +135,13 @@ function runScene(host, make) {
     wait: (ms) => new Promise((res, rej) => {
       if (!alive) return rej(STOP);
       if (still) return res();
-      const t = setTimeout(() => { timers.delete(t); if (alive) res(); else rej(STOP); }, ms);
+      const t = setTimeout(() => { timers.delete(t); if (alive) res(); else rej(STOP); }, ms * k);
       timers.add(t);
     }),
     // A Web Animation that stops with the scene.
     anim(el, frames, { duration = 500, easing = 'cubic-bezier(.3,.7,.3,1)', fill = 'none', delay = 0 } = {}) {
       live();
-      const a = el.animate(frames, { duration: still ? 0 : duration, easing, fill, delay: still ? 0 : delay });
+      const a = el.animate(frames, { duration: still ? 0 : duration * k, easing, fill, delay: still ? 0 : delay * k });
       anims.add(a);
       return a.finished.then(() => { anims.delete(a); live(); return a; }, () => { throw STOP; });
     },
@@ -196,7 +198,7 @@ function runScene(host, make) {
       el.classList.add('pv-tour-zoomed');
       const dim = h('div', { class: 'pv-tour-dim' });
       host.insertBefore(dim, bubble);
-      const big = el.animate([{ transform: 'none' }, { transform: to }], { duration: still ? 0 : 650, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+      const big = el.animate([{ transform: 'none' }, { transform: to }], { duration: still ? 0 : 650 * k, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
       anims.add(big);
       A.anim(bubble, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 400, delay: 350, fill: 'backwards' }).catch(() => {});
       await A.wait(still ? 0 : 650);
@@ -320,7 +322,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     text: [
       story ? h('p', { class: 'pv-tour-story' }, story) : null,
       t.tagline && r.intro?.trim() ? h('p', { class: 'pv-tour-tagline' }, t.tagline) : null,
-      P(inGame ? 'Here is how the game works.' : 'A few pages on how to play, then you choose the players.'),
+      inGame ? P('Here is how the game works.') : null,
     ],
   });
 
@@ -383,6 +385,17 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         return A.turn(c, card(id));
       },
       put(k, id) { const c = card(id); slots[k].append(c); delete slots[k].dataset.k; return c; },
+      putBack(k) { const c = backCard(); slots[k].append(c); delete slots[k].dataset.k; return c; },
+      // Off the deck into a draw pile, staying face down.
+      async dealDown(A, k) {
+        const c = backCard('pv-tour-flying');
+        deck.append(c);
+        left -= 1;
+        count.textContent = String(left);
+        await A.move(c, slots[k], { then: () => c.classList.remove('pv-tour-flying'), duration: 600 });
+        return c;
+      },
+      reveal: (A, k, id) => A.turn(tb.top(k), card(id)),
     };
     return tb;
   };
@@ -402,7 +415,8 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     const filler = lone?.id;
     pages.push({
       id: 'sets',
-      title: 'Make sets: that is the game',
+      title: 'How to Play',
+      speed: 0.8,
       scene: () => {
         const dz = zonePanel(day || scoreZones[0].zone);
         const hand = handRow([key, ...partners, ...added, filler].filter(Boolean));
@@ -465,152 +479,247 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     });
   }
 
-  // 3. The draw piles build up over the first round.
+  // 3. Starting the game: the draw piles start face down; one more is turned
+  // face up each turn of the first round.
+  const handStart = (project.setup || []).filter((o) => o.op === 'deal' && /hand/.test(o.to || '')).reduce((a, o) => a + (Number(o.count) || 0), 0);
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const say0 = (k) => words[k] || String(k);
   if (S.marketRamp && S.marketZone) {
     const deal = variety(12).concat(variety(12).reverse());
+    // Who takes what: [slot, ...]. The second player takes a face-down card
+    // blind, so its gap is filled face down.
+    const picks = [0, showCount - 1, 1, 2, 0];
     pages.push({
       id: 'ramp',
-      title: 'The draw piles build up',
+      title: 'Starting the Game',
       scene: () => {
         const row = playersRow();
         const cap = caption();
-        const tb = tableBox(64);
+        const tb = tableBox(64 - showCount);
         const el = h('div', { class: 'pv-tour-scene pv-tour-s-ramp' }, row, cap, tb.el);
+        for (let k = 0; k < showCount; k++) tb.putBack(k);
+        const up = new Set();
         let d = 0;
-        tb.put(0, deal[d++]);
         return {
           el,
           async play(A) {
+            say(cap, `${say0(showCount)[0].toUpperCase()}${say0(showCount).slice(1)} cards are laid face down`);
+            await A.wait(1600);
             for (let turn = 1; turn <= showCount + 1; turn++) {
               const k = (turn - 1) % people.length;
               setTurn(row, k);
-              const n = Math.min(turn, showCount);
-              say(cap, h('b', {}, `Turn ${turn} · ${people[k][0]}`), turn <= showCount ? ` · ${n} draw pile${n > 1 ? 's' : ''}` : ` · still ${showCount}: the most there will be`);
-              await A.wait(900);
-              if (turn > 1 && turn <= showCount) {
-                say(cap, h('b', {}, `Turn ${turn} · ${people[k][0]}`), ' · a new pile is turned up');
-                const c = await tb.deal(A, turn - 1, deal[d++]);
+              const who = h('b', {}, `Turn ${turn} · ${people[k][0]}`);
+              if (turn <= showCount) {
+                say(cap, who, ' · one more card is turned face up');
+                await A.wait(700);
+                const slot = [...Array(showCount).keys()].find((j) => !up.has(j));
+                const c = await tb.reveal(A, slot, deal[d++]);
+                up.add(slot);
                 A.flash(c);
                 await A.wait(700);
-                say(cap, h('b', {}, `Turn ${turn} · ${people[k][0]}`), ` · ${n} draw piles`);
-                await A.wait(500);
-              }
-              // They pick up a card; the deck fills the gap.
-              const from = [0, 1, 0, 2, 3][turn - 1] ?? (turn % n);
+                say(cap, who, ` · ${up.size} face up`);
+              } else say(cap, who, ` · all ${showCount} face up from now on`);
+              await A.wait(900);
+              // They pick up a card; the deck fills the gap the same way up.
+              const from = picks[turn - 1] ?? 0;
+              const blind = !up.has(from);
+              if (blind) say(cap, who, ' · takes a face-down card, blind');
               const top = tb.top(from);
               top.classList.add('pv-drawable');
-              await A.wait(600);
+              await A.wait(blind ? 1200 : 600);
               await A.flyTo(top, whoEl(row, k));
               await A.wait(250);
-              await tb.deal(A, from, deal[d++]);
-              await A.wait(turn === showCount + 1 ? 400 : 900);
+              if (blind) {
+                await tb.dealDown(A, from);
+                say(cap, who, ' · its place is filled face down');
+                await A.wait(1200);
+              } else await tb.deal(A, from, deal[d++]);
+              await A.wait(turn === showCount + 1 ? 400 : 700);
             }
             setTurn(row, -1);
-            say(cap, `From turn ${showCount + 1}: always ${showCount} piles, and the deck fills each gap`);
+            say(cap, `From turn ${showCount + 1}: always ${showCount} face up, and the deck fills each gap`);
           },
         };
       },
       text: [
-        P('The face-up cards are the ', B('draw piles'), ': you pick up from them, and the deck fills each gap.'),
-        P('The first player starts with just ', B('1'), ` pile. Each turn of the first round turns one more face up (2 for the second player, 3 for the third) until there are `, B(String(showCount)), `. From then on there are always ${showCount}.`),
-        P('So going first is not a big head start: the first players have less to choose from.'),
-        S.draw === false ? P('You pick up only from the draw piles, never blind from the deck.') : null,
+        P(`At the start of the game you will be dealt ${say0(handStart || 3)} cards, and there will be ${say0(showCount)} face-down cards to draw from in the centre of the table, along with the deck.`),
+        P('To help make things fair, at the start of the game only one of the cards is face up, and player 1 can choose that known card or any of the face-down cards. Cards are replaced from the deck whenever one is taken',
+          S.draw === false ? ', and in the basic game no player can pick up from the deck.' : '.'),
+        P('Each turn of the first round, one more card is turned face up (2 for the second player, 3 for the third) until there are ', B(String(showCount)),
+          `. From then on there are always ${showCount} face-up cards until they run out and the game finishes.`),
       ],
     });
   }
 
-  // 4. The actions.
+  // 4. Day and Night: play to your left (face up, more points, but lone
+  // cards can be stolen) or to your right (face down and safe).
   const takeTo = S.takeTo || [];
   const own = (S.giveFrom || ['hand']).includes(S.giveZone);
-  const act = (icon, name, ...lines) => h('div', { class: 'pv-tour-act' }, h('span', { class: 'pv-tour-ico', 'aria-hidden': 'true' }, icon), h('div', {}, B(name), lines.filter(Boolean).map((l) => h('span', {}, l))));
-  pages.push({
-    id: 'actions',
-    title: `Your turn: ${n} action${n > 1 ? 's' : ''}`,
-    art: h('div', { class: 'pv-tour-acts' },
-      act('⤴', 'Pick up',
-        takeTo.length || S.swap ? `one of the ${marketLc}` : null,
-        takeTo.includes('night') && night ? `into your hand, or straight to your ${zl(night)}` : takeTo.length ? 'into your hand' : null,
-        S.draw !== false ? 'or draw from the deck' : null),
-      act('⤵', 'Play', 'a card from your hand', `to your ${scoreZones.map((z) => zl(z.zone)).join(' or ')}`),
-      S.giveZone ? act('⇄', S.captureZone ? 'Steal' : 'Give',
-        `a card from your hand${own ? ` or your ${zl(S.giveZone)}` : ''}`,
-        `into another player's ${zl(S.giveZone)}`) : null),
-    text: [
-      P(n > 1 ? `Take ${n} actions, in any mix: the same one twice is fine.` : 'Take one action.'),
-      S.giveZone && S.captureZone ? P(B('Steal'), `: put a card into another player's ${zl(S.giveZone)}. If it completes a set with their lone cards, the whole set is yours and goes to your ${zl(S.captureZone)}.`,
-        S.giveNeedsTrick === false ? ' If it does not, it stays there as their lone card.' : '') : null,
-    ],
-  });
-
-
-  // 4b. Day and Night: a lone card stolen, a card hidden at Night.
   if (day && night) {
     const shown = big || small || examples[0];
-    const bait = small ? small.ids.find((id) => id !== keyOf(small)) : null;
+    const bait = small ? small.ids.find((id) => id !== keyOf(small)) : variety(3)[0];
     const hook = small ? keyOf(small) : null;
     const hidden = variety(3)[2];
+    const dayName = zoneDef(project, day).name;
+    const nightName = zoneDef(project, night).name;
     pages.push({
       id: 'zones',
-      title: `${zoneDef(project, day).name} and ${zoneDef(project, night).name}`,
+      title: `${dayName} and ${nightName}`,
       scene: () => {
         const row = playersRow(2);
         const cap = caption();
         const dz = zonePanel(day);
         const nz = zonePanel(night);
-        const sg = { el: h('div', { class: 'pv-tg stacked' }, h('div', { class: 'pv-tg-cards' }, keyLastEls(shown.ids.map((id) => card(id)), shown.cb.label)), h('div', { class: 'pv-tg-label' })) };
-        sg.label = sg.el.lastChild;
-        setLabel(sg, shown, dz.m);
-        dz.sets.classList.add('vertical');
-        dz.sets.append(sg.el);
+        if (shown) {
+          const sg = { el: h('div', { class: 'pv-tg stacked' }, h('div', { class: 'pv-tg-cards' }, keyLastEls(shown.ids.map((id) => card(id)), shown.cb.label)), h('div', { class: 'pv-tg-label' })) };
+          sg.label = sg.el.lastChild;
+          setLabel(sg, shown, dz.m);
+          dz.sets.classList.add('vertical');
+          dz.sets.append(sg.el);
+          dz.setPts(shown.pts * dz.m);
+        }
         const lg = loneGroup();
-        if (bait) { lg.cards.append(card(bait)); dz.sets.append(lg.el); }
-        dz.setPts(shown.pts * dz.m);
         const ng = loneGroup(true);
         ng.label.textContent = 'face down: only you see them';
         ng.cards.append(backCard(), backCard());
         nz.sets.append(ng.el);
-        const hand = handRow([hidden]);
-        const el = h('div', { class: 'pv-tour-scene pv-tour-s-zones' }, row, cap, h('div', { class: 'pv-tour-zonepair' }, dz.el, nz.el), h('div', { class: 'pv-tour-handwrap small' }, hand));
+        const hand = handRow([bait, hidden].filter(Boolean));
+        const el = h('div', { class: 'pv-tour-scene pv-tour-s-zones' }, row, cap,
+          h('div', { class: 'pv-tour-zonepair' }, dz.el, nz.el),
+          h('div', { class: 'pv-tour-handwrap small' }, hand, h('div', { class: 'pv-tour-under' }, 'your hand')));
+        const inHand = (id) => [...hand.children].find((c) => c.dataset.def === id);
         return {
           el,
           async play(A) {
             setTurn(row, 0);
-            say(cap, h('b', {}, zl(day)), ` score ×${dz.m}, face up for all to see`);
+            say(cap, 'Your turn: play a card to your left or your right');
+            await A.wait(1800);
+            say(cap, h('b', {}, `◀ Left: ${dayName}`), ` · face up, ×${dz.m} points`);
+            dz.sets.append(lg.el);
+            await A.move(inHand(bait), lg.cards);
             A.flash(dz.el);
-            await A.wait(2200);
-            say(cap, h('b', {}, zl(night)), ` score ×${nz.m}, face down and safe`);
-            const c = hand.firstChild;
+            await A.wait(1800);
+            say(cap, h('b', {}, 'Pro: '), `×${dz.m} points · `, h('b', {}, 'Con: '), 'everyone sees it, and a lone card can be stolen');
+            A.flash(lg.el, 'red');
+            await A.wait(3000);
+            say(cap, h('b', {}, `Right: ${nightName} ▶`), ` · face down, ×${nz.m}`);
+            const c = inHand(hidden);
             await A.move(c, ng.cards);
             await A.turn(c, backCard());
             A.flash(nz.el);
-            await A.wait(2000);
-            if (!bait) return;
+            await A.wait(1800);
+            say(cap, h('b', {}, 'Pro: '), 'secret and safe · ', h('b', {}, 'Con: '), `only ×${nz.m} points`);
+            await A.wait(3000);
+            if (!hook || !S.giveZone || !S.captureZone) return;
             setTurn(row, 1);
             say(cap, h('b', {}, people[1][0]), `'s turn: your lone ${byId[bait].name} is at risk`);
             A.flash(lg.el, 'red');
-            await A.wait(1800);
+            await A.wait(2000);
             // The rival plays the card that completes a set with it...
             const theirs = card(hook, 'pv-tour-flying');
             whoEl(row, 1).append(theirs);
+            say(cap, h('b', {}, people[1][0]), ` plays a ${byId[hook].name} into your ${dayName}...`);
             await A.move(theirs, lg.cards, { then: () => theirs.classList.remove('pv-tour-flying') });
             lg.el.className = 'pv-tg stacked pv-tour-side';
             setLabel(lg, small, dz.m);
             A.flash(lg.el, 'red');
-            say(cap, h('b', {}, small.cb.label), ` - and ${people[1][0]} takes it to their ${zoneDef(project, night).name}`);
-            await A.wait(1600);
+            say(cap, '...it makes ', h('b', {}, small.cb.label), ` - so ${people[1][0]} steals the set for their ${nightName}`);
+            await A.wait(2000);
             await A.flyTo(lg.el, whoEl(row, 1), 800);
             setTurn(row, -1);
-            say(cap, `Finish a set in one turn and nothing is left lone to steal`);
+            say(cap, 'Finish a set in one turn and nothing is left lone to steal');
           },
         };
       },
       text: [
-        P(B(zl(day)), ` are face up and score ×${mult(day)}. But a lone card there can be stolen: another player adds a card that completes a set with it, and takes the set.`),
-        P(B(zl(night)), ` are face down: secret and safe, but they score ×${mult(night)}.`),
+        P('On your turn you play cards to your left or to your right.'),
+        P(B(`◀ ${zl(day)}`), ` (left) are face up and score ×${mult(day)}. `, B('Pro:'), ` ${mult(day) === 2 ? 'double' : `×${mult(day)}`} points. `, B('Con:'),
+          ' everyone can see what you are collecting, and a lone card there can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set.'),
+        P(B(`${zl(night)} ▶`), ` (right) are face down. `, B('Pro:'), ' secret and safe: nobody can steal them. ', B('Con:'), ` they score only ×${mult(night)}.`),
         P(`Tip: finish a set in your ${zl(day)} within one turn (play both cards) and nothing is left lone to steal.`),
       ],
     });
   }
+
+  // 5. The actions, each shown on its own: pick up, play, steal.
+  const mini = (label, ...cards) => {
+    const cards0 = h('div', { class: 'pv-tour-mini-cards' }, cards);
+    return { el: h('div', { class: 'pv-tour-mini-box' }, cards0, h('span', {}, label)), cards: cards0 };
+  };
+  const arrow = () => h('span', { class: 'pv-tour-mini-arrow', 'aria-hidden': 'true' }, '→');
+  const act = (icon, name, lines, stage = null) => h('div', { class: 'pv-tour-act' },
+    h('span', { class: 'pv-tour-ico', 'aria-hidden': 'true' }, icon),
+    h('div', {}, B(name), lines.filter(Boolean).map((l) => h('span', {}, l)), stage));
+  const canPick = takeTo.length || S.swap;
+  const pickIds = variety(6).slice(3);
+  const actName = S.giveZone ? (S.captureZone ? 'Steal' : 'Give') : null;
+  pages.push({
+    id: 'actions',
+    title: `Your turn: ${n} action${n > 1 ? 's' : ''}`,
+    scene: () => {
+      const src = mini('centre', card(pickIds[0]));
+      const toHand = mini('hand');
+      const toNight1 = night && takeTo.includes('night') ? mini(zoneDef(project, night).name) : null;
+      const fromHand = mini('hand', card(pickIds[1]), card(pickIds[2]));
+      const toDay = day ? mini(zoneDef(project, day).name) : null;
+      const toNight2 = night ? mini(zoneDef(project, night).name) : null;
+      const a1 = canPick ? act('⤴', 'Pick up', [
+        `a card from the centre${S.draw !== false ? ', or draw from the deck' : ''}`,
+        takeTo.includes('night') && night ? `into your hand, or straight to your ${zl(night)}` : 'into your hand',
+      ], h('div', { class: 'pv-tour-mini' }, src.el, arrow(), toHand.el, toNight1?.el)) : null;
+      const a2 = act('⤵', 'Play', ['a card from your hand', `to your ${scoreZones.map((z) => zl(z.zone)).join(' or ')}`],
+        h('div', { class: 'pv-tour-mini' }, fromHand.el, arrow(), toDay?.el, toNight2?.el));
+      const a3 = actName ? act('⇄', actName, [
+        `a card into another player's ${zl(S.giveZone)}`,
+        S.captureZone ? 'if it makes a set with their lone cards, the set is yours' : null,
+      ]) : null;
+      const el = h('div', { class: 'pv-tour-scene pv-tour-s-acts' }, h('div', { class: 'pv-tour-acts' }, a1, a2, a3));
+      const on = (x) => [a1, a2, a3].forEach((e) => e?.classList.toggle('on', e === x));
+      return {
+        el,
+        async play(A) {
+          if (a1) {
+            on(a1);
+            await A.wait(900);
+            await A.move(src.cards.firstChild, toHand.cards);
+            await A.wait(300);
+            const refill = card(pickIds[1]);
+            src.cards.append(refill);
+            await A.anim(refill, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 350 });
+            await A.wait(600);
+            if (toNight1) {
+              await A.move(refill, toNight1.cards);
+              await A.turn(refill, backCard());
+              const again = card(pickIds[2]);
+              src.cards.append(again);
+              await A.anim(again, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 350 });
+              await A.wait(900);
+            }
+          }
+          on(a2);
+          await A.wait(900);
+          if (toDay) { await A.move(fromHand.cards.firstChild, toDay.cards); await A.wait(500); }
+          if (toNight2) {
+            const c = fromHand.cards.firstChild;
+            await A.move(c, toNight2.cards);
+            await A.turn(c, backCard());
+          }
+          await A.wait(1200);
+          if (a3) { on(a3); await A.wait(3200); }
+          on(null);
+        },
+      };
+    },
+    text: [
+      P(n > 1 ? `Take ${n} actions, in any mix: the same one twice is fine.` : 'Take one action.'),
+      canPick ? P(B('Pick up'), ': take one of the cards in the centre into your hand',
+        takeTo.includes('night') && night ? `, or put it straight face down in your ${zl(night)}` : '', '.') : null,
+      P(B('Play'), `: a card from your hand to your ${day ? `${zl(day)} (face up)` : ''}${day && night ? ' or your ' : ''}${night ? `${zl(night)} (face down)` : ''}.`),
+      actName && S.captureZone ? P(B('Steal'), `: put a card from your hand${own ? ` (or one of your own lone cards)` : ''} into another player's ${zl(S.giveZone)}. If it completes a set with their lone cards, the whole set is yours and goes to your ${zl(S.captureZone)}.`,
+        S.giveNeedsTrick === false ? ' If it does not, it stays there as their lone card.' : '',
+        day && night ? ` That is the steal on the ${zoneDef(project, day).name} and ${zoneDef(project, night).name} page.` : '') : null,
+    ],
+  });
 
   // 5. Hand limit and discards, on the same table as the draw piles.
   if (limit) {
@@ -619,7 +728,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     const onTable = variety(12).slice(5, 5 + showCount);
     pages.push({
       id: 'limit',
-      title: `Keep ${limit} cards`,
+      title: `${limit} card Hand-limit`,
       scene: () => {
         const row = playersRow(2);
         const cap = caption();
@@ -757,7 +866,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         S.cardsScore ? 'Lone cards score their value.' : 'Lone cards score nothing.',
         'The most points wins.',
       ].filter(Boolean).join(' ')),
-      highScores ? P('The best scores on this link go on its ', B('high score table'), '.') : null,
+      highScores ? P('The best scores go on the ', B('high score table'), '.') : null,
     ],
   });
 
@@ -769,7 +878,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
       title: 'Bonus: the spirits',
       art: h('div', { class: 'pv-tour-spirits' }, spirits.map((pw) => h('div', { class: 'pv-tour-spirit' }, spiritFace(pw), h('b', {}, pw.name)))),
       text: [
-        P('Each player can be a spirit with a power that bends the rules for their own sets.'),
+        P('Once all the players know the basic game play, you can spice up the game by randomly (or through negotiation) giving each player a specific ', B('Spirit'), ' to play, each with a power that bends the rules for their own sets.'),
         h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),
         P(inGame ? 'Tap a spirit by a player\'s name during the game to see it again.' : 'Choose a spirit for each seat on the next screen, pick Random, or play without.'),
       ],

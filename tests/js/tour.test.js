@@ -22,23 +22,34 @@ const { markTourSeen, setsTourPages, tourKey, tourSeen } = await import('../../s
 const words = (page) => [page.title, ...[page.text].flat(Infinity).filter(Boolean).map((x) => x.textContent)].join(' ').replace(/\s+/g, ' ');
 const ww = () => normalizeProject(werewolfProject());
 
-test('Weirdwolves gets every page, in order, with its own numbers', () => {
+test('Werewolves: Spirits gets every page, in order, with its own numbers', () => {
   const pages = setsTourPages(ww(), { highScores: true });
-  assert.deepEqual(pages.map((x) => x.id), ['intro', 'sets', 'ramp', 'actions', 'zones', 'limit', 'end', 'spirits']);
+  assert.deepEqual(pages.map((x) => x.id), ['intro', 'sets', 'ramp', 'zones', 'actions', 'limit', 'end', 'spirits']);
   const by = Object.fromEntries(pages.map((x) => [x.id, words(x)]));
   assert.match(by.intro, /Varkolak Mountains/);
   assert.match(by.sets, /Dinner is Werewolf \+ Villager \(3 points\)/);
   assert.match(by.sets, /becomes Magic \(6\)/);
   assert.match(by.sets, /a lone card\) scores nothing/);
-  assert.match(by.ramp, /there are 4/);
+  assert.doesNotMatch(by.intro, /A few pages on how to play/);
+  assert.match(by.sets, /^How to Play/);
+  assert.equal(pages.find((x) => x.id === 'sets').speed, 0.8, 'the sets scene plays at 80% speed');
+  assert.match(by.ramp, /^Starting the Game/);
+  assert.match(by.ramp, /dealt three cards, and there will be four face-down cards/);
+  assert.match(by.ramp, /player 1 can choose that known card or any of the face-down cards/);
+  assert.match(by.ramp, /no player can pick up from the deck/);
+  assert.match(by.ramp, /there are 4 ?\. From then on there are always 4 face-up cards/);
   assert.match(by.actions, /Your turn: 2 actions/);
   assert.match(by.zones, /score ×2/);
-  assert.match(by.limit, /Keep 5 cards/);
+  assert.match(by.zones, /Pro: double points/);
+  assert.match(by.zones, /take the whole set/);
+  assert.match(by.actions, /Pick up.*Play.*Steal/);
+  assert.match(by.limit, /5 card Hand-limit/);
   assert.match(by.limit, /the whole pile/);
   assert.match(by.end, /Day sets score ×2\. Night sets score ×1\. Lone cards score nothing/);
   assert.doesNotMatch(by.end, /sets sets/);
-  assert.match(by.end, /high score table/);
+  assert.match(by.end, /The best scores go on the high score table/);
   assert.match(by.spirits, /Power Spirit/);
+  assert.match(by.spirits, /^Bonus: the spirits Once all the players know the basic game play/);
   assert.ok(pages.every((x) => x.art || x.scene), 'every set-game page has a picture');
 });
 
@@ -51,7 +62,7 @@ test('the pages follow the options chosen', () => {
   const by = Object.fromEntries(every.map((x) => [x.id, words(x)]));
   assert.match(by.sets, /Every card scores its value/);
   assert.match(by.end, /Day sets score ×3/);
-  assert.match(by.limit, /Keep 6 cards/);
+  assert.match(by.limit, /6 card Hand-limit/);
   assert.match(by.limit, /Discard any extra/);
   // No spirits, no hand limit, no high scores: those pages and lines go.
   const p = ww();
