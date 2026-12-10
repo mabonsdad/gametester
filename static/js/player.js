@@ -9,7 +9,7 @@
 import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
-  activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, competitors, createGame,
+  activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, clone, competitors, createGame,
   describeAutomation, dropGroups, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
@@ -928,6 +928,7 @@ async function aiMayCatchHuman() {
 // A move by the human. Returns false if it was not allowed.
 async function act(action) {
   if (placeLater(action)) action = { ...action, under: 'later' };
+  if (askAboutLone(action)) return false;
   if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
@@ -2042,6 +2043,71 @@ function dragOptions(u, from) {
     if (!had || (o.stack && !had.stack)) byPlace.set(place, o); // stacking keeps a finished set safe
   }
   return [...byPlace.entries()].map(([place, option]) => ({ place, option }));
+}
+
+// The last action of a turn into your Day sets: when it leaves cards on their
+// own (where other players can take them) and another way of grouping the
+// Day sets with the same card would leave fewer cards alone, or cheaper ones,
+// ask first: keep the sets as dropped, or take the better grouping. Either
+// way the move is made and play goes on. -> true when it asked.
+let loneAsked = false;
+function askAboutLone(action) {
+  if (loneAsked || !isSets(game) || !st?.hand || action?.type !== 'move' || !myTurn()) return false;
+  const S = setsCfg(game);
+  const zid = `${HUMAN}.${S.giveZone}`;
+  if (![zid, S.giveZone].includes(action.to) || st.cards[action.card]?.zone !== `${HUMAN}.hand`) return false;
+  if (!['manual', 'auto'].includes(S.arrange) || !canStack(game, st, zid)) return false;
+  const lm = legalMoves(game, st, HUMAN);
+  if (!lm?.options || lm.discarding || lm.retiring || lm.placing || lm.actionsLeft !== 1) return false;
+  const x = action.card;
+  const C = setsCompiled(game, st, zid);
+  const value = (u, s) => C.values[s.cards[u].defId] || 0;
+  const outcome = (a) => {
+    const s = clone(st);
+    try { apply(game, s, { ...a, actor: HUMAN }); } catch { return null; }
+    const r = zoneTricks(game, s, zid);
+    return { a, lone: r.lone, worth: r.lone.reduce((n, u) => n + value(u, s), 0), points: r.total, sets: r.stacks };
+  };
+  const mine = outcome(action);
+  if (!mine?.lone.length) return false;
+  // The same card into the Day sets, grouped every other way the game offers.
+  const now = zoneTricks(game, st, zid).stacks.map((t) => t.cards.slice());
+  const cands = [{ type: 'move', card: x, to: zid },
+    ...(now.length ? [{ type: 'move', card: x, to: zid, groups: now }] : []), // your sets as they are
+    ...lm.options.filter((o) => o.kind === 'play' && o.card === x && o.to === zid).map((o) => o.action),
+    ...st.zones[zid].cards.map((y) => dropGroups(game, st, zid, x, y)).filter(Boolean).map((d) => ({ type: 'move', card: x, to: zid, groups: d.groups })),
+    ...setTargets(x, 'hand').map((t) => t.option?.action).filter((a) => a?.type === 'move')];
+  const better = (a, b) => a.lone.length < b.lone.length || (a.lone.length === b.lone.length && a.worth < b.worth);
+  const sig = (o) => `${o.sets.map((t) => t.cards.slice().sort().join('+')).sort().join('|')}/${o.lone.slice().sort().join('+')}`;
+  const seen = new Set([sig(mine)]);
+  const alts = [];
+  for (const a of cands) {
+    const o = outcome(a);
+    if (!o || !better(o, mine) || seen.has(sig(o))) continue;
+    seen.add(sig(o));
+    alts.push(o);
+  }
+  if (!alts.length) return false;
+  alts.sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
+  const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
+  const plural = (n) => (/f$/.test(n) ? `${n.slice(0, -1)}ves` : `${n}s`);
+  const names = (us) => {
+    const count = new Map();
+    for (const u of us) count.set(cname(u), (count.get(cname(u)) || 0) + 1);
+    return and([...count].map(([n, k]) => (k > 1 ? `${k} ${plural(n)}` : `the ${n}`)));
+  };
+  const setsText = (o) => o.sets.map((t) => `${t.label} (${t.cards.map(cname).join(', ')})`).join(' · ') || 'no sets';
+  const loneText = (o) => (o.lone.length ? `leaves ${names(o.lone)} on ${o.lone.length === 1 ? 'its' : 'their'} own` : 'every card is in a set');
+  const go = (o) => { loneAsked = true; try { act(o.a); } finally { loneAsked = false; } };
+  tele('loneAsk', { card: cname(x), lone: mine.lone.map(cname), better: alts[0].lone.map(cname) });
+  const dlg = modal(`Leave ${names(mine.lone)} outside a set?`, h('div', { class: 'pv-lone-ask' },
+    h('p', {}, `This is your last action, so your turn ends with ${names(mine.lone)} on ${mine.lone.length === 1 ? 'its' : 'their'} own in your ${zoneWord(zid)}, where another player can take ${mine.lone.length === 1 ? 'it' : 'them'}.`),
+    h('div', { class: 'pv-lone-opt mine' }, h('b', {}, 'As you dropped it'), h('span', {}, setsText(mine)), h('small', {}, `${loneText(mine)} · ${mine.points} pts`)),
+    alts.slice(0, 2).map((o, i) => h('div', { class: 'pv-lone-opt' },
+      h('b', {}, alts.length > 1 ? `Better option ${i + 1}` : 'Better option'), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
+      h('button', { class: `btn ${i ? '' : 'primary'}`, onclick: () => { dlg.close(); tele('loneAnswer', { choice: `better${i + 1}` }); go(o); } }, 'Use these sets')))),
+  [{ label: 'Keep my sets', onClick: () => { tele('loneAnswer', { choice: 'mine' }); go(mine); } }]);
+  return true;
 }
 
 // "Stack them yourself": dropping card x (from the hand, or already in your Day
