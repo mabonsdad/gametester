@@ -42,7 +42,7 @@ test('rooms: create, join, start, and each person sees only their own hand', asy
   assert.match(made.code, /^[A-Z]{2,5}-\d{4}$/);
   assert.equal(made.lobby.seats[1].type, 'open');
   await assert.rejects(rooms.createRoom(ctx, { shareToken: 'nosuchtoken000000000', name: 'X', seats: seats('human', 'basic', 'basic') }), /not valid|not found/i);
-  await assert.rejects(rooms.createRoom(ctx, { shareToken: TOKEN, name: 'X', seats: seats('human', 'none', 'none') }), /at least 3/);
+  await assert.rejects(rooms.createRoom(ctx, { shareToken: TOKEN, name: 'X', seats: seats('human', 'none', 'none') }), /at least 2/);
 
   const ana = await rooms.join(ctx, made.code, { name: 'Ana' });
   assert.equal(ana.seat, 1);

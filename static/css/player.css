@@ -602,6 +602,36 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-advanced > summary { cursor: pointer; font-weight: 600; }
 .pv-advanced[open] > summary { margin-bottom: 10px; }
 .pv-start:disabled { opacity: .5; cursor: not-allowed; }
+.pv-setup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pv-setup-head h1 { margin: 0; }
+.pv-players-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.pv-players-head .field-label { margin: 0; }
+.pv-players-count { font-size: 13px; opacity: .7; }
+.pv-players-tip { margin-left: auto; font-size: 12.5px; opacity: .75; }
+.pv-seat-switch { margin-left: auto; flex: none; position: relative; width: 38px; height: 22px; border-radius: 999px; border: 1px solid rgba(0,0,0,.25); background: rgba(0,0,0,.18); cursor: pointer; padding: 0; transition: background .2s; }
+.pv-seat-switch .pv-switch-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .2s; }
+.pv-seat-switch.on { background: #2e7d32; border-color: #1b5e20; }
+.pv-seat-switch.on .pv-switch-knob { transform: translateX(16px); }
+.pv-seat-switch:disabled { opacity: .45; cursor: default; }
+.pv-seat-tile.off { opacity: .8; border-style: dashed; background: transparent; box-shadow: none; }
+.pv-seat-tile.off .pv-tile-no { background: rgba(0,0,0,.3); }
+.pv-seat-add { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 74px; border-radius: 10px; border: 1px dashed rgba(0,0,0,.3); background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.pv-seat-add:hover { background: rgba(0,0,0,.05); }
+.pv-who-btn .pv-spirit-icon { font-size: 16px; }
+.pv-start-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pv-start-note { margin: 0; font-size: 13.5px; flex: 1; min-width: 220px; }
+.pv-start-note:empty { display: none; }
+@media (max-width: 560px) {
+  .pv-setup { padding: 16px 14px; }
+  .pv-welcome:has(.pv-setup) { padding: 12px 10px; }
+  .pv-players-tip { margin-left: 0; flex-basis: 100%; }
+  .pv-setup .pv-tile-head { gap: 6px; }
+  .pv-setup .pv-tile-no { display: none; }
+  .pv-seat-switch { width: 32px; height: 19px; }
+  .pv-seat-switch .pv-switch-knob { width: 13px; height: 13px; }
+  .pv-seat-switch.on .pv-switch-knob { transform: translateX(13px); }
+  .pv-seat-add { min-height: 64px; font-size: 13px; }
+}
 @media (max-width: 520px) {
   .pv-seat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .pv-seat-tile { padding: 8px; }
@@ -964,15 +994,31 @@ body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
 .pv-tour-art .pv-tg-label { white-space: normal; text-align: center; max-width: calc(var(--cw) * 2.6); line-height: 1.2; }
 .pv-tour-s-ramp, .pv-tour-s-limit { --cw: 62px; }
 .pv-tour-s-zones { --cw: 50px; }
-.pv-tour-s-acts .pv-tour-acts { max-width: 360px; }
-.pv-tour-page.in .pv-tour-s-acts .pv-tour-act { animation: none; }
-.pv-tour-s-acts .pv-tour-act { align-items: flex-start; transition: background .3s, border-color .3s, scale .3s, opacity .3s; opacity: .7; }
-.pv-tour-s-acts .pv-tour-act.on { background: rgba(242,193,78,.22); border-color: #f2c14e; scale: 1.03; opacity: 1; }
-.pv-tour-mini { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; --cw: 34px; }
-.pv-tour-mini-box { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; opacity: .9; }
-.pv-tour-mini-cards { display: flex; gap: 3px; min-width: calc(var(--cw) + 8px); min-height: calc(var(--cw) * 1.4 + 8px); padding: 4px; border-radius: 6px; outline: 1.5px dashed rgba(255,255,255,.35); outline-offset: -1px; justify-content: center; }
-.pv-tour-mini-cards .card + .card { margin-left: calc(var(--cw) * -.55); }
-.pv-tour-mini-arrow { font-size: 18px; align-self: center; opacity: .8; }
+.pv-tour-s-acts { --cw: 56px; justify-content: flex-start; }
+.pv-tour-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.35); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.pv-tour-tab { border: none; background: transparent; color: inherit; font: inherit; font-size: 13.5px; font-weight: 700; padding: 6px 13px; border-radius: 999px; cursor: pointer; opacity: .75; transition: background .25s, color .25s, opacity .25s; }
+.pv-tour-tab:hover { opacity: 1; }
+.pv-tour-tab.on { background: #f2c14e; color: #2b1d05; opacity: 1; box-shadow: 0 0 14px rgba(242,193,78,.5); }
+.pv-tour-stage { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.pv-tour-row { display: flex; gap: 14px; align-items: flex-end; justify-content: center; flex-wrap: wrap; max-width: 100%; }
+.pv-tour-hint { font-size: 13px; opacity: .75; font-style: italic; }
+.pv-tour-premise { font-weight: 600; font-style: italic; }
+/* the spirits, as a carousel */
+.pv-tour-p-spirits .pv-tour-art { padding: 0; place-items: stretch; }
+.pv-tour-car { position: relative; width: 100%; height: 100%; min-height: 300px; overflow: hidden; --big: min(220px, 44vw); touch-action: pan-y; user-select: none; }
+.pv-tour-car-track { position: absolute; inset: 0 0 40px; }
+.pv-tour-car-item { position: absolute; left: 50%; top: 50%; padding: 0; border: none; background: none; cursor: pointer; --cw: var(--big); --step: calc(var(--big) * .36 + 10px);
+  transform: translate(-50%, -50%) translateX(calc(var(--off) * var(--step))) scale(.36); transition: transform .55s cubic-bezier(.3,.7,.3,1), opacity .4s; opacity: .85; }
+.pv-tour-car.zoomed .pv-tour-car-item { transform: translate(-50%, -50%) translateX(calc(var(--sgn) * (var(--big) * .68 + 14px) + (var(--off) - var(--sgn)) * var(--step))) scale(.36); opacity: .7; }
+.pv-tour-car.zoomed .pv-tour-car-item.cur { transform: translate(-50%, -50%) scale(1); opacity: 1; cursor: default; }
+.pv-tour-car-item .card { box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.pv-tour-car-name { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 15px; }
+.pv-tour-car-name span { opacity: .65; font-size: 12.5px; }
+.pv-tour-chev { position: absolute; top: calc(50% - 40px); z-index: 30; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(242,193,78,.6); background: rgba(10,12,30,.7); color: #f2c14e; font-size: 30px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0 0 4px; }
+.pv-tour-chev.prev { left: 8px; }
+.pv-tour-chev.next { right: 8px; }
+.pv-tour-chev:hover:not(:disabled) { background: rgba(242,193,78,.2); }
+.pv-tour-chev:disabled { opacity: .25; cursor: default; }
 .pv-tour-s-end .pv-tour-tally { max-width: 360px; }
 /* the still pictures come in */
 .pv-tour-page.in .pv-tour-fan .pv-tour-card { animation: pv-tour-deal .55s cubic-bezier(.3,.7,.3,1) both; }
@@ -1015,11 +1061,10 @@ body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
   .pv-tour-page.has-scene .pv-tour-art { height: 380px; padding: 8px; }
   .pv-tour-s-ramp, .pv-tour-s-limit { --cw: 50px; }
   .pv-tour-s-zones { --cw: 42px; }
-  .pv-tour-mini { --cw: 26px; margin-top: 4px; }
-  .pv-tour-s-acts .pv-tour-acts { gap: 5px; }
-  .pv-tour-s-acts .pv-tour-act { padding: 5px 9px; gap: 9px; }
-  .pv-tour-s-acts .pv-tour-act > div { font-size: 12px; }
-  .pv-tour-s-acts .pv-tour-act b { font-size: 14.5px; }
+  .pv-tour-s-acts { --cw: 40px; }
+  .pv-tour-tab { font-size: 12.5px; padding: 5px 10px; }
+  .pv-tour-p-spirits .pv-tour-art { height: 340px; }
+  .pv-tour-car { --big: 180px; }
   .pv-tour-cap { font-size: 12.5px; }
   .pv-tour-fan { --cw: 62px; }
   .pv-tour-spirits { --cw: 42px; grid-template-columns: repeat(4, auto); }

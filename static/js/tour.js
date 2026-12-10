@@ -55,11 +55,12 @@ export function showTour({ label = 'How to play', pages, finish = 'Done', extra 
     stopScene = null;
     if (p.scene) {
       art.replaceChildren();
-      art.setAttribute('aria-hidden', 'true');
+      if (p.interactive) art.removeAttribute('aria-hidden'); else art.setAttribute('aria-hidden', 'true');
       stopScene = runScene(art, p.scene, p.speed);
     } else {
       art.removeAttribute('aria-hidden');
       art.replaceChildren(p.art || '');
+      p.art?.onShow?.(); // e.g. the carousel deals in again
     }
     text.replaceChildren(h('h2', {}, p.title), h('div', { class: 'pv-tour-words' }, p.text));
     text.scrollTop = 0;
@@ -126,17 +127,26 @@ function runScene(host, make, speed = 1) {
   const k = 1 / (speed || 1);
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let alive = true;
-  const timers = new Set();
+  let gen = 0; // bumped by restart(): what the old run awaits is stopped
+  const timers = new Set(); // { t, rej }
   const anims = new Set();
   const live = () => { if (!alive) throw STOP; };
+  const halt = () => {
+    timers.forEach((x) => { clearTimeout(x.t); x.rej(STOP); });
+    timers.clear();
+    anims.forEach((a) => a.cancel());
+    anims.clear();
+  };
   const A = {
     still,
     host,
     wait: (ms) => new Promise((res, rej) => {
       if (!alive) return rej(STOP);
       if (still) return res();
-      const t = setTimeout(() => { timers.delete(t); if (alive) res(); else rej(STOP); }, ms * k);
-      timers.add(t);
+      const g = gen;
+      const x = { rej };
+      x.t = setTimeout(() => { timers.delete(x); if (alive && g === gen) res(); else rej(STOP); }, ms * k);
+      timers.add(x);
     }),
     // A Web Animation that stops with the scene.
     anim(el, frames, { duration = 500, easing = 'cubic-bezier(.3,.7,.3,1)', fill = 'none', delay = 0 } = {}) {
@@ -221,24 +231,30 @@ function runScene(host, make, speed = 1) {
       if (kind === 'red') el.classList.add('red');
     },
   };
-  (async () => {
-    while (alive) {
-      const s = make();
+  // A scene can start itself again (e.g. from a tab the player picked):
+  // whatever it is waiting on stops, and make() runs afresh.
+  const ctl = { restart: () => { gen += 1; halt(); if (still) run(); } };
+  const run = async () => {
+    const mine = gen;
+    while (alive && mine === gen) {
+      const s = make(ctl);
       host.replaceChildren(s.el);
       try {
         await s.play(A);
         if (still) return;
         await A.wait(s.rest ?? 3000);
       } catch (e) {
-        if (e !== STOP) console.error(e); // eslint-disable-line no-console
-        return;
+        if (e !== STOP) { console.error(e); return; } // eslint-disable-line no-console
+        if (!alive) return;
+        if (mine !== gen) { run(); return; }
       }
     }
-  })();
+    if (alive && !still && mine !== gen) run(); // restarted between two steps
+  };
+  run();
   return () => {
     alive = false;
-    timers.forEach(clearTimeout);
-    anims.forEach((a) => a.cancel());
+    halt();
   };
 }
 
@@ -467,6 +483,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         };
       },
       text: [
+        t.premise ? h('p', { class: 'pv-tour-premise' }, t.premise) : null,
         P('Collect cards and lay them down in ', B('sets'), '. ', S.cardsScore
           ? 'Every card scores its value, and a set adds a bonus on top.'
           : 'Only cards in a set score: a card in no set (a lone card) scores nothing.'),
@@ -641,83 +658,163 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     });
   }
 
-  // 5. The actions, each shown on its own: pick up, play, steal.
-  const mini = (label, ...cards) => {
-    const cards0 = h('div', { class: 'pv-tour-mini-cards' }, cards);
-    return { el: h('div', { class: 'pv-tour-mini-box' }, cards0, h('span', {}, label)), cards: cards0 };
-  };
-  const arrow = () => h('span', { class: 'pv-tour-mini-arrow', 'aria-hidden': 'true' }, '→');
-  const act = (icon, name, lines, stage = null) => h('div', { class: 'pv-tour-act' },
-    h('span', { class: 'pv-tour-ico', 'aria-hidden': 'true' }, icon),
-    h('div', {}, B(name), lines.filter(Boolean).map((l) => h('span', {}, l)), stage));
+  // 5. The actions, one tab each (Pick up, Play, Steal), played in turn; a
+  // tab can be picked to see that one again.
   const canPick = takeTo.length || S.swap;
-  const pickIds = variety(6).slice(3);
   const actName = S.giveZone ? (S.captureZone ? 'Steal' : 'Give') : null;
+  const playZone = day || scoreZones[0]?.zone;
+  const lure = small ? small.ids.find((id) => id !== keyOf(small)) : null; // their lone card
+  const hookId = small ? keyOf(small) : null; // the card that completes a set with it
+  const canSteal = !!(actName && S.captureZone && lure && hookId && day);
+  const zn = (zid) => zoneDef(project, zid)?.name || zid;
+  const tabs = [
+    canPick ? { id: 'pick', icon: '⤴', name: 'Pick up' } : null,
+    playZone ? { id: 'play', icon: '⤵', name: 'Play' } : null,
+    canSteal ? { id: 'steal', icon: '⇄', name: actName } : null,
+  ].filter(Boolean);
+  let firstTab = 0; // where the scene starts (a tab the player picked)
+  const pool = variety(12);
   pages.push({
     id: 'actions',
     title: `Your turn: ${n} action${n > 1 ? 's' : ''}`,
-    scene: () => {
-      const src = mini('centre', card(pickIds[0]));
-      const toHand = mini('hand');
-      const toNight1 = night && takeTo.includes('night') ? mini(zoneDef(project, night).name) : null;
-      const fromHand = mini('hand', card(pickIds[1]), card(pickIds[2]));
-      const toDay = day ? mini(zoneDef(project, day).name) : null;
-      const toNight2 = night ? mini(zoneDef(project, night).name) : null;
-      const a1 = canPick ? act('⤴', 'Pick up', [
-        `a card from the centre${S.draw !== false ? ', or draw from the deck' : ''}`,
-        takeTo.includes('night') && night ? `into your hand, or straight to your ${zl(night)}` : 'into your hand',
-      ], h('div', { class: 'pv-tour-mini' }, src.el, arrow(), toHand.el, toNight1?.el)) : null;
-      const a2 = act('⤵', 'Play', ['a card from your hand', `to your ${scoreZones.map((z) => zl(z.zone)).join(' or ')}`],
-        h('div', { class: 'pv-tour-mini' }, fromHand.el, arrow(), toDay?.el, toNight2?.el));
-      const a3 = actName ? act('⇄', actName, [
-        `a card into another player's ${zl(S.giveZone)}`,
-        S.captureZone ? 'if it makes a set with their lone cards, the set is yours' : null,
-      ]) : null;
-      const el = h('div', { class: 'pv-tour-scene pv-tour-s-acts' }, h('div', { class: 'pv-tour-acts' }, a1, a2, a3));
-      const on = (x) => [a1, a2, a3].forEach((e) => e?.classList.toggle('on', e === x));
+    interactive: true,
+    scene: (ctl) => {
+      const cap = caption();
+      const stage = h('div', { class: 'pv-tour-stage' });
+      const tabEls = tabs.map((tb, k) => h('button', {
+        type: 'button', role: 'tab', class: 'pv-tour-tab', 'aria-selected': 'false',
+        onclick: () => { firstTab = k; ctl?.restart(); },
+      }, h('span', { 'aria-hidden': 'true' }, tb.icon), ` ${tb.name}`));
+      const bar = h('div', { class: 'pv-tour-tabs', role: 'tablist', 'aria-label': 'Actions' }, tabEls);
+      const el = h('div', { class: 'pv-tour-scene pv-tour-s-acts' }, bar, cap, stage);
+      const onTab = (k) => tabEls.forEach((e, j) => { e.classList.toggle('on', j === k); e.setAttribute('aria-selected', String(j === k)); });
+      const hand = (ids) => {
+        const row = handRow(ids);
+        return { row, el: h('div', { class: 'pv-tour-handwrap' }, row, h('div', { class: 'pv-tour-under' }, 'your hand')) };
+      };
+      const inRow = (row, id) => [...row.children].find((c) => c.dataset.def === id);
+      // Each tab: build its picture, then play it.
+      const play = {
+        async pick(A) {
+          const tb = tableBox(40);
+          pool.slice(0, showCount).forEach((id, k) => tb.put(k, id));
+          const hd = hand([pool[6], pool[7]]);
+          const nz = night ? zonePanel(night) : null;
+          const ng = nz ? loneGroup(true) : null;
+          if (ng) { ng.label.textContent = 'face down'; ng.cards.append(backCard()); nz.sets.append(ng.el); }
+          stage.replaceChildren(tb.el, h('div', { class: 'pv-tour-row' }, hd.el, nz?.el));
+          say(cap, `Pick up one of the ${showCount} cards in the centre`);
+          tb.slots.forEach((sl, k) => tb.top(k)?.classList.add('pv-drawable'));
+          await A.wait(1800);
+          tb.slots.forEach((sl, k) => tb.top(k)?.classList.remove('pv-drawable'));
+          say(cap, h('b', {}, 'Into your hand'), ' to play later');
+          await A.move(tb.top(1), hd.row);
+          await A.wait(500);
+          say(cap, 'The deck fills the gap');
+          await tb.deal(A, 1, pool[8]);
+          await A.wait(1300);
+          if (ng) {
+            say(cap, h('b', {}, `Or straight to your ${zn(night)}`), ': face down and safe, still one action');
+            const c = tb.top(3);
+            await A.move(c, ng.cards);
+            await A.turn(c, backCard());
+            A.flash(nz.el);
+            await A.wait(900);
+            await tb.deal(A, 3, pool[9]);
+            await A.wait(1300);
+          }
+          if (S.draw === false) {
+            say(cap, 'You never pick up blind from the deck');
+            A.flash(tb.deck, 'red');
+            await A.wait(2200);
+          }
+        },
+        async play(A) {
+          const dz = zonePanel(playZone);
+          const nz = night && night !== playZone ? zonePanel(night) : null;
+          const a2 = small ? small.ids : [pool[2], pool[4]];
+          const hd = hand([...a2, pool[5]]);
+          const dg = loneGroup();
+          dz.sets.append(dg.el);
+          const ng = nz ? loneGroup(true) : null;
+          if (ng) { ng.label.textContent = 'face down'; nz.sets.append(ng.el); }
+          stage.replaceChildren(h('div', { class: 'pv-tour-zonepair' }, dz.el, nz?.el), hd.el);
+          say(cap, 'Play a card from your hand');
+          await A.wait(1500);
+          say(cap, h('b', {}, `◀ To your ${zn(playZone)}`), `: face up, ×${dz.m} points`);
+          await A.move(inRow(hd.row, a2[0]), dg.cards);
+          A.flash(dg.el, 'red');
+          await A.wait(1600);
+          if (small) {
+            say(cap, `A second action finishes the ${small.cb.label}: a set, safe from stealing`);
+            for (const id of a2.slice(1)) await A.move(inRow(hd.row, id), dg.cards);
+            dg.el.className = 'pv-tg stacked pv-tour-side';
+            setLabel(dg, small, dz.m);
+            dz.setPts(small.pts * dz.m);
+            A.flash(dg.el);
+            await A.wait(2200);
+          }
+          if (ng) {
+            say(cap, h('b', {}, `Or to your ${zn(night)} ▶`), `: face down, ×${nz.m}`);
+            const c = inRow(hd.row, pool[5]);
+            await A.move(c, ng.cards);
+            await A.turn(c, backCard());
+            A.flash(nz.el);
+            await A.wait(2000);
+          }
+        },
+        async steal(A) {
+          const rz = zonePanel(day);
+          rz.el.querySelector('.pv-zone-label b').textContent = `${people[1][0]}'s ${zn(day)}`;
+          const rg = loneGroup();
+          rg.cards.append(card(lure));
+          rz.sets.append(rg.el);
+          const nz = zonePanel(S.captureZone);
+          nz.el.querySelector('.pv-zone-label b').textContent = `Your ${zn(S.captureZone)}`;
+          const ng = loneGroup(true);
+          ng.label.textContent = 'face down';
+          nz.sets.append(ng.el);
+          const hd = hand([hookId, pool[3]]);
+          stage.replaceChildren(h('div', { class: 'pv-tour-zonepair' }, rz.el, nz.el), hd.el);
+          say(cap, h('b', {}, people[1][0]), ` has a lone ${byId[lure].name} in their ${zn(day)}`);
+          A.flash(rg.el, 'red');
+          await A.wait(2200);
+          say(cap, `Play your ${byId[hookId].name} into their ${zn(day)}...`);
+          await A.move(inRow(hd.row, hookId), rg.cards);
+          rg.el.className = 'pv-tg stacked pv-tour-side';
+          setLabel(rg, small, rz.m);
+          A.flash(rg.el);
+          await A.wait(1200);
+          say(cap, '...it makes ', h('b', {}, small.cb.label), `, so the whole set is yours, face down in your ${zn(S.captureZone)}`);
+          await A.wait(1000);
+          const cards = [...rg.cards.children];
+          await A.flip(cards, () => { rg.el.remove(); ng.cards.append(...cards); }, 800);
+          for (const c of cards) await A.turn(c, backCard(), 260);
+          A.flash(nz.el);
+          await A.wait(2200);
+          say(cap, S.giveNeedsTrick === false ? 'No set made? Your card stays there as their lone card' : 'Only a card that completes a set can be played there');
+          await A.wait(2400);
+        },
+      };
       return {
         el,
         async play(A) {
-          if (a1) {
-            on(a1);
-            await A.wait(900);
-            await A.move(src.cards.firstChild, toHand.cards);
-            await A.wait(300);
-            const refill = card(pickIds[1]);
-            src.cards.append(refill);
-            await A.anim(refill, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 350 });
-            await A.wait(600);
-            if (toNight1) {
-              await A.move(refill, toNight1.cards);
-              await A.turn(refill, backCard());
-              const again = card(pickIds[2]);
-              src.cards.append(again);
-              await A.anim(again, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 350 });
-              await A.wait(900);
-            }
+          for (let k = firstTab; k < tabs.length; k++) {
+            onTab(k);
+            await play[tabs[k].id](A);
           }
-          on(a2);
-          await A.wait(900);
-          if (toDay) { await A.move(fromHand.cards.firstChild, toDay.cards); await A.wait(500); }
-          if (toNight2) {
-            const c = fromHand.cards.firstChild;
-            await A.move(c, toNight2.cards);
-            await A.turn(c, backCard());
-          }
-          await A.wait(1200);
-          if (a3) { on(a3); await A.wait(3200); }
-          on(null);
+          firstTab = 0;
         },
       };
     },
     text: [
       P(n > 1 ? `Take ${n} actions, in any mix: the same one twice is fine.` : 'Take one action.'),
-      canPick ? P(B('Pick up'), ': take one of the cards in the centre into your hand',
-        takeTo.includes('night') && night ? `, or put it straight face down in your ${zl(night)}` : '', '.') : null,
+      canPick ? P(B('Pick up'), `: take one of the cards in the centre into your hand`,
+        takeTo.includes('night') && night ? `, or put it straight face down in your ${zl(night)}` : '', '. The deck fills the gap.') : null,
       P(B('Play'), `: a card from your hand to your ${day ? `${zl(day)} (face up)` : ''}${day && night ? ' or your ' : ''}${night ? `${zl(night)} (face down)` : ''}.`),
-      actName && S.captureZone ? P(B('Steal'), `: put a card from your hand${own ? ` (or one of your own lone cards)` : ''} into another player's ${zl(S.giveZone)}. If it completes a set with their lone cards, the whole set is yours and goes to your ${zl(S.captureZone)}.`,
-        S.giveNeedsTrick === false ? ' If it does not, it stays there as their lone card.' : '',
-        day && night ? ` That is the steal on the ${zoneDef(project, day).name} and ${zoneDef(project, night).name} page.` : '') : null,
+      actName && S.captureZone ? P(B(actName), `: put a card from your hand${own ? ' (or one of your own lone cards)' : ''} into another player's ${zl(S.giveZone)}. If it completes a set with their lone cards, the whole set is yours and goes to your ${zl(S.captureZone)}.`,
+        S.giveNeedsTrick === false ? ' If it does not, it stays there as their lone card.' : '') : null,
+      tabs.length > 1 ? h('p', { class: 'pv-tour-hint' }, 'Tap a tab to see that action again.') : null,
     ],
   });
 
@@ -728,7 +825,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     const onTable = variety(12).slice(5, 5 + showCount);
     pages.push({
       id: 'limit',
-      title: `${limit} card Hand-limit`,
+      title: `Hand limit: ${limit} cards`,
       scene: () => {
         const row = playersRow(2);
         const cap = caption();
@@ -876,7 +973,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     pages.push({
       id: 'spirits',
       title: 'Bonus: the spirits',
-      art: h('div', { class: 'pv-tour-spirits' }, spirits.map((pw) => h('div', { class: 'pv-tour-spirit' }, spiritFace(pw), h('b', {}, pw.name)))),
+      art: spiritCarousel(spirits, spiritFace),
       text: [
         P('Once all the players know the basic game play, you can spice up the game by randomly (or through negotiation) giving each player a specific ', B('Spirit'), ' to play, each with a power that bends the rules for their own sets.'),
         h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),
@@ -886,3 +983,63 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   }
   return pages;
 }
+
+// The spirit cards in a line, one brought up big in the middle (its
+// neighbours peeking in from the sides); the chevrons, a swipe or a tap on a
+// neighbour moves along. They deal in as a row first, then the first grows.
+function spiritCarousel(spirits, faceOf) {
+  let cur = 0;
+  const items = spirits.map((pw, k) => {
+    const el = h('button', { type: 'button', class: 'pv-tour-car-item pv-tour-spirit', 'aria-label': pw.name, tabindex: '-1', onclick: () => to(k) }, faceOf(pw));
+    return el;
+  });
+  const name = h('div', { class: 'pv-tour-car-name', 'aria-live': 'polite' });
+  const prev = h('button', { type: 'button', class: 'pv-tour-chev prev', 'aria-label': 'Previous spirit', onclick: () => to(cur - 1) }, '‹');
+  const next = h('button', { type: 'button', class: 'pv-tour-chev next', 'aria-label': 'Next spirit', onclick: () => to(cur + 1) }, '›');
+  const track = h('div', { class: 'pv-tour-car-track' }, items);
+  const el = h('div', { class: 'pv-tour-car' }, track, prev, next, name);
+  let zoomed = false;
+  const lay = () => {
+    items.forEach((x, k) => {
+      const off = k - cur;
+      x.style.setProperty('--off', String(off));
+      x.style.setProperty('--sgn', String(Math.sign(off)));
+      x.classList.toggle('cur', zoomed && off === 0);
+      x.style.zIndex = String(20 - Math.abs(off));
+      x.setAttribute('aria-current', String(off === 0));
+    });
+    name.replaceChildren(h('b', {}, spirits[cur].name), h('span', {}, ` ${cur + 1} of ${spirits.length}`));
+    prev.disabled = cur === 0;
+    next.disabled = cur === spirits.length - 1;
+  };
+  function to(k) {
+    cur = Math.max(0, Math.min(spirits.length - 1, k));
+    zoomed = true;
+    el.classList.add('zoomed');
+    lay();
+  }
+  // Swipe along the line (and not to the next page of the tour).
+  let sx = null;
+  el.addEventListener('pointerdown', (e) => { sx = e.clientX; e.stopPropagation(); });
+  el.addEventListener('pointerup', (e) => {
+    if (sx == null) return;
+    const dx = e.clientX - sx;
+    sx = null;
+    if (Math.abs(dx) > 40) to(cur + (dx < 0 ? 1 : -1));
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); to(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
+  });
+  lay();
+  // Each time the page is shown: the row deals in, then the first card grows.
+  el.onShow = () => {
+    cur = 0;
+    zoomed = false;
+    el.classList.remove('zoomed');
+    lay();
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => { if (!zoomed) to(0); }, still ? 0 : 1100);
+  };
+  return el;
+}
+

@@ -665,7 +665,7 @@ export function werewolfProject() {
   const p = blankProject('Werewolves: Spirits');
   p.theme = 'werewolf';
   p.description = 'Collect sets of werewolf-village characters from four face-up cards: face down in your Night sets, secret and safe, or face up in your Day sets for double points - where other players can use your lone cards to take a set. Two actions a turn; most points when the deck runs out wins.';
-  p.players = { min: 3, max: 4, default: 4 };
+  p.players = { min: 2, max: 4, default: 4 };
   p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT', thumb: 'img/weirdwolves/thumbs/back.webp', thumbSmall: 'img/weirdwolves/thumbs/back-m.webp' };
   p.zones = [
     { id: 'nightpile', name: 'Deck', scope: 'shared', layout: 'stack', faceUp: false, visibility: 'public' },

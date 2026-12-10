@@ -7,7 +7,8 @@ import { applyVariants, normalizeProject, werewolfProject } from '../../static/j
 // Just enough of a page for ui.js's h() to build elements and for the test
 // to read their words back.
 class FakeNode {
-  constructor(text = null) { this.text = text; this.children = []; this.style = { setProperty() {} }; this.dataset = {}; this.attrs = {}; }
+  constructor(text = null) { this.text = text; this.children = []; this.style = { setProperty() {} }; this.dataset = {}; this.attrs = {}; this.classList = { add() {}, remove() {}, toggle() {} }; }
+  replaceChildren(...c) { this.children = c; }
   setAttribute(k, v) { this.attrs[k] = v; }
   addEventListener() {}
   append(...c) { this.children.push(...c); }
@@ -31,7 +32,7 @@ test('Werewolves: Spirits gets every page, in order, with its own numbers', () =
   assert.match(by.sets, /becomes Magic \(6\)/);
   assert.match(by.sets, /a lone card\) scores nothing/);
   assert.doesNotMatch(by.intro, /A few pages on how to play/);
-  assert.match(by.sets, /^How to Play/);
+  assert.match(by.sets, /^How to Play You play as a spirit of chaos/);
   assert.equal(pages.find((x) => x.id === 'sets').speed, 0.8, 'the sets scene plays at 80% speed');
   assert.match(by.ramp, /^Starting the Game/);
   assert.match(by.ramp, /dealt three cards, and there will be four face-down cards/);
@@ -43,7 +44,8 @@ test('Werewolves: Spirits gets every page, in order, with its own numbers', () =
   assert.match(by.zones, /Pro: double points/);
   assert.match(by.zones, /take the whole set/);
   assert.match(by.actions, /Pick up.*Play.*Steal/);
-  assert.match(by.limit, /5 card Hand-limit/);
+  assert.equal(pages.find((x) => x.id === 'actions').interactive, true, 'the actions page has tabs to click');
+  assert.match(by.limit, /^Hand limit: 5 cards/);
   assert.match(by.limit, /the whole pile/);
   assert.match(by.end, /Day sets score ×2\. Night sets score ×1\. Lone cards score nothing/);
   assert.doesNotMatch(by.end, /sets sets/);
@@ -62,7 +64,7 @@ test('the pages follow the options chosen', () => {
   const by = Object.fromEntries(every.map((x) => [x.id, words(x)]));
   assert.match(by.sets, /Every card scores its value/);
   assert.match(by.end, /Day sets score ×3/);
-  assert.match(by.limit, /6 card Hand-limit/);
+  assert.match(by.limit, /^Hand limit: 6 cards/);
   assert.match(by.limit, /Discard any extra/);
   // No spirits, no hand limit, no high scores: those pages and lines go.
   const p = ww();
