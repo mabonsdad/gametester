@@ -28,7 +28,7 @@ test('Weirdwolves gets every page, in order, with its own numbers', () => {
   const by = Object.fromEntries(pages.map((x) => [x.id, words(x)]));
   assert.match(by.intro, /Varkolak Mountains/);
   assert.match(by.sets, /Dinner is Werewolf \+ Villager \(3 points\)/);
-  assert.match(by.sets, /becomes Potions \(6\)/);
+  assert.match(by.sets, /becomes Magic \(6\)/);
   assert.match(by.sets, /a lone card\) scores nothing/);
   assert.match(by.ramp, /there are 4/);
   assert.match(by.actions, /Your turn: 2 actions/);

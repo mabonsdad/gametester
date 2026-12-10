@@ -1371,7 +1371,7 @@ function stealRisk(project, st, zid, loose) {
 // Group an auto-arranged zone's cards (other than those arranged by hand) into
 // sets: the fewest lone cards, unless a higher-scoring grouping is worth more
 // than the extra risk of its lone cards being taken (three Villagers left out
-// of a Pack are less of a loss than an Alpha Wolf left out of three Dinners).
+// of a Wolfpack are less of a loss than an Alpha Wolf left out of three Dinners).
 // At the end of the game nothing can be taken: the most points.
 function autoGroup(project, st, zid, final) {
   const defOf = (u) => st.cards[u].defId;
@@ -1394,7 +1394,7 @@ function groupPick(project, st, zid, ids, final) {
 
 // Sets you arranged yourself (dropping a card onto another) stay as they are,
 // unless grouping all the cards again is better: no more lone cards and no
-// fewer points, and one of them better (e.g. your Potions, then a Seer and an
+// fewer points, and one of them better (e.g. your Magic, then a Seer and an
 // Alpha Wolf join its Witch and Werewolf in a Vision). At the end: more points.
 // add: a card type about to join the zone.
 function pinsInTheWay(project, st, zid, final = false, add = null) {
@@ -1435,8 +1435,8 @@ export function groupsOutcome(project, st, zid, groups, add = null) {
 // Dropping card x (from the hand, or from this zone) onto card y in the zone:
 // of every set holding both, the one that leaves the fewest lone cards in the
 // zone, then the most points - not simply the best-scoring set. (A Cannibal
-// dropped on a Dinner takes the two Dinners for a Banquet, not every
-// Werewolf, which would break up the Hunt and the Feast and leave their
+// dropped on a Dinner takes the two Dinners for a Feast, not every
+// Werewolf, which would break up the Revenge and the Bloodlust and leave their
 // cards lone.) Other cards it needs come from lone cards first, then from
 // sets made automatically, then from sets arranged by hand.
 // -> { m: the set, set: its cards, groups: the zone's arranged groups after,
@@ -2451,7 +2451,7 @@ function checkSets(project, st, action, actor) {
 // zone to finish their sets later (bankValue); '+nobank' turns that off.
 // 'bold' is the spoiler bot taking more risks in the Day: lone Day cards it
 // holds a spare of in hand (so it can still finish the set if one is taken,
-// e.g. two Villagers down and more in hand for a Feast) count as half the
+// e.g. two Villagers down and more in hand for a Bloodlust) count as half the
 // risk. Rewarding slow Day sets as well (0.8 a turn, not 0.55) cost it about
 // 7 points a game in a first test, so it does not.
 export function setsBotTurn(project, st, pid, style = 'standard') {
@@ -2497,7 +2497,7 @@ function botContext(project, st, pid, style = 'standard') {
 }
 
 // Cards free to build with: those in no set, and those in sets that score
-// nothing (a Power player's pairs): a Dinner is a step towards Potions or a Pack.
+// nothing (a Power player's pairs): a Dinner is a step towards Magic or a Wolfpack.
 function freeCards(project, st, zid, which = 'loose') {
   const r = zoneTricks(project, st, zid);
   const C = setsC(project, st, zid);
@@ -2639,7 +2639,7 @@ function nextTurnGain(project, st, pid) {
 //   valuable lone card and take it (so it is only spent for more than it is worth held);
 // - with an Alpha Wolf and a Vampire in hand (or one in hand and the other
 //   face up), build Dinners (Werewolf + Villager) in Day and hold both until
-//   there are three: then the two together turn them into a Pack and a Feast,
+//   there are three: then the two together turn them into a Wolfpack and a Bloodlust,
 //   every card safe;
 // - early in the game, Sisters go straight to the Night sets, waiting for a pair.
 function spoilerValue(project, st, pid, ctx) {
@@ -2662,7 +2662,7 @@ function spoilerValue(project, st, pid, ctx) {
     v += target ? 1 : 4;
   }
   if (endgame) {
-    // No steal came: put the Cupid down safely in Day (onto a Dinner or a Hunt
+    // No steal came: put the Cupid down safely in Day (onto a Dinner or a Revenge
     // it turns into Lovers), ready to take two valuable unmatched cards later.
     const day = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks;
     if (day.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid'))) v += 2;
@@ -2744,7 +2744,7 @@ function botPotential(project, st, pid, ctx, safeZ) {
 }
 
 // A Power player's pair sets in Day (safe, scoring nothing) are stepping
-// stones: a Dinner there plus a Witch next turn is Potions, scored as a Day set.
+// stones: a Dinner there plus a Witch next turn is Magic, scored as a Day set.
 // Each is worth the best set it could grow into with the hand and the cards
 // still to come, less for every card still to be found.
 function stepValue(project, st, pid, ctx) {

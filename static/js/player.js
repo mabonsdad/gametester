@@ -361,7 +361,7 @@ function highScores({ mine = [], rows = 10, title = 'High scores', token = room?
 function rulesContent(project, brief = false, { intro = true, key = true } = {}) {
   const r = project.rules || {};
   const sec = (title, text) => (text && String(text).trim() ? [h('h4', {}, title), h('p', { class: 'pre' }, text)] : null);
-  // "Mob: 5 Villagers..." - the name before the colon in bold.
+  // "Execution: 5 Villagers..." - the name before the colon in bold.
   const named = (title, text) => (text && String(text).trim() ? [h('h4', {}, title), h('p', { class: 'pre' }, String(text).split('\n').map((l, i) => {
     const m = l.match(/^([^:]{1,28}):(\s.*)$/);
     return [i ? '\n' : null, m ? [h('b', {}, m[1]), ':', m[2]] : l];
@@ -1415,7 +1415,7 @@ function toggleSetLayout() {
 }
 
 // A set's cards with the one that makes the set last, in front of the pile:
-// the card whose rule names this set (the Vampire of a Feast); the others keep
+// the card whose rule names this set (the Vampire of a Bloodlust); the others keep
 // their order behind it.
 function keyCardLast(t) {
   const label = String(t.label || '').toLowerCase();
@@ -2104,7 +2104,7 @@ function setTargets(x, from) {
   // needs from the zone (engine dropGroups: the set that leaves the fewest lone
   // cards, then the most points; sets that lose a card break up and their cards
   // are grouped again). E.g. an Alpha Wolf onto a Werewolf in a Dinner makes a
-  // Pack from the three Dinners' Werewolves.
+  // Wolfpack from the three Dinners' Werewolves.
   const taken = new Set(out.map((t) => t.el));
   const loneNow = r.lone.filter((u) => u !== x).length;
   const build = (y) => {
@@ -2408,7 +2408,7 @@ function setsResults(winners, iWon, names) {
   const hue = spiritCard?.color || '#c9a227';
   const art = spiritCard?.image ? `url("${absUrl(spiritCard.image)}")` : 'none';
   const who = (p) => (p.id === HUMAN ? 'You' : p.name);
-  // "Defend ×2, Dinner, Potions"
+  // "Defend ×2, Dinner, Magic"
   const setNames = (z) => {
     const n = {};
     z.tricks.forEach((t) => { n[t.label] = (n[t.label] || 0) + 1; });

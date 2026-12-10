@@ -239,7 +239,7 @@ insights (score chart, lead changes, AI feelings, notes).
       Power Spirit: pairs still lock their cards, `combos.<id>.scoreless`)
       plans ahead: held cards and its pairs count for the sets they could
       still become, and a pair in its Day as a step towards a bigger set
-      there (a Dinner, then a Witch: Potions).
+      there (a Dinner, then a Witch: Magic).
     * Discards onto the face-up cards (`sets.marketDiscard`, Weirdwolves
       option "Hand limit and discards", default `all` with a hand limit of
       5): a discard covers a face-up card; the cards under one are kept in
