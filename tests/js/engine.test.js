@@ -373,30 +373,30 @@ test('set collection: patterns and the best split into tricks', () => {
   const C = compileSets(p, p.automation.sets);
   assert.deepEqual(C.errors, []);
   const score = (names) => bestTricks(C, names.map((n) => p.cards.find((c) => c.name === n).id)).total;
-  assert.equal(score(Array(4).fill('Villager')), 4, 'Mob');
+  assert.equal(score(Array(4).fill('Villager')), 4, 'Execution');
   assert.equal(score(Array(3).fill('Villager')), 0, 'three villagers are not a set');
   assert.equal(score(['Seer', 'Witch', 'Werewolf', 'Vampire']), 11, 'Vision: 3 different Night characters');
   assert.equal(score(['Seer', 'Seer', 'Werewolf', 'Witch']), 0, 'a second Seer does not count towards a Vision');
   assert.equal(score(['Seer', 'Sister', 'Hunter', 'Cupid']), 5, 'Day characters do not count for a Seer: only Lovers (3 + 2)');
-  assert.equal(score(['Seer', 'Witch', 'Villager', 'Werewolf']), 6, 'a Villager is not a Night character: Potions instead');
+  assert.equal(score(['Seer', 'Witch', 'Villager', 'Werewolf']), 6, 'a Villager is not a Night character: Magic instead');
   assert.equal(score(['Sister', 'Sister']), 6, 'Sisters');
-  assert.equal(score(['Hunter', 'Werewolf']), 4, 'Hunt');
+  assert.equal(score(['Hunter', 'Werewolf']), 4, 'Revenge');
   assert.equal(score(['Defender', 'Sister']), 6, 'a Defender can guard a Sister');
   assert.equal(score(['Defender', 'Hunter']), 4, 'and a Hunter');
   assert.equal(score(['Sister']), 0, 'one Sister alone is not a set');
   assert.equal(score(['Werewolf', 'Villager']), 3, 'Dinner');
-  assert.equal(score(['Witch', 'Villager', 'Werewolf']), 6, 'Potions');
-  assert.equal(score(['Alpha Wolf', 'Werewolf', 'Werewolf', 'Werewolf']), 12, 'Pack: 3 Werewolves');
-  assert.equal(score(['Alpha Wolf', 'Werewolf', 'Werewolf']), 0, 'two Werewolves are not a Pack');
+  assert.equal(score(['Witch', 'Villager', 'Werewolf']), 6, 'Magic');
+  assert.equal(score(['Alpha Wolf', 'Werewolf', 'Werewolf', 'Werewolf']), 12, 'Wolfpack: 3 Werewolves');
+  assert.equal(score(['Alpha Wolf', 'Werewolf', 'Werewolf']), 0, 'two Werewolves are not a Wolfpack');
   assert.equal(score(['Defender', 'Villager']), 2, 'Defend = 2 x the guarded card');
   assert.equal(score(['Defender', 'Witch']), 6);
-  assert.equal(score(['Vampire', 'Villager', 'Villager', 'Villager']), 8, 'Feast');
+  assert.equal(score(['Vampire', 'Villager', 'Villager', 'Villager']), 8, 'Bloodlust');
   assert.equal(score(['Cupid', 'Vampire', 'Witch']), 8, 'Lovers: the two cards (Cupid is worth 0)');
   assert.equal(score(['Cupid', 'Vampire', 'Vampire']), 0, 'Lovers need two different cards');
-  assert.equal(score(['Cannibal', ...Array(5).fill('Villager')]), 13, 'Banquet beats a Mob');
-  assert.equal(score(['Cannibal', 'Sister', 'Sister', 'Hunter', 'Villager', 'Villager']), 6, 'a Banquet needs 5 Villagers: only the Sisters');
-  assert.equal(score(['Cannibal', 'Werewolf', 'Villager', 'Villager', 'Villager', 'Villager']), 4, 'a Werewolf is not a Day character: no Banquet, a Mob of 4 beats a Dinner');
-  // Each card counts once, and the best arrangement wins: Feast + Dinner beats Mob.
+  assert.equal(score(['Cannibal', ...Array(5).fill('Villager')]), 13, 'Feast beats a Execution');
+  assert.equal(score(['Cannibal', 'Sister', 'Sister', 'Hunter', 'Villager', 'Villager']), 6, 'a Feast needs 5 Villagers: only the Sisters');
+  assert.equal(score(['Cannibal', 'Werewolf', 'Villager', 'Villager', 'Villager', 'Villager']), 4, 'a Werewolf is not a Day character: no Feast, a Execution of 4 beats a Dinner');
+  // Each card counts once, and the best arrangement wins: Bloodlust + Dinner beats Execution.
   assert.equal(score(['Vampire', 'Werewolf', ...Array(5).fill('Villager')]), 11);
   assert.match(parsePattern('dragon + villager', p.cards).error, /No card is called "dragon"/);
   // The other scoring: every card scores, sets add a bonus (Day x3).
@@ -413,7 +413,7 @@ test('set collection: patterns and the best split into tricks', () => {
   assert.equal(zoneTricks(q, st, 'p1.night').total, 2 + 0 + 1 + 4, 'Dinner (2 + 0 + bonus 1) and a lone Vampire (4)');
   for (let i = 0; i < 5; i++) put('Villager', 'p2.day');
   put('Cannibal', 'p2.day');
-  assert.equal(setsBreakdown(q, st, 'p2').zones[0].points, (4 + 10) * 3, 'Banquet in the Day: (4 + bonus 10) x 3');
+  assert.equal(setsBreakdown(q, st, 'p2').zones[0].points, (4 + 10) * 3, 'Feast in the Day: (4 + bonus 10) x 3');
 });
 
 test('set collection: actions, swaps, steals, hand limit and the end of the game', () => {
@@ -432,7 +432,7 @@ test('set collection: actions, swaps, steals, hand limit and the end of the game
     st.cards[u].zone = zone;
     return u;
   };
-  // B has a loose Werewolf in their Day tricks; A completes the Hunt with a Villager and takes it.
+  // B has a loose Werewolf in their Day tricks; A completes the Revenge with a Villager and takes it.
   const wolf = card('Werewolf', `${b}.day`);
   const vil = card('Villager', `${a}.hand`);
   assert.equal(zoneTricks(p, st, `${b}.day`).loose.length, 1);
@@ -461,7 +461,7 @@ test('set collection: actions, swaps, steals, hand limit and the end of the game
   apply(p, st, { type: 'move', card: v2, to: 'day', actor: b });
   assert.equal(st.players[1].counters.score, 6);
   const v3 = card('Villager', 'p3.hand');
-  // An unstacked trick can still be used: p3 completes a Hunt with B's Werewolf.
+  // An unstacked trick can still be used: p3 completes a Revenge with B's Werewolf.
   assert.ok(legalMoves(p, st, 'p3').options.some((o) => o.kind === 'give' && o.card === v3 && o.victim === b), 'unstacked cards can be taken');
   // Hand limit: discard down to 6 before the turn passes.
   for (let i = 0; i < 6; i++) card('Villager', 'p3.hand');
@@ -516,7 +516,7 @@ test('set collection: stacking protects a trick and fixes how it scores', () => 
     st.cards[u].zone = zone;
     return u;
   };
-  // p1 plays a Werewolf and then a Villager with "stack": the Hunt is stacked and safe.
+  // p1 plays a Werewolf and then a Villager with "stack": the Revenge is stacked and safe.
   const w = put('Werewolf', 'p1.hand');
   const v = put('Villager', 'p1.hand');
   apply(p, st, { type: 'move', card: w, to: 'day', actor: 'p1' });
@@ -568,12 +568,12 @@ test('set collection: Day tricks group themselves; steals can use several cards'
   let t = zoneTricks(p, st, 'p2.day');
   assert.deepEqual(t.tricks.map((x) => x.label), ['Vision']);
   assert.deepEqual(t.lone.map((u) => st.cards[u].defId), ['villager']);
-  // Fewest lone cards, and the least valuable left alone: Werewolf + 2 Villagers -> Hunt, lone Villager.
+  // Fewest lone cards, and the least valuable left alone: Werewolf + 2 Villagers -> Revenge, lone Villager.
   put('Werewolf', 'p3.day'); put('Villager', 'p3.day'); put('Villager', 'p3.day');
   t = zoneTricks(p, st, 'p3.day');
   assert.equal(t.lone.length, 1);
   assert.equal(st.cards[t.lone[0]].defId, 'villager');
-  // p1 holds two Villagers; p3 now has a Vampire and the lone Villager: two cards complete a Feast.
+  // p1 holds two Villagers; p3 now has a Vampire and the lone Villager: two cards complete a Bloodlust.
   const vamp = put('Vampire', 'p3.day');
   t = zoneTricks(p, st, 'p3.day');
   assert.equal(t.lone.length, 2, 'Vampire + lone Villager');
@@ -600,10 +600,14 @@ test('Weirdwolves: named sets, and "sets" (not "tricks") in what players read', 
   const p = normalizeProject(werewolfProject());
   assert.equal(p.name, 'Weirdwolves');
   const labels = p.automation.sets.combos.map((c) => c.label);
-  assert.ok(labels.includes('Dinner') && labels.includes('Hunt') && !labels.includes('Silver Bullet'));
-  assert.equal(p.automation.sets.combos.find((c) => c.label === 'Hunt').pattern, 'hunter + werewolf');
+  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Defend', 'Dinner', 'Execution', 'Feast', 'Lovers', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
+  assert.equal(p.automation.sets.combos.find((c) => c.label === 'Feast').id, 'banquet', 'the Cannibal\'s set (ids stay as they were)');
+  assert.equal(p.automation.sets.combos.find((c) => c.label === 'Revenge').pattern, 'hunter + werewolf');
   const text = [describeAutomation(p).join(' '), Object.values(p.rules).join(' '), p.zones.map((z) => z.name).join(' '), p.cards.map((c) => c.rules).join(' ')].join(' ');
   assert.doesNotMatch(text, /\btricks?\b/i);
+  // The old set names are gone (the Cannibal's set is now the Feast; the Vampire's is Bloodlust).
+  const all = JSON.stringify([p.rules, p.cards.map((c) => c.rules), p.automation.sets.powers.list, p.variants]);
+  assert.doesNotMatch(all, /\b(Mob|Pack|Hunt|Potions|Banquet)\b|Feast: a Vampire|Vampire \+ 3 Villagers\) \+4; Feast/);
   const st = createGame(p, { players: players4.slice(0, 3), seed: 4 });
   const lm = legalMoves(p, st, activePlayer(st).id);
   assert.doesNotMatch([lm.summary, ...lm.options.map((o) => o.label)].join(' '), /\btricks?\b/i);
@@ -779,12 +783,12 @@ test('set collection: stack them yourself - rearrange your sets, or play a card 
   const hu = put('Hunter', 'p1.day');
   apply(p, st, { type: 'arrange', zone: 'day', groups: [[w, v]], actor: 'p1' });
   assert.deepEqual(zoneTricks(p, st, 'p1.day').stacks.map((t) => t.label), ['Dinner']);
-  // The Hunter takes the Villager's place: a Hunt, and the Villager is left alone. It is free.
+  // The Hunter takes the Villager's place: a Revenge, and the Villager is left alone. It is free.
   const used = st.hand.actionsUsed;
   apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [[w, hu]], actor: 'p1' });
   assert.equal(st.hand.actionsUsed, used);
   const t = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(t.stacks.map((x) => x.label), ['Hunt']);
+  assert.deepEqual(t.stacks.map((x) => x.label), ['Revenge']);
   assert.deepEqual(t.lone, [v]);
   assert.match(checkAction(p, st, { type: 'arrange', zone: 'p1.day', groups: [[w, v, hu]], actor: 'p1' }), /is not a set/);
   assert.match(checkAction(p, st, { type: 'arrange', zone: 'p1.day', groups: [[w, hu], [hu, v]], actor: 'p1' }), /only one set/);
@@ -792,7 +796,7 @@ test('set collection: stack them yourself - rearrange your sets, or play a card 
   // A card from the hand played straight into a set: a second Werewolf with the lone Villager.
   const w2 = put('Werewolf', 'p1.hand');
   apply(p, st, { type: 'move', card: w2, to: 'day', groups: [[w, hu], [w2, v]], actor: 'p1' });
-  assert.deepEqual(zoneTricks(p, st, 'p1.day').stacks.map((x) => x.label).sort(), ['Dinner', 'Hunt']);
+  assert.deepEqual(zoneTricks(p, st, 'p1.day').stacks.map((x) => x.label).sort(), ['Dinner', 'Revenge']);
   // An impossible arrangement puts the card back in the hand.
   const s1 = put('Sister', 'p1.hand');
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
@@ -817,7 +821,7 @@ test('Weirdwolves: a card put into another player\'s Day takes the set it comple
     return u;
   };
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
-  // p2 has a lone Vampire and a lone Villager; a Feast needs 2 more Villagers.
+  // p2 has a lone Vampire and a lone Villager; a Bloodlust needs 2 more Villagers.
   const vamp = put('Vampire', 'p2.day');
   put('Villager', 'p2.day');
   const a = put('Villager', 'p1.hand');
@@ -827,9 +831,9 @@ test('Weirdwolves: a card put into another player\'s Day takes the set it comple
   assert.ok(gift && !gift.combo, 'the first Villager completes nothing: a gift');
   apply(p, st, gift.action);
   assert.equal(st.cards[a].zone, 'p2.day', 'it stays there as their lone card');
-  // The second (from p1's own Day) completes the Feast: the set goes to p1's Night.
+  // The second (from p1's own Day) completes the Bloodlust: the set goes to p1's Night.
   const take = legalMoves(p, st, 'p1').options.find((o) => o.kind === 'give' && o.card === b && o.victim === 'p2');
-  assert.equal(take.combo, 'Feast');
+  assert.equal(take.combo, 'Bloodlust');
   assert.equal(take.taking.length, 3);
   apply(p, st, take.action);
   assert.equal(st.cards[vamp].zone, 'p1.night');
@@ -858,26 +862,26 @@ test('set collection: grouped automatically, but sets arranged by hand stay as t
     return u;
   };
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
-  // A Vampire and 4 Villagers: grouped automatically, a Feast and a lone Villager (the least valuable).
+  // A Vampire and 4 Villagers: grouped automatically, a Bloodlust and a lone Villager (the least valuable).
   const vamp = put('Vampire', 'p1.day');
   const vs = [1, 2, 3, 4].map(() => put('Villager', 'p1.day'));
   let t = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(t.tricks.map((x) => x.label), ['Feast']);
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Bloodlust']);
   assert.equal(st.cards[t.lone[0]].defId, 'villager');
   // The player would rather leave the Vampire alone (it needs 3 Villagers to take): no set for it.
   apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [], actor: 'p1' });
   t = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(t.tricks.map((x) => x.label), ['Feast'], 'with nothing pinned it is grouped automatically again');
-  // Pin the Mob instead: the Vampire stays alone.
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Bloodlust'], 'with nothing pinned it is grouped automatically again');
+  // Pin the Execution instead: the Vampire stays alone.
   apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [vs], actor: 'p1' });
   t = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(t.tricks.map((x) => x.label), ['Mob']);
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Execution']);
   assert.ok(t.tricks[0].pinned);
   assert.deepEqual(t.lone, [vamp]);
-  // A new card that would not leave fewer cards alone keeps the arranged Mob.
+  // A new card that would not leave fewer cards alone keeps the arranged Execution.
   put('Sister', 'p1.day');
   t = zoneTricks(p, st, 'p1.day');
-  assert.ok(t.tricks.some((x) => x.label === 'Mob' && x.pinned));
+  assert.ok(t.tricks.some((x) => x.label === 'Execution' && x.pinned));
   assert.equal(t.lone.length, 2);
 });
 
@@ -896,13 +900,13 @@ test('set collection: a set arranged by hand gives way when cards played make a 
     };
     const labels = () => zoneTricks(p, st, 'p1.day').tricks.map((t) => t.label).sort();
     while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
-    // Potions made by dropping the Witch onto a Dinner: arranged by hand.
+    // Magic made by dropping the Witch onto a Dinner: arranged by hand.
     const potions = ['witch', 'villager', 'werewolf'].map((d) => put(d, 'p1.day'));
     apply(p, st, { type: 'arrange', zone: 'p1.day', groups: [potions], actor: 'p1' });
     assert.ok(zoneTricks(p, st, 'p1.day').tricks[0].pinned);
     // A Seer, then an Alpha Wolf: the Witch and Werewolf go into a Vision (more cards safe, more points).
     apply(p, st, { type: 'move', card: put('seer', 'p1.hand'), to: 'day', actor: 'p1' });
-    assert.deepEqual(labels(), ['Potions'], `${spirit}: the Seer alone makes nothing better`);
+    assert.deepEqual(labels(), ['Magic'], `${spirit}: the Seer alone makes nothing better`);
     apply(p, st, { type: 'move', card: put('alpha-wolf', 'p1.hand'), to: 'day', actor: 'p1' });
     assert.deepEqual(labels(), ['Vision'], `${spirit}: Seer + Alpha Wolf + Witch + Werewolf`);
     assert.deepEqual(zoneTricks(p, st, 'p1.day').lone.map((u) => st.cards[u].defId), ['villager']);
@@ -926,7 +930,7 @@ test('set collection: sets regroup only on their owner\'s turn; sets arranged by
   ['Werewolf', 'Villager', 'Werewolf', 'Villager', 'Werewolf'].forEach((n) => put(n, 'p1.day'));
   apply(p, st, { type: 'move', card: put('Villager', 'p1.hand'), to: 'day', actor: 'p1' });
   assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
-  // A Vampire alone does not break them up (Feast + 3 lone Werewolves would be worse).
+  // A Vampire alone does not break them up (Bloodlust + 3 lone Werewolves would be worse).
   apply(p, st, { type: 'move', card: put('Vampire', 'p1.hand'), to: 'day', actor: 'p1' });
   assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
   assert.equal(activePlayer(st).id, 'p2', 'two actions: the turn has passed');
@@ -940,12 +944,12 @@ test('set collection: sets regroup only on their owner\'s turn; sets arranged by
   apply(p, st, { type: 'move', card: put('Villager', 'p3.hand'), to: 'p1.day', actor: 'p3' });
   assert.deepEqual(labels('p1.day'), ['Dinner', 'Dinner', 'Dinner']);
   assert.deepEqual(lone('p1.day'), []);
-  assert.deepEqual(zoneTricks(p, st, 'p3.night').tricks.map((t) => t.label), ['Feast'], 'the Feast is taken');
+  assert.deepEqual(zoneTricks(p, st, 'p3.night').tricks.map((t) => t.label), ['Bloodlust'], 'the Bloodlust is taken');
   apply(p, st, { type: 'endTurn', actor: 'p3' });
-  // Back on p1's turn: an Alpha Wolf and a Vampire with the Dinners regroup as a Feast and a Pack.
+  // Back on p1's turn: an Alpha Wolf and a Vampire with the Dinners regroup as a Bloodlust and a Wolfpack.
   put('Vampire', 'p1.day');
   apply(p, st, { type: 'move', card: put('Alpha Wolf', 'p1.hand'), to: 'day', actor: 'p1' });
-  assert.deepEqual(labels('p1.day'), ['Feast', 'Pack']);
+  assert.deepEqual(labels('p1.day'), ['Bloodlust', 'Wolfpack']);
   assert.equal(zoneTricks(p, st, 'p1.day').lone.length, 0);
   // Arranged by hand: three Dinners again, the Vampire and the Alpha Wolf alone. That stays.
   const day = st.zones['p1.day'].cards;
@@ -968,12 +972,12 @@ test('set collection: automatic grouping weighs a bigger set against what its lo
     return u;
   };
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
-  // 3 Werewolves, 3 Villagers and an Alpha Wolf: a Pack (24 in Day) with three
+  // 3 Werewolves, 3 Villagers and an Alpha Wolf: a Wolfpack (24 in Day) with three
   // cheap Villagers alone beats three Dinners (18) with the Alpha Wolf alone.
   ['Werewolf', 'Villager', 'Werewolf', 'Villager', 'Werewolf', 'Villager'].forEach((n) => put(n, 'p1.day'));
   apply(p, st, { type: 'move', card: put('Alpha Wolf', 'p1.hand'), to: 'day', actor: 'p1' });
   const r = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(r.tricks.map((t) => t.label), ['Pack']);
+  assert.deepEqual(r.tricks.map((t) => t.label), ['Wolfpack']);
   assert.deepEqual(r.lone.map((u) => st.cards[u].defId), ['villager', 'villager', 'villager']);
 });
 
@@ -991,7 +995,7 @@ test('sets: ranges ("1 or more", "0-1"), values inside a set and bonuses', () =>
   assert.equal(matchGroup(C, ['alpha-wolf', 'werewolf', 'villager']).points, 10, 'the Villager scores as a Werewolf');
   assert.equal(matchGroup(C, ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'only one Villager');
   assert.equal(matchGroup(C, ['alpha-wolf', 'villager']), null, 'at least one Werewolf');
-  assert.equal(matchGroup(compileSets(p, S), ['alpha-wolf', 'werewolf']), null, 'without the power a Pack needs 3');
+  assert.equal(matchGroup(compileSets(p, S), ['alpha-wolf', 'werewolf']), null, 'without the power a Wolfpack needs 3');
   // A bonus after the multiplier: +1 on a doubled Dinner is 7, not 8.
   const day = compileSets(p, S, { power: { bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }, multiplier: 2 });
   assert.equal(bestTricks(day, ['werewolf', 'villager']).total * 2, 7);
@@ -1045,10 +1049,10 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   put('sister', 'p3.night'); put('sister', 'p3.night'); put('cupid', 'p3.night'); put('werewolf', 'p3.night'); put('villager', 'p3.night');
   put('seer', 'p4.night'); put('defender', 'p4.night'); put('cannibal', 'p4.night'); put('villager', 'p4.night');
   const total = (pid) => setsBreakdown(p, st, pid).total;
-  assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Hunt (8, doubled); a Dinner with its Villager +1 (4)');
-  assert.equal(total('p2'), 14 + 8, 'Moon: a Pack with a Villager for one Werewolf (6 + 3 + 3 + 2); Dinner +1 doubled');
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Moon: only one Villager in a Pack');
-  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Moon: a full Pack, +1 a Werewolf');
+  assert.equal(total('p1'), 16 + 4, 'Courage: Hunter + Alpha Wolf is a Revenge (8, doubled); a Dinner with its Villager +1 (4)');
+  assert.equal(total('p2'), 14 + 8, 'Moon: a Wolfpack with a Villager for one Werewolf (6 + 3 + 3 + 2); Dinner +1 doubled');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'villager', 'villager']), null, 'Moon: only one Villager in a Wolfpack');
+  assert.equal(matchGroup(setsCompiled(p, st, 'p2.night'), ['alpha-wolf', 'werewolf', 'werewolf', 'werewolf']).points, 15, 'Moon: a full Wolfpack, +1 a Werewolf');
   assert.equal(total('p3'), 8 + 4, 'Trust: Sisters 4+4; Lovers with Cupid 0 +1');
   assert.equal(total('p4'), 18, 'Fortune: a Vision with a Defender (wild: worth the Cannibal, 8) and a Cannibal');
   // The same cards make no set, or score normally, without that power.
@@ -1073,7 +1077,7 @@ test('Weirdwolves spirits: each player\'s sets follow their own power, and a thi
   while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
   const h = st.zones['p1.hand'].cards.find((u) => st.cards[u].defId === 'hunter') || put('hunter', 'p1.hand');
   const take = legalMoves(p, st, 'p1').options.find((o) => o.kind === 'give' && o.card === h && o.victim === 'p3');
-  assert.equal(take.combo, 'Hunt');
+  assert.equal(take.combo, 'Revenge');
   apply(p, st, take.action);
   assert.equal(st.cards[lone].zone, 'p1.night');
 });
@@ -1133,14 +1137,14 @@ test('Weirdwolves spirits: the Power Spirit scores +2 per moon card; its pairs k
   const C = setsCompiled(p, st, 'p1.night');
   const pts = (ids) => bestTricks(C, ids).total;
   assert.equal(pts(['seer', 'werewolf', 'witch', 'vampire']), 1 + 2 + 3 + 5 + 2 * 4, 'Vision: +2 for each moon card');
-  assert.equal(pts(['witch', 'villager', 'werewolf']), 6 + 4, 'Potions');
+  assert.equal(pts(['witch', 'villager', 'werewolf']), 6 + 4, 'Magic');
   assert.equal(pts(['cupid', 'villager', 'sister']), 4, 'Lovers without moon cards: no bonus');
   for (const pair of [['werewolf', 'villager'], ['hunter', 'werewolf'], ['sister', 'sister'], ['defender', 'witch']]) {
     assert.equal(pts(pair), 0, `${pair} scores nothing`);
     const m = matchGroup(C, pair);
     assert.ok(m && m.points === 0, `${pair} is still a set`);
   }
-  assert.equal(pts(['werewolf', 'villager', 'witch']), 10, 'a Dinner and a Witch make Potions');
+  assert.equal(pts(['werewolf', 'villager', 'witch']), 10, 'a Dinner and a Witch make Magic');
   assert.equal(bestTricks(setsCompiled(p, st, 'p2.night'), ['werewolf', 'villager']).total, 3, 'other spirits score Dinner as usual');
   // In the Day a Dinner is safe: no lone cards for others to take.
   for (const d of ['werewolf', 'villager']) {
@@ -1202,11 +1206,11 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
   st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1', 'spoiler').map((a) => step(st, a));
   assert.deepEqual(acts.sort(), ['move:villager:p1.day', 'move:werewolf:p1.day']);
-  // Three Dinners down: both together make a Pack and a Feast, all safe.
+  // Three Dinners down: both together make a Wolfpack and a Bloodlust, all safe.
   st = scene((put) => { filler(put); ['werewolf', 'villager', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.day')); ['alpha-wolf', 'vampire', 'seer'].forEach((d) => put(d, 'p1.hand')); });
   for (const a of setsBotTurn(p, st, 'p1', 'spoiler')) apply(p, st, { ...a, actor: 'p1' });
   const r = zoneTricks(p, st, 'p1.day');
-  assert.deepEqual(r.tricks.map((t) => t.label).sort(), ['Feast', 'Pack']);
+  assert.deepEqual(r.tricks.map((t) => t.label).sort(), ['Bloodlust', 'Wolfpack']);
   assert.equal(r.loose.length, 0);
   // A Sister face up early in the game goes straight to Night.
   st = scene((put) => { ['sister', 'villager', 'werewolf', 'seer'].forEach((d) => put(d, 'dayrow')); ['cupid', 'witch', 'hunter'].forEach((d) => put(d, 'p1.hand')); });
@@ -1226,7 +1230,7 @@ test('Weirdwolves spoiler bot: holds Cupid for a steal, builds Dinners for Alpha
     const gone = st.zones.discard.cards.map((u) => st.cards[u].defId);
     assert.ok(!gone.includes('cannibal') && !gone.includes('alpha-wolf'), `${style} discarded ${gone}`);
   }
-  // The quick bot is unchanged: it does not hold out for the Pack and Feast.
+  // The quick bot is unchanged: it does not hold out for the Wolfpack and Bloodlust.
   st = scene((put) => { filler(put); ['alpha-wolf', 'vampire', 'werewolf', 'villager', 'werewolf', 'villager'].forEach((d) => put(d, 'p1.hand')); });
   acts = setsBotTurn(p, st, 'p1').map((a) => step(st, a));
   assert.notDeepEqual(acts.sort(), ['move:villager:p1.day', 'move:werewolf:p1.day']);
@@ -1501,18 +1505,18 @@ const daySets = (p, st) => {
   return { sets: r.tricks.map((t) => t.label).sort(), lone: r.lone.length };
 };
 
-test('drag and drop: the Cannibal dropped onto a Dinner eats the two Dinners, not the Hunt and the Feast', () => {
+test('drag and drop: the Cannibal dropped onto a Dinner eats the two Dinners, not the Revenge and the Bloodlust', () => {
   const { p, st, take, toP1, lay } = hungerDay();
   for (const g of [['hunter', 'werewolf'], ['vampire', 'werewolf'], ['werewolf'], ['werewolf', 'villager'], ['werewolf', 'villager']]) lay(g);
   toP1();
-  assert.deepEqual(daySets(p, st), { sets: ['Dinner', 'Dinner', 'Feast', 'Hunt'], lone: 0 });
+  assert.deepEqual(daySets(p, st), { sets: ['Bloodlust', 'Dinner', 'Dinner', 'Revenge'], lone: 0 });
   const can = take('cannibal');
   const r = zoneTricks(p, st, 'p1.day');
   // Whichever Werewolf it is dropped on, nothing is left alone.
   for (const t of r.tricks) {
     const y = t.cards.find((u) => st.cards[u].defId === 'werewolf');
     const d = dropGroups(p, st, 'p1.day', can, y);
-    assert.equal(d.m.label, 'Banquet');
+    assert.equal(d.m.label, 'Feast');
     assert.equal(d.o.lone, 0, `dropped on the ${t.label}`);
     assert.deepEqual(d.broken.filter((b) => b !== 'Dinner'), [], `dropped on the ${t.label}: only Dinners are used`);
   }
@@ -1520,7 +1524,7 @@ test('drag and drop: the Cannibal dropped onto a Dinner eats the two Dinners, no
   const d = dropGroups(p, st, 'p1.day', can, y);
   assert.deepEqual(d.broken, ['Dinner'], 'the Dinner it was dropped on is used up whole; the other one is broken');
   apply(p, st, { type: 'move', card: can, to: 'day', groups: d.groups, actor: 'p1' });
-  assert.deepEqual(daySets(p, st), { sets: ['Banquet', 'Feast', 'Hunt'], lone: 0 });
+  assert.deepEqual(daySets(p, st), { sets: ['Bloodlust', 'Feast', 'Revenge'], lone: 0 });
 });
 
 test('drag and drop: on any layout, a drop leaves exactly the cards alone that it said it would', () => {

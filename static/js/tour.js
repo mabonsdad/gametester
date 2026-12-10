@@ -271,7 +271,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     || scoreZones.find((z) => z.zone !== day)?.zone || null;
 
   // Example sets: each set with its cards spelled out, then a small one and a
-  // bigger one built on it (a Dinner that grows into Potions).
+  // bigger one built on it (a Dinner that grows into Magic).
   const examples = C.combos.map((cb) => {
     const ids = [];
     for (const s of cb.slots) {
