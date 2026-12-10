@@ -40,13 +40,13 @@ let feedSeen = 0;
 // (hidden: not offered for now - testers play the bots.)
 const SEAT_TYPES = [
   { id: 'human', label: 'You', short: 'You', icon: '🙂', controller: 'human', note: 'You play this seat (only one seat can be you)' },
+  // Online rooms only: a seat another person takes with the room code.
+  { id: 'open', label: 'A friend', short: 'Friend', icon: '👥', online: true, note: 'A friend: someone who joins with the room code' },
   // Random: one of these bots, picked when the game starts (you are not told which).
   { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean', 'bold'], note: 'Random AI: a Basic, Mean or Bold AI, picked at random' },
   { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
   { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
   { id: 'bold', label: 'Bold AI', short: 'Bold', icon: '🎯', controller: 'ai-bold', note: 'Bold AI: a Mean AI that takes more risks in its Day sets' },
-  // Online rooms only: a seat another person takes with the room code.
-  { id: 'open', label: 'A friend', short: 'Friend', icon: '👥', online: true, note: 'A friend: someone who joins with the room code' },
   { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
   { id: 'none', label: 'Empty', icon: '✕', controller: null },
 ];
@@ -135,7 +135,7 @@ function sharedImages(project, token) {
 }
 
 function message(title, body) {
-  app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel' }, h('h1', {}, title), body)));
+  app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel pv-setup' }, h('h1', {}, title), body)));
 }
 
 // ================================================================ welcome & options
@@ -147,8 +147,9 @@ function welcome() {
   const spirits = isSets(base) ? (setsCfg(base).powers?.list || []) : [];
   // Online rooms need a share link (they belong to it), and the rooms service.
   const canOnline = !!shareInfo && roomsOn;
-  let online = canOnline && !!choices?.online;
-  const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs)) && (!t.online || online);
+  // A seat given to a friend makes it an online game: starting it opens a
+  // waiting room with a code to share.
+  const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs)) && (!t.online || canOnline);
   const spiritOk = (id) => id === 'none' || id === 'random' || spirits.some((x) => x.id === id);
   // The seats: who sits where (and with which spirit), from the last game if it still fits.
   const saved = choices?.seats || p.seats;
@@ -167,18 +168,9 @@ function welcome() {
   const teams = automation(base).teams === 'partners';
   const seatBox = h('div', { class: 'pv-seats', role: 'group', 'aria-label': 'Players' });
   const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
-  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, online ? 'Create the room' : theme.start);
-  const modeBox = canOnline ? h('div', { class: 'pv-seg pv-mode', role: 'radiogroup', 'aria-label': 'Where you play' }) : null;
-  const drawMode = () => modeBox?.replaceChildren(...[[false, '🏠', 'Play here', 'You against bots, on this device'], [true, '🌐', 'Play online with friends', 'Friends join with a room code, each on their own device']].map(([v, icon, label, note]) => h('button', {
-    type: 'button', role: 'radio', 'aria-checked': String(online === v), class: online === v ? 'on' : '', title: note,
-    onclick: () => {
-      online = v;
-      if (!online) seats.forEach((x) => { if (x.type === 'open') x.type = 'basic'; });
-      startBtn.textContent = online ? 'Create the room' : theme.start;
-      drawMode();
-      drawSeats();
-    },
-  }, h('span', { class: 'pv-seg-icon', 'aria-hidden': 'true' }, icon), h('span', { class: 'pv-seg-label' }, label))));
+  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, theme.start);
+  const startNote = h('p', { class: 'pv-start-note' });
+  const online = () => canOnline && seats.some((x) => x.type === 'open');
   const count = () => seats.filter((x) => x.type !== 'none').length;
   const check = () => {
     const humans = seats.filter((x) => x.type === 'human').length;
@@ -186,6 +178,8 @@ function welcome() {
     const why = !humans ? 'Choose a seat for yourself ("You").' : n < minP ? `This game needs at least ${minP} players.` : n > maxP ? `At most ${maxP} players.` : '';
     problem.textContent = why;
     startBtn.disabled = !!why;
+    const friends = seats.filter((x) => x.type === 'open').length;
+    startNote.textContent = online() ? `🌐 ${friends > 1 ? `${friends} friends are` : 'A friend is'} playing: this opens a waiting room with a code for them to join on their own device.` : '';
   };
   // The colour each seat will have in the game (its avatar there).
   const hueOf = (i) => {
@@ -197,84 +191,96 @@ function welcome() {
   const hoods = usesHoods(base);
   const placeOf = (i) => seats.slice(0, i).filter((x) => x.type !== 'none').length;
   const lookOf = (i) => (hoods ? seatLook(base, seats[i].spirit, placeOf(i)) : null);
-  let openSpirit = -1; // the seat whose spirit choices are open
+  let open = null; // the menu that is open: { i, what: 'who' | 'spirit' }
+  const isOpen = (i, what) => open?.i === i && open.what === what;
   const spiritLabel = (id) => (id === 'random' ? ['✨', 'Random spirit'] : id === 'none' || !id ? [null, 'No spirit'] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
   const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(spiritDef(base, x)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
+  const ord = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
   const drawSeats = () => {
     let ai = 0;
     const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
-    const toggles = seats.map((seat, i) => {
+    const tiles = seats.map((seat, i) => {
       const on = seat.type !== 'none';
       const mine = seat.type === 'human';
-      const look = on ? lookOf(i) : null;
-      return h('button', {
-        type: 'button', class: `pv-seat-toggle ${on ? 'on' : ''} ${mine ? 'me' : ''} ${look ? 'has-seat' : ''}`, style: { '--hue': hueOf(i), '--seat': look?.colour },
-        'aria-pressed': String(on), 'aria-label': `Seat ${i + 1}${mine ? ' (you)' : ''}: ${on ? 'playing' : 'empty'}`,
-        title: mine ? 'You sit here (choose You on another seat to move)' : on ? `Seat ${i + 1}: tap to leave it empty` : `Seat ${i + 1}: tap to add a player`,
-        disabled: mine || (on && count() <= minP),
+      const friend = seat.type === 'open';
+      // Seats past the game's minimum can be switched on and off (not yours).
+      const optional = i >= minP;
+      const sw = optional ? h('button', {
+        type: 'button', role: 'switch', class: `pv-seat-switch ${on ? 'on' : ''}`, 'aria-checked': String(on),
+        'aria-label': `Seat ${i + 1}: ${on ? 'playing' : 'empty'}`, disabled: mine,
+        title: mine ? 'You sit here (choose You on another seat to move)' : on ? 'Leave this seat empty' : 'Add a player here',
         onclick: () => {
           if (on) { seat.type = 'none'; seat.spirit = 'none'; } else seat.type = 'basic';
-          if (openSpirit === i) openSpirit = -1;
+          if (open?.i === i) open = null;
           drawSeats();
         },
-      }, String(i + 1), mine && !hoods ? h('span', { class: 'pv-toggle-me', 'aria-hidden': 'true' }, '🙂') : null);
-    });
-    const tiles = seats.map((seat, i) => {
-      if (seat.type === 'none') return null;
-      const mine = seat.type === 'human';
-      const friend = seat.type === 'open';
+      }, h('span', { class: 'pv-switch-knob', 'aria-hidden': 'true' })) : null;
+      if (!on) {
+        return h('div', { class: 'pv-seat-tile off', style: { '--hue': hueOf(i) } },
+          h('div', { class: 'pv-tile-head' }, h('span', { class: 'pv-tile-no' }, String(i + 1)), h('b', { class: 'pv-tile-name' }, 'Empty seat'), sw),
+          h('button', { type: 'button', class: 'pv-seat-add', onclick: () => sw.click() }, h('span', { 'aria-hidden': 'true' }, '＋'), ` Add a ${ord[i]} player`));
+      }
       const opp = mine || friend ? null : theme.opponents[ai++ % theme.opponents.length];
       const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
       const [sIcon, sName] = spiritLabel(seat.spirit);
-      const choose = (id) => () => {
+      const kind = SEAT_TYPES.find((x) => x.id === seat.type);
+      const pickSpirit = (id) => () => {
         if (id !== 'none' && id !== 'random') seats.forEach((y, j) => { if (j !== i && y.spirit === id) y.spirit = 'random'; }); // one of each spirit
         seat.spirit = id;
-        openSpirit = -1;
+        open = null;
         drawSeats();
       };
+      const pickWho = (id) => () => {
+        if (id === 'human') seats.forEach((y) => { if (y.type === 'human') y.type = 'basic'; });
+        seat.type = id;
+        open = null;
+        drawSeats();
+      };
+      const toggle = (what) => () => { open = isOpen(i, what) ? null : { i, what }; drawSeats(); };
       const look = lookOf(i);
-      return h('div', { class: `pv-seat-tile ${mine ? 'me' : ''} ${look ? 'has-seat' : ''}`, style: { '--hue': hueOf(i), '--seat': look?.colour } },
+      return h('div', { class: `pv-seat-tile ${mine ? 'me' : ''} ${friend ? 'friend' : ''} ${look ? 'has-seat' : ''}`, style: { '--hue': hueOf(i), '--seat': look?.colour } },
         h('div', { class: 'pv-tile-head' },
-          h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][i]}` }, String(i + 1)),
+          h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${ord[i]}` }, String(i + 1)),
           look ? look.icon : h('span', { class: 'pv-avatar small' }, mine ? '🙂' : friend ? '👥' : opp[1]),
-          mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? 'A friend joins here' : opp[0])),
-        h('div', { class: `pv-seg ${kinds.length > 4 ? 'many' : ''}`, role: 'radiogroup', 'aria-label': `Seat ${i + 1}: who plays` }, kinds.map((x) => h('button', {
-          type: 'button', role: 'radio', 'aria-checked': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', title: x.note,
-          onclick: () => {
-            if (x.id === 'human') seats.forEach((y) => { if (y.type === 'human') y.type = 'basic'; });
-            seat.type = x.id;
-            drawSeats();
-          },
-        }, h('span', { class: 'pv-seg-icon', 'aria-hidden': 'true' }, x.icon), h('span', { class: 'pv-seg-label' }, x.short)))),
-        spirits.length ? h('div', { class: 'pv-spirit-pick' },
+          mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? 'Friend' : opp[0]),
+          sw),
+        h('div', { class: 'pv-spirit-pick' },
           h('button', {
-            type: 'button', class: `pv-spirit-btn ${openSpirit === i ? 'open' : ''} ${seat.spirit && seat.spirit !== 'none' ? 'set' : ''}`, 'aria-expanded': String(openSpirit === i),
+            type: 'button', class: `pv-spirit-btn pv-who-btn set ${isOpen(i, 'who') ? 'open' : ''}`, 'aria-expanded': String(isOpen(i, 'who')),
+            'aria-label': `Seat ${i + 1}: who plays - ${kind?.label}`, title: kind?.note, onclick: toggle('who'),
+          }, h('span', { class: 'pv-spirit-icon' }, kind?.icon), h('span', {}, kind?.label), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')),
+          isOpen(i, 'who') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: who plays` },
+            kinds.map((x) => h('button', {
+              type: 'button', role: 'option', 'aria-selected': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', onclick: pickWho(x.id),
+            }, h('span', { class: 'pv-spirit-icon' }, x.icon), h('span', {}, h('b', {}, x.label), h('small', {}, x.note.replace(/^[^:]*: /, '')))))) : null,
+          spirits.length ? h('button', {
+            type: 'button', class: `pv-spirit-btn ${isOpen(i, 'spirit') ? 'open' : ''} ${seat.spirit && seat.spirit !== 'none' ? 'set' : ''}`, 'aria-expanded': String(isOpen(i, 'spirit')),
             title: seat.spirit && seat.spirit !== 'none' && seat.spirit !== 'random' ? spirits.find((x) => x.id === seat.spirit)?.text : 'Choose a spirit power',
-            onclick: () => { openSpirit = openSpirit === i ? -1 : i; drawSeats(); },
-          }, spiritIcon(sIcon), h('span', {}, sName), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')),
-          openSpirit === i ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
-            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: choose('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
-            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: choose('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, 'A different one for each seat'))),
+            onclick: toggle('spirit'),
+          }, spiritIcon(sIcon), h('span', {}, sName), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')) : null,
+          spirits.length && isOpen(i, 'spirit') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: pickSpirit('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, 'A different one for each seat'))),
             spirits.map((sp) => h('button', {
               type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''}`, title: sp.text,
-              onclick: choose(sp.id),
-            }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, sp.text))))) : null) : null);
+              onclick: pickSpirit(sp.id),
+            }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, sp.text))))) : null));
     });
-    seatBox.replaceChildren(
-      h('div', { class: 'pv-seat-count' }, h('span', { class: 'pv-seat-count-label' }, `${count()} players`), h('div', { class: 'pv-seat-toggles' }, toggles)),
-      h('div', { class: 'pv-seat-tiles' }, tiles));
+    seatBox.replaceChildren(h('div', { class: 'pv-seat-tiles' }, tiles));
+    countLabel.textContent = `${count()} players`;
     check();
   };
+  const countLabel = h('span', { class: 'pv-players-count' });
   const go = async () => {
     if (startBtn.disabled) return;
     choices = {
       name: nameIn.value.trim() || 'You',
       seats: seats.map((x) => ({ ...x })),
       picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
-      online,
+      online: online(),
     };
     savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: choices.seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
-    if (!online) return start();
+    if (!choices.online) return start();
     if (!nameIn.value.trim()) { problem.textContent = 'Type your name, so your friends know who you are.'; nameIn.focus(); return; }
     startBtn.disabled = true;
     try {
@@ -288,25 +294,23 @@ function welcome() {
       startBtn.disabled = false;
     }
   };
-  // The story replaces the strapline and the description, when there is one.
-  const intro = base.rules?.intro?.trim();
   app.replaceChildren(h('div', { class: 'pv-welcome' },
-    h('div', { class: 'pv-panel wide' },
-      h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name),
-        intro ? h('p', { class: 'pv-tagline' }, intro)
-          : [theme.tagline ? h('p', { class: 'pv-tagline' }, theme.tagline) : null, base.description ? h('p', { class: 'muted' }, base.description) : null])),
-      h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'welcome') }, '? How to play')),
+    h('div', { class: 'pv-panel wide pv-setup' },
+      h('div', { class: 'pv-setup-head' },
+        h('h1', {}, base.name),
+        h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'welcome') }, '? How to play')),
       h('div', { class: 'pv-form' },
-        modeBox,
-        h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'), seatBox,
+        h('div', { class: 'field' },
+          h('div', { class: 'pv-players-head' }, h('span', { class: 'field-label' }, 'Players'), countLabel,
+            canOnline ? h('small', { class: 'pv-players-tip' }, 'Choose Friend for anyone playing on their own device.') : null),
+          seatBox,
           teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
         variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
           h('div', { class: 'pv-form' }, variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)))) : null,
         problem,
-        startBtn),
+        h('div', { class: 'pv-start-row' }, startBtn, startNote)),
       shareInfo ? highScores() : null,
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
-  drawMode();
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
 }
@@ -514,7 +518,7 @@ function roomSeatTile(s, i, extra = null) {
 
 function roomHeader(lob, subtitle) {
   return [
-    h('div', { class: 'pv-title' }, h('span', { class: 'pv-logo' }, theme.logo), h('div', {}, h('h1', {}, base.name), h('p', { class: 'pv-tagline' }, subtitle))),
+    h('div', { class: 'pv-title' }, h('div', {}, h('h1', {}, base.name), h('p', { class: 'pv-tagline' }, subtitle))),
     h('div', { class: 'pv-room-code-box' },
       h('div', {}, h('span', { class: 'field-label' }, 'Room code'), h('div', { class: 'pv-room-code' }, lob.code)),
       h('div', { class: 'pv-room-share' },
@@ -559,7 +563,7 @@ function joinScreen(lob) {
     }
   };
   draw();
-  app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room' },
+  app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room pv-setup' },
     ...roomHeader(lob, 'You have been invited to an online game'),
     h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'join') }, '? How to play')),
     h('div', { class: 'pv-form' },
@@ -598,7 +602,7 @@ function lobbyScreen(lob) {
       onclick: async () => { try { draw((await rooms.ready(l.code, room.secret, !me.ready))); } catch (e) { problem.textContent = e.message; } },
     }, me.ready ? 'Not ready after all' : "I'm ready ✓") : null;
     problem.textContent = why && host ? why : '';
-    app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room' },
+    app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room pv-setup' },
       ...roomHeader(l, host ? 'Send the room code or link to your friends' : 'Waiting for the host to start the game'),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'),
         h('div', { class: 'pv-seat-tiles' }, l.seats.filter((s) => s.type !== 'none').map((s, i) => roomSeatTile(s, i, seatControls(s))))),

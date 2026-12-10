@@ -22,6 +22,8 @@ export const THEMES = {
     feedShort: 'Chronicle',
     start: 'Enter the village 🌕',
     tagline: 'The moon is rising over the mountain villages, and the spirits are restless.',
+    // Who the player is: the first line of How to Play.
+    premise: 'You play as a spirit of chaos, manipulating the villagers to get them to use their powers to their fullest potential, whether for good or evil.',
     yourTurn: 'Your turn',
     // Zones named by a symbol in messages (and a key to them in the rules).
     symbols: { day: '☀️', night: '🌙' },
