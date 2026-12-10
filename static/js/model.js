@@ -603,7 +603,9 @@ export const WEREWOLF_SPIRITS = [
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid', ...spiritArt('trust'),
     text: 'Every Sister and every Cupid in a set scores +1. You start with a Cupid and a Sister.',
-    bonus: [{ card: 'sister', points: 1, perCard: true }, { card: 'cupid', points: 1, perCard: true }],
+    // +1 per Sister is played as Sisters worth 4, so a Defender guarding a Sister matches it (4 + 4).
+    values: { sister: 4 },
+    bonus: [{ card: 'cupid', points: 1, perCard: true }],
     start: ['cupid', 'sister'] },
   // Tried in bot games (400 each, win rate; a fair spirit wins 25%): +2 29%,
   // +2 without the Witch 16%, +3 33%, +3 with the Witch 53%.
