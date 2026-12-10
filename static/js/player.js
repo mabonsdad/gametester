@@ -818,7 +818,7 @@ function catchUp(from, quiet = false) {
     if (e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
     const kind = ['trick', 'hand', 'endGame', 'trump', 'score', 'steal'].includes(e.type) ? 'big' : ['penalty', 'announce', 'final'].includes(e.type) ? 'alert' : e.actor === HUMAN ? 'me' : 'play';
     pushFeed({ text, kind, actor: e.actor });
-    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
+    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'placeUnder', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
     if (!quiet && e.type === 'stack' && e.actor === HUMAN) toast(`🔒 ${e.data.combo} stacked - nobody can take it now.`, 'info', 2500);
     else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 You completed ${player(st, e.data.victim).name}'s ${e.data.combo} and took it!${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
     else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${player(st, e.actor).name} completed your ${e.data.combo} and took it!`, 'warn', 4000);
@@ -927,8 +927,7 @@ async function aiMayCatchHuman() {
 
 // A move by the human. Returns false if it was not allowed.
 async function act(action) {
-  if (action?.type === 'take' && !action.under && isSets(game) && setsCfg(game).marketDiscard === 'all' && underOf(action.with).length
-    && (setsCfg(game).takeTo || []).length > 1) return chooseTakeSplit(action);
+  if (placeLater(action)) action = { ...action, under: 'later' };
   if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
@@ -946,6 +945,7 @@ async function act(action) {
   }
   sel = null;
   selMarket = null;
+  fanned = null;
   stackSel = [];
   tele('move', { action: action.type, card: action.card ? cname(action.card) : undefined, to: action.to, ms: Date.now() - turnStartedAt });
   catchUp(from);
@@ -1006,33 +1006,55 @@ const coverDiscard = (lm) => !!lm?.discarding && lm.options.some((o) => o.kind =
 // The cards under a face-up card (discards covering it), top first.
 const underOf = (u) => (st.hand?.piles?.[u] || []).slice().reverse();
 
-// Taking a covered card takes the cards under it too: choose, card by card,
-// whether each goes into your hand or straight to your Night sets.
-function chooseTakeSplit(action) {
-  const S = setsCfg(game);
-  const under = underOf(action.with);
-  const dests = (S.takeTo || []).map((z) => `${HUMAN}.${z}`).filter((z) => st.zones[z]);
-  const to = st.zones[action.to] ? action.to : `${HUMAN}.${action.to}`;
-  const pick = Object.fromEntries([action.with, ...under].map((u) => [u, to]));
-  const zname = (zid) => (st.zones[zid].defId === 'hand' ? 'Hand' : zoneDef(game, st.zones[zid].defId)?.name);
-  const rows = h('div', { class: 'pv-split' });
-  const draw = () => {
-    rows.replaceChildren(...[action.with, ...under].map((u, i) => h('div', { class: 'pv-split-row' },
-      h('div', { class: 'pv-split-card' }, cardFace(cardDef(game, st, u), { size: 70 })),
-      h('div', { class: 'pv-split-name' }, h('b', {}, cname(u)), h('small', {}, i ? 'under it' : 'on top')),
-      h('div', { class: 'pv-split-opts' }, dests.map((z) => h('button', {
-        class: `btn ${pick[u] === z ? 'primary' : ''}`, onclick: () => { pick[u] = z; draw(); },
-      }, zname(z)))))));
-  };
-  draw();
-  modal(`Take ${cname(action.with)} and the card${under.length === 1 ? '' : 's'} under it`, h('div', {},
-    h('p', { class: 'muted' }, 'One action takes them all. Choose where each one goes.'), rows), [
-    { label: 'Cancel' },
-    { label: 'Take them', kind: 'primary', onClick: () => { act({ ...action, to: pick[action.with], under: Object.fromEntries(under.map((u) => [u, pick[u]])) }); } },
-  ]);
+// Taking a covered card takes the cards under it too: the top card goes where
+// it is dropped, then the cards that were under it wait in its place (glowing)
+// to be dragged one by one into the hand or Night (engine: under: 'later').
+const placeLater = (a) => a?.type === 'take' && !a.under && isSets(game) && setsCfg(game).marketDiscard === 'all'
+  && underOf(a.with).length > 0 && (setsCfg(game).takeTo || []).length > 1;
+// The cards waiting to be placed (yours or another player's), top first.
+const placing = () => (st?.hand?.placing?.cards?.length ? st.hand.placing : null);
+let fanned = null; // a covered face-up card tapped to see the cards under it
+const zoneWord = (zid) => (st.zones[zid]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[zid]?.defId)?.name || zid);
+const takeWords = () => (setsCfg(game).takeTo || []).map((z) => (z === 'hand' ? 'hand' : zoneDef(game, z)?.name)).join(' or ');
+
+// A face-up card (el) with the cards under it (top first) behind it.
+function coveredPile(el, under, open) {
+  const n = under.length;
+  return h('div', { class: `pv-mpile ${open ? 'fan' : ''}`, style: { '--n': n } },
+    under.map((x, i) => {
+      const c = cardFace(cardDef(game, st, x));
+      c.classList.add('pv-under-card');
+      c.style.setProperty('--i', i + 1);
+      c.style.zIndex = n - i;
+      return c;
+    }), el);
 }
 
-const takeOptions = (u) => (myTurn() ? (legalMoves(game, st, HUMAN)?.options || []).filter((o) => o.kind === 'take' && o.with === u) : []);
+// The cards that were under a taken card, waiting to be put into the hand or
+// Night one at a time: glowing and draggable for the player placing them.
+function placingPile(P) {
+  const mine = P.pid === HUMAN && myTurn();
+  const cards = P.cards.map((u, i) => {
+    const el = cardFace(cardDef(game, st, u));
+    el.dataset.card = u;
+    if (i) { el.classList.add('pv-under-card'); el.style.setProperty('--i', i); el.style.zIndex = P.cards.length - i; }
+    if (mine) {
+      el.classList.add('pv-drawable', 'pv-draggable', 'pv-place');
+      el.title = `${cname(u)} (it was under ${cname(P.at)}): drag it to your ${takeWords()}, or tap it and then tap where it goes`;
+      if (selMarket === u) el.classList.add('picked');
+      el.addEventListener('click', (e) => { e.stopPropagation(); selMarket = selMarket === u ? null : u; sel = null; stackSel = []; render(); });
+      el.addEventListener('pointerdown', (e) => startPress(e, u, 'place', el));
+    } else el.title = `${cname(u)}: ${player(st, P.pid)?.name} took it from under ${cname(P.at)}`;
+    return el;
+  });
+  const [front, ...back] = cards;
+  return h('div', { class: `pv-mpile fan placing ${mine ? 'mine' : ''}` }, back, front);
+}
+
+const takeOptions = (u) => (myTurn() ? (legalMoves(game, st, HUMAN)?.options || []).filter((o) => (o.kind === 'take' && o.with === u && !o.under) || (o.kind === 'place' && o.card === u)).map(takeLater) : []);
+// Taking a covered card: say that the cards under it are placed next.
+const takeLater = (o) => (o.kind === 'take' && placeLater(o.action)
+  ? { ...o, label: `Take ${cname(o.with)} into your ${zoneWord(o.to)} - then put the card${underOf(o.with).length === 1 ? '' : 's'} under it into your ${takeWords()}`, action: { ...o.action, under: 'later' } } : o);
 
 // A tapped face-up card: arrows from it to where it can go (each a drop target
 // that can also be tapped).
@@ -1535,7 +1557,7 @@ function zoneView(zid) {
     const takes = !sel && lm?.options && !lm.discarding ? lm.options.filter((o) => o.kind === 'take') : [];
     const covers = sel && coverDiscard(lm) ? lm.options.filter((o) => o.kind === 'discard' && o.card === sel) : [];
     const S = setsCfg(game);
-    body = z.cards.length ? z.cards.map((u) => {
+    body = z.cards.map((u) => {
       const el = cardEl(u);
       const o = swaps.find((x) => x.with === u);
       const t = takes.filter((x) => x.with === u);
@@ -1560,8 +1582,17 @@ function zoneView(zid) {
       }
       else if (myTurn() && swaps.length) el.title = 'To swap: tap a card in your hand, then tap this card';
       else if (pileNote) el.title = `${cname(u)}${pileNote}`;
-      return el;
-    }) : h('div', { class: 'pv-empty' }, 'empty');
+      if (!under.length) return el;
+      // The cards under it pop up behind it (names and scores showing) on
+      // mouse-over, or while it is tapped.
+      const wrap = coveredPile(el, under, fanned === u || selMarket === u);
+      if (!cover && !o && !t.length) wrap.addEventListener('click', (e) => { e.stopPropagation(); fanned = fanned === u ? null : u; render(); });
+      return wrap;
+    });
+    // Cards taken from under a face-up card, still to be placed: in its slot.
+    const P = placing();
+    if (P) body.splice(Math.min(P.index ?? body.length, body.length), 0, placingPile(P));
+    if (!body.length) body = h('div', { class: 'pv-empty' }, 'empty');
   } else {
     body = z.cards.length ? z.cards.map(cardEl) : h('div', { class: 'pv-empty' }, 'empty');
   }
@@ -1653,7 +1684,7 @@ function myArea() {
       if (sel) actions.push(h('button', { class: 'btn small', onclick: () => { sel = null; render(); } }, 'Put it back'));
       if (selMarket) actions.push(h('button', { class: 'btn small', onclick: () => { selMarket = null; render(); } }, 'Leave it'));
       if (!sel && lm.canDraw) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'draw' }) }, `Draw from the ${st.zones[setsCfg(game).drawZone]?.name || 'pile'}`));
-      if (!sel && !selMarket) actions.push(h('button', { class: `btn ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => act({ type: 'endTurn' }) }, lm.actionsLeft ? 'End turn early' : 'End turn'));
+      if (!sel && !selMarket && !lm.placing) actions.push(h('button', { class: `btn ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => act({ type: 'endTurn' }) }, lm.actionsLeft ? 'End turn early' : 'End turn'));
     }
   } else if (myTurn()) {
     if (lm?.canDraw && isShedding(game)) actions.push(h('button', { class: `btn ${lm.legal.length ? '' : 'primary'}`, onclick: () => act({ type: 'draw' }) }, lm.takeCount ? `Take ${lm.takeCount} cards` : 'Draw a card'));
@@ -1668,7 +1699,7 @@ function myArea() {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
+    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.placing && !selMarket ? `${lm.summary} Drag each glowing card there (or tap it, then tap where it goes).` : lm.discarding ? '' : selMarket ? `${cname(selMarket)}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
       : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
     : 'Waiting for the other players…';
   const chips = [];
@@ -1687,7 +1718,7 @@ function myArea() {
   }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => handCard(u, lm, sets)));
   if (sets) {
     // Your name above the hand; prompts that need you now; the hand; then whose turn it is.
-    const context = myTurn() && lm?.options && (sel || selMarket || lm.retiring) ? tip : '';
+    const context = myTurn() && lm?.options && (sel || selMarket || lm.retiring || lm.placing) ? tip : '';
     return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
       mySets(),
       h('div', { class: 'pv-me-info' },
@@ -1819,7 +1850,7 @@ function turnBar(lm, tip) {
         onclick: () => { helpOpen = !helpOpen; render(); },
       }, '?') : null,
       help && helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
-    mine && !lm.discarding && !lm.retiring && !sel && !selMarket
+    mine && !lm.discarding && !lm.retiring && !lm.placing && !sel && !selMarket
       ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
 }
 
@@ -2000,7 +2031,8 @@ function dragOptions(u, from) {
     return lm.options.filter((o) => o.kind === 'discard' && o.card === u && o.onto).map((o) => ({ place: `card:${o.onto}`, option: o }));
   }
   const opts = from === 'market'
-    ? lm.options.filter((o) => o.kind === 'take' && o.with === u)
+    ? lm.options.filter((o) => o.kind === 'take' && o.with === u && !o.under).map(takeLater)
+    : from === 'place' ? lm.options.filter((o) => o.kind === 'place' && o.card === u)
     : from === 'day' ? lm.options.filter((o) => o.card === u && o.kind === 'give')
       : lm.options.filter((o) => o.card === u && ['play', 'give', 'swap'].includes(o.kind));
   const byPlace = new Map();
@@ -2293,6 +2325,15 @@ function stopDrag() {
 app.addEventListener('click', (e) => {
   if (Date.now() < noClickUntil) { e.stopPropagation(); e.preventDefault(); }
 }, true);
+// A tap anywhere else puts a tapped face-up card (and the cards under it) back.
+document.addEventListener('click', (e) => {
+  if (!fanned && !selMarket) return;
+  if (e.target.closest?.('[data-card], [data-zone], .pv-mpile, button, a, input, select, dialog, .modal, .pv-hand')) return;
+  if (!e.target.isConnected) return;
+  fanned = null;
+  selMarket = null;
+  render();
+});
 
 // ================================================================ dialogs
 // ================================================================ how to play

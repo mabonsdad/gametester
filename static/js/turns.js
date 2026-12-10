@@ -106,7 +106,9 @@ export function finishTurn(project, st, p, myTurn = () => st.status === 'playing
   if (isSets(project)) {
     for (let k = 0; k < 12 && myTurn(); k++) {
       const lm = legalMoves(project, st, p.id);
-      if (lm.retiring) {
+      if (lm.placing) {
+        act(lm.options.find((o) => o.kind === 'place').action);
+      } else if (lm.retiring) {
         const a = setsBotTurn(project, st, p.id, botStyle(p.controller))[0];
         act({ type: 'note', actor: 'system', text: `${p.name} has too many sets; the harness moves one for them.` });
         act(a || lm.options.find((o) => o.kind === 'retire').action);

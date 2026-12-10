@@ -246,8 +246,13 @@ insights (score chart, lead changes, AI feelings, notes).
       `st.hand.piles[top card]` (bottom first) and lie in the discard zone,
       which the player view hides. Taking a covered card: `all` takes the
       cards under it too, each into the hand or Night (`take` action field
-      `under: { uid: zone }`); `reveal` uncovers the card under it instead
-      of a refill from the deck. `off` keeps the discard pile.
+      `under: { uid: zone }`, which bots use; or `under: 'later'`, which the
+      player view sends: the top card goes now, then `st.hand.placing` holds
+      the cards under it, placed one at a time with `placeUnder { card, to }`
+      before anything else, and the gap is refilled and the action counted
+      after the last one). In the player view the cards under a covered card
+      fan up behind it on mouse-over or tap. `reveal` uncovers the card
+      under it instead of a refill from the deck. `off` keeps the discard pile.
     * The rules have an optional `turnEnd` text (the end of a turn: hand
       limit and discards), shown after the turn rules, so an option can
       change it without rewriting `turnRules`.

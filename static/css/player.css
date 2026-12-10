@@ -808,13 +808,24 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-under { position: absolute; top: 36%; left: 4px; display: flex; flex-direction: column; align-items: center; padding: 2px 6px; border-radius: 8px; background: rgba(20,14,30,.85); color: #f2c14e; line-height: 1; pointer-events: auto; z-index: 2; }
 .pv-under b { font-size: max(12px, calc(var(--cw) * .14)); }
 .pv-under small { font-size: max(9px, calc(var(--cw) * .07)); text-transform: uppercase; letter-spacing: .05em; }
-/* Choosing where each card of a taken pile goes. */
-.pv-split { display: flex; flex-direction: column; gap: 10px; }
-.pv-split-row { display: flex; align-items: center; gap: 12px; }
-.pv-split-card { --cw: 56px; flex: none; }
-.pv-split-name { flex: 1; display: flex; flex-direction: column; }
-.pv-split-name small { opacity: .7; }
-.pv-split-opts { display: flex; gap: 6px; }
+/* A covered face-up card: the cards under it pop up behind it, names and
+   scores showing (mouse-over, or tapped). */
+.pv-mpile { position: relative; display: inline-flex; isolation: isolate; flex: none; }
+.pv-mpile > .card:not(.pv-under-card) { position: relative; z-index: 20; }
+.pv-mpile .pv-under-card { position: absolute; left: 0; top: 0; margin: 0 !important; pointer-events: none; box-shadow: 0 -2px 6px rgba(0,0,0,.45); transition: translate .18s ease; }
+.pv-mpile.fan .pv-under-card { translate: 0 calc(var(--cw) * var(--pv-strip, .3) * -1 * var(--i)); }
+@media (hover: hover) {
+  .pv-mpile:hover .pv-under-card { translate: 0 calc(var(--cw) * var(--pv-strip, .3) * -1 * var(--i)); }
+  .pv-mpile:hover { z-index: 30; }
+}
+.pv-mpile.fan { z-index: 30; }
+.pv-mpile.fan > .card.pv-covered { box-shadow: 0 6px 14px rgba(0,0,0,.35); }
+body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
+/* Cards from under a taken card, waiting to go into the hand or Night: green. */
+.pv-mpile.placing .pv-under-card { pointer-events: auto; }
+.pv-mpile.placing.mine > .card { outline: 3px solid #5fd068; outline-offset: 1px; box-shadow: 0 0 14px rgba(95,208,104,.75); cursor: grab; }
+.pv-mpile.placing.mine > .card.picked { outline-color: #f2c14e; }
+.pv-mpile.placing:not(.mine) > .card { opacity: .85; }
 /* Five or six choices of who plays a seat: two rows of three, so the labels fit. */
 .pv-seg.many { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pv-seg.many button { border-top: 1px solid rgba(0,0,0,.1); }

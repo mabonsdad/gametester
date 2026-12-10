@@ -359,7 +359,7 @@ export function apply(project, st, action) {
   const a = action || {};
   const actor = a.actor || activePlayer(st).id;
   const who = player(st, actor)?.name || actor;
-  if (isSets(project) && st.hand && st.status === 'playing' && player(st, actor) && ['move', 'draw', 'swap', 'take', 'endTurn', 'stack', 'arrange', 'steal', 'retire'].includes(a.type)) {
+  if (isSets(project) && st.hand && st.status === 'playing' && player(st, actor) && ['move', 'draw', 'swap', 'take', 'placeUnder', 'endTurn', 'stack', 'arrange', 'steal', 'retire'].includes(a.type)) {
     setsApply(project, st, a, actor);
     return st;
   }
@@ -1739,6 +1739,7 @@ function startSets(project, st) {
   H.retiring = null;
   H.discarding = false;
   H.lastSeat = null;
+  H.placing = null;
   st.turn.active = nextSeat(project, st, st.dealer);
   st.turn.phase = 0;
   H.firstSeat = st.turn.active;
@@ -1760,6 +1761,7 @@ function setsApply(project, st, a, actor) {
   const limit = Number(S.handLimit) || 0;
   const handCount = () => st.zones[handZ].cards.length;
   const discardZ = resolveZone(st, S.discardZone, actor);
+  if (H.placing || a.type === 'placeUnder') return placeUnder(project, st, a, actor);
   if (a.type === 'endTurn') {
     if (limit && handCount() > limit) {
       H.discarding = true;
@@ -1879,6 +1881,16 @@ function setsApply(project, st, a, actor) {
       if (under.length) st.hand.piles[shown] = under;
       log(st, actor, 'take', `${who} took ${aName(name)}${into}, uncovering ${aName(cardName(project, st, shown))}.`, { data: { with: a.with, to: dest, revealed: shown } });
       setsUsed(project, st, actor);
+      return;
+    }
+    if (under.length && a.under === 'later' && S.marketDiscard === 'all') {
+      // The cards under it are placed one by one (placeUnder), still as part
+      // of this action; the gap is refilled once they are all placed.
+      const index = st.zones[S.marketZone].cards.indexOf(a.with);
+      placeCard(project, st, a.with, dest);
+      H.placing = { pid: actor, cards: under.slice().reverse(), at: a.with, index };
+      log(st, actor, 'take', `${who} took ${aName(name)}${into} and the card${under.length === 1 ? '' : 's'} under it: ${under.slice().reverse().map((u) => cardName(project, st, u)).join(', ')}.`, { data: { with: a.with, to: dest, under: under.slice(), later: true } });
+      setsRescore(project, st);
       return;
     }
     const underTo = under.map((u) => {
@@ -2036,6 +2048,42 @@ function movePile(st, from, to) {
   if (!P?.[from]) return;
   P[to] = P[from];
   delete P[from];
+}
+
+// After taking a covered card with under: 'later', its owner places the cards
+// that were under it one at a time ({ type: 'placeUnder', card, to }), each
+// into their hand or another zone they may take into. Nothing else can be
+// done until they are all placed; then the gap is refilled and the take counts.
+function placeUnder(project, st, a, actor) {
+  const S = setsCfg(project);
+  const H = st.hand;
+  const why = placeProblem(project, st, a, actor);
+  if (why) throw new Error(why);
+  const P = H.placing;
+  const dest = resolveZone(st, a.to, actor);
+  placeCard(project, st, a.card, dest);
+  P.cards = P.cards.filter((u) => u !== a.card);
+  const into = st.zones[dest].defId === 'hand' ? 'into their hand' : `into their ${zoneDef(project, st.zones[dest].defId)?.name}`;
+  log(st, actor, 'placeUnder', `${player(st, actor).name} put ${aName(cardName(project, st, a.card))} ${into}.`, { data: { card: a.card, to: dest, with: P.at } });
+  if (P.cards.length) { setsRescore(project, st); return; }
+  H.placing = null;
+  const deck = st.zones[S.drawZone];
+  const top = deck?.cards[deck.cards.length - 1];
+  if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
+  setsUsed(project, st, actor);
+}
+
+function placeProblem(project, st, a, actor) {
+  const S = setsCfg(project);
+  const P = st.hand?.placing;
+  if (!P) return a.type === 'placeUnder' ? 'There are no cards from under a face-up card to place.' : null;
+  const rest = (P.cards || []).map((u) => cardName(project, st, u)).join(', ');
+  if (a.type !== 'placeUnder') return `First put the card${P.cards.length === 1 ? '' : 's'} you took from under ${cardName(project, st, P.at)} (${rest}) into your ${(S.takeTo || []).map((z) => zoneDef(project, z)?.name).join(' or ')}.`;
+  if (actor !== P.pid) return `It is ${player(st, P.pid).name}'s turn.`;
+  if (!P.cards.includes(a.card)) return `Place one of the cards from under ${cardName(project, st, P.at)}: ${rest}.`;
+  const dest = resolveZone(st, a.to, actor);
+  if (!dest || st.zones[dest]?.owner !== actor || !(S.takeTo || []).includes(st.zones[dest].defId)) return `It goes into your ${(S.takeTo || []).map((z) => zoneDef(project, z)?.name).join(' or ')}.`;
+  return null;
 }
 
 function setsUsed(project, st, actor) {
@@ -2263,6 +2311,21 @@ function setsLegal(project, st, pid, out) {
     }
   }
   out.canStack = out.options.some((o) => o.kind === 'stack');
+  if (H.placing?.pid === pid) {
+    out.options = [];
+    out.canStack = false;
+    out.placing = H.placing.cards.slice();
+    for (const u of hand) out.cards[u] = `First put the card${H.placing.cards.length === 1 ? '' : 's'} from under ${nm(H.placing.at)} into your ${(S.takeTo || []).map((z) => (z === 'hand' ? 'hand' : zoneDef(project, z)?.name)).join(' or ')}.`;
+    for (const u of H.placing.cards) {
+      for (const z of S.takeTo || []) {
+        const zid = `${pid}.${z}`;
+        if (!st.zones[zid]) continue;
+        out.options.push({ kind: 'place', card: u, to: zid, gain: 0, label: `Put ${nm(u)} into your ${z === 'hand' ? 'hand' : zoneDef(project, z)?.name}`, action: { type: 'placeUnder', card: u, to: zid } });
+      }
+    }
+    out.summary = `Now put the card${H.placing.cards.length === 1 ? '' : 's'} from under ${nm(H.placing.at)} (${H.placing.cards.map(nm).join(', ')}) into your ${(S.takeTo || []).map((z) => (z === 'hand' ? 'hand' : zoneDef(project, z)?.name)).join(' or ')}, one at a time.`;
+    return out;
+  }
   if (H.retiring && !H.discarding) {
     const zname = zoneDef(project, st.zones[H.retiring].defId)?.name;
     const dest = zoneDef(project, S.captureZone)?.name;
@@ -2413,11 +2476,12 @@ function setsLegal(project, st, pid, out) {
 function checkSets(project, st, action, actor) {
   const S = setsCfg(project);
   const active = activePlayer(st);
-  if (['move', 'draw', 'swap', 'take', 'endTurn', 'stack', 'arrange', 'steal', 'retire'].includes(action.type) && actor !== active.id) return `It is ${active.name}'s turn, not ${player(st, actor).name}'s.`;
+  if (['move', 'draw', 'swap', 'take', 'placeUnder', 'endTurn', 'stack', 'arrange', 'steal', 'retire'].includes(action.type) && actor !== active.id) return `It is ${active.name}'s turn, not ${player(st, actor).name}'s.`;
   if (action.type === 'stack') return stackProblem(project, st, actor, action.cards);
   if (action.type === 'arrange') return arrangeProblem(project, st, actor, resolveZone(st, action.zone, actor), action.groups);
   if (action.type === 'steal') return stealPlan(project, st, actor, action.cards, resolveZone(st, action.to, actor)).error || null;
   if (action.type === 'retire') return retireProblem(project, st, actor, action.cards);
+  if (st.hand?.placing || action.type === 'placeUnder') return placeProblem(project, st, action, actor);
   if (st.hand?.retiring && action.type !== 'counter') return `Move one of your sets to your ${zoneDef(project, setsCfg(project).captureZone)?.name || 'Night'} first.`;
   const lm = legalMoves(project, st, actor);
   switch (action.type) {
@@ -2819,6 +2883,7 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   const stack = lm.options.find((o) => o.kind === 'stack');
   if (stack) return stack.action;
   if (lm.retiring) return pickBest(lm.options.filter((o) => o.kind === 'retire'));
+  if (lm.placing) return pickBest(lm.options.filter((o) => o.kind === 'place'));
   if (lm.discarding) {
     // Keep the cards that can still make the best sets (the mean bot counts this
     // anyway). A Villager or a Werewolf turns up again any time; a Cannibal or an
