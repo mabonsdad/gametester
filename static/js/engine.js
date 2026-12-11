@@ -224,7 +224,8 @@ export function createGame(project, { players, seed, options } = {}) {
 // bring into the deck. -> the number of cards added
 function setupPowers(project, st, fallback, n) {
   const P = setsCfg(project).powers;
-  const list = Array.isArray(P?.list) ? P.list.filter((x) => x?.id) : [];
+  // minPlayers: a power only dealt out with at least that many players.
+  const list = Array.isArray(P?.list) ? P.list.filter((x) => x?.id && !((Number(x.minPlayers) || 0) > st.players.length)) : [];
   if (!P || P.mode !== 'random' || !list.length) return 0;
   // fixed: { p2: '<power id>' } gives that player a power, { p3: 'none' } none;
   // everyone else gets a random one (all different while there are enough).

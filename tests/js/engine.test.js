@@ -1370,6 +1370,16 @@ test('Werewolves: fewer players leave cards out; starting cards from the deck as
   const st = createGame(q, { players: players4, seed: 4 });
   assert.equal(Object.keys(st.cards).length, 93);
   assert.ok(['cannibal', 'vampire'].every((d) => st.zones['p1.hand'].cards.some((u) => st.cards[u].defId === d)));
+  // minPlayers: a spirit left out of smaller games.
+  const r = applyVariants(p, { spirits: 1 });
+  r.automation.sets.powers.list.find((x) => x.id === 'fortune').minPlayers = 3;
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = createGame(r, { players: players4.slice(0, 2), seed });
+    assert.ok(!Object.values(g.powers).includes('fortune'), 'no Foresight with 2 players');
+  }
+  const seen = new Set();
+  for (let seed = 1; seed <= 20; seed++) Object.values(createGame(r, { players: players4.slice(0, 3), seed }).powers).forEach((x) => seen.add(x));
+  assert.ok(seen.has('fortune'), 'Foresight still dealt with 3 players');
 });
 
 test('a set bot never passes a whole turn while the deck has cards', () => {
