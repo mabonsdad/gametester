@@ -124,7 +124,8 @@ export function showTour({ label = 'How to play', pages, finish = 'Done', extra 
 // speed < 1 plays it slower (0.8: every wait and movement takes 1.25 times as long).
 const STOP = Symbol('stop');
 function runScene(host, make, speed = 1) {
-  const k = 1 / (speed || 1);
+  const base = 1 / (speed || 1);
+  let k = base;
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let alive = true;
   let gen = 0; // bumped by restart(): what the old run awaits is stopped
@@ -140,6 +141,8 @@ function runScene(host, make, speed = 1) {
   const A = {
     still,
     host,
+    // Play what follows at this share of the page's speed (1 is normal).
+    pace(f = 1) { k = base / (f || 1); },
     wait: (ms) => new Promise((res, rej) => {
       if (!alive) return rej(STOP);
       if (still) return res();
@@ -353,6 +356,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const whoEl = (row, k) => row.querySelectorAll('.pv-tour-who')[k];
   const caption = () => h('div', { class: 'pv-tour-cap' });
   const say = (el, ...x) => el.replaceChildren(h('span', {}, ...x));
+  const sayCap = say;
   const isKey = (id, label) => new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'i').test(byId[id]?.rules || '');
   const keyOf = (ex) => ex.ids.find((id) => isKey(id, ex.cb.label)) || ex.ids[0];
   // The card that makes the set goes in front of the pile (last), as in the game.
@@ -684,10 +688,24 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
       const tabEls = tabs.map((tb, k) => h('button', {
         type: 'button', role: 'tab', class: 'pv-tour-tab', 'aria-selected': 'false',
         onclick: () => { firstTab = k; ctl?.restart(); },
-      }, h('span', { 'aria-hidden': 'true' }, tb.icon), ` ${tb.name}`));
+      }, h('i', { class: 'pv-tour-tab-fill', 'aria-hidden': 'true' }), h('span', { 'aria-hidden': 'true' }, tb.icon), h('span', {}, ` ${tb.name}`)));
       const bar = h('div', { class: 'pv-tour-tabs', role: 'tablist', 'aria-label': 'Actions' }, tabEls);
       const el = h('div', { class: 'pv-tour-scene pv-tour-s-acts' }, bar, cap, stage);
-      const onTab = (k) => tabEls.forEach((e, j) => { e.classList.toggle('on', j === k); e.setAttribute('aria-selected', String(j === k)); });
+      // The playing tab lights up and fills as its captions go by.
+      let cur = -1;
+      let step = 0;
+      const fill = (p) => tabEls[cur]?.style.setProperty('--p', String(Math.min(1, p)));
+      const onTab = (k) => {
+        cur = k;
+        step = 0;
+        tabEls.forEach((e, j) => { e.classList.toggle('on', j === k); e.setAttribute('aria-selected', String(j === k)); e.style.setProperty('--p', '0'); });
+      };
+      const steps = {
+        pick: 3 + (night ? 1 : 0) + (S.draw === false ? 1 : 0),
+        play: 2 + (small ? 1 : 0) + (night && night !== playZone ? 1 : 0),
+        steal: 4,
+      };
+      const say = (c, ...x) => { sayCap(c, ...x); step += 1; if (cur >= 0) fill(step / (steps[tabs[cur].id] || 1)); };
       const hand = (ids) => {
         const row = handRow(ids);
         return { row, el: h('div', { class: 'pv-tour-handwrap' }, row, h('div', { class: 'pv-tour-under' }, 'your hand')) };
@@ -775,7 +793,9 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
           ng.label.textContent = 'face down';
           nz.sets.append(ng.el);
           const hd = hand([hookId, pool[3]]);
-          stage.replaceChildren(h('div', { class: 'pv-tour-zonepair' }, rz.el, nz.el), hd.el);
+          // Their Day on top, apart from your own things below it.
+          rz.el.classList.add('pv-tour-theirs');
+          stage.replaceChildren(rz.el, h('div', { class: 'pv-tour-row' }, hd.el, nz.el));
           say(cap, h('b', {}, people[1][0]), ` has a lone ${byId[lure].name} in their ${zn(day)}`);
           A.flash(rg.el, 'red');
           await A.wait(2200);
@@ -801,8 +821,11 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         async play(A) {
           for (let k = firstTab; k < tabs.length; k++) {
             onTab(k);
+            A.pace(tabs[k].id === 'steal' ? 0.8 : 1);
             await play[tabs[k].id](A);
+            fill(1);
           }
+          A.pace(1);
           firstTab = 0;
         },
       };
@@ -988,26 +1011,47 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
 // neighbours peeking in from the sides); the chevrons, a swipe or a tap on a
 // neighbour moves along. They deal in as a row first, then the first grows.
 function spiritCarousel(spirits, faceOf) {
+  // A row of cards that slides along: sizes are worked out here in pixels
+  // (from the space the page has), so every browser lays it out the same.
   let cur = 0;
-  const items = spirits.map((pw, k) => {
-    const el = h('button', { type: 'button', class: 'pv-tour-car-item pv-tour-spirit', 'aria-label': pw.name, tabindex: '-1', onclick: () => to(k) }, faceOf(pw));
-    return el;
-  });
+  let zoomed = false;
+  let big = 200; // width of the card in focus
+  const GAP = 10;
+  const cards = spirits.map((pw) => h('div', { class: 'pv-tour-car-card' }, faceOf(pw)));
+  const items = spirits.map((pw, k) => h('div', {
+    class: 'pv-tour-car-item', role: 'button', 'aria-label': pw.name, onclick: () => to(k),
+  }, cards[k]));
   const name = h('div', { class: 'pv-tour-car-name', 'aria-live': 'polite' });
   const prev = h('button', { type: 'button', class: 'pv-tour-chev prev', 'aria-label': 'Previous spirit', onclick: () => to(cur - 1) }, '‹');
   const next = h('button', { type: 'button', class: 'pv-tour-chev next', 'aria-label': 'Next spirit', onclick: () => to(cur + 1) }, '›');
   const track = h('div', { class: 'pv-tour-car-track' }, items);
-  const el = h('div', { class: 'pv-tour-car' }, track, prev, next, name);
-  let zoomed = false;
+  const view = h('div', { class: 'pv-tour-car-view' }, track);
+  const el = h('div', { class: 'pv-tour-car' }, view, prev, next, name);
   const lay = () => {
-    items.forEach((x, k) => {
-      const off = k - cur;
-      x.style.setProperty('--off', String(off));
-      x.style.setProperty('--sgn', String(Math.sign(off)));
-      x.classList.toggle('cur', zoomed && off === 0);
-      x.style.zIndex = String(20 - Math.abs(off));
-      x.setAttribute('aria-current', String(off === 0));
+    const H = view.clientHeight || 0;
+    const W = view.clientWidth || 0;
+    if (H > 0 && W > 0) big = Math.max(110, Math.min((H - 12) / 1.4, W * 0.68));
+    const n = items.length;
+    // Before the zoom the whole row fits across; after it the others are small.
+    const small = zoomed ? big * 0.36 : Math.min(big * 0.36, W > 0 ? (W - 24 - (n - 1) * GAP) / n : big * 0.36);
+    let x = 0;
+    let mid = 0;
+    items.forEach((it, k) => {
+      const w = zoomed && k === cur ? big : small;
+      it.style.width = `${w}px`;
+      it.style.height = `${w * 1.4}px`;
+      const c = cards[k];
+      c.style.width = `${big}px`;
+      c.style.setProperty('--cw', `${big}px`);
+      c.style.transform = `scale(${w / big})`;
+      it.classList.toggle('cur', zoomed && k === cur);
+      it.setAttribute('aria-current', String(k === cur));
+      it.tabIndex = -1;
+      if (k === cur) mid = x + w / 2;
+      x += w + GAP;
     });
+    const shift = zoomed ? mid : (x - GAP) / 2;
+    track.style.transform = `translate(${-shift}px, -50%)`;
     name.replaceChildren(h('b', {}, spirits[cur].name), h('span', {}, ` ${cur + 1} of ${spirits.length}`));
     prev.disabled = cur === 0;
     next.disabled = cur === spirits.length - 1;
@@ -1030,6 +1074,7 @@ function spiritCarousel(spirits, faceOf) {
   el.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); to(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
   });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => lay()).observe(view);
   lay();
   // Each time the page is shown: the row deals in, then the first card grows.
   el.onShow = () => {
@@ -1037,6 +1082,7 @@ function spiritCarousel(spirits, faceOf) {
     zoomed = false;
     el.classList.remove('zoomed');
     lay();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => lay());
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     setTimeout(() => { if (!zoomed) to(0); }, still ? 0 : 1100);
   };
