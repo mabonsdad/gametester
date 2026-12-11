@@ -1699,3 +1699,16 @@ test('Weirdwolves spirits: each has its own card art, named as on the cards', ()
   assert.equal(matchGroup(C, ['sister', 'sister']).points, 8);
   assert.equal(matchGroup(C, ['defender', 'sister']).points, 8);
 });
+
+test('Day sets leave out the card worth least to its owner, spirit bonuses included', () => {
+  const p = applyVariants(normalizeProject(werewolfProject()), { spirits: 1 });
+  const st = createGame(p, { players: players4, seed: 3 });
+  st.powers = { p1: 'moon', p2: 'courage', p3: 'trust', p4: 'hunger' };
+  const lone = (pid, ids) => bestTricks(setsCompiled(p, st, `${pid}.day`), ids, 'cover').loose;
+  // Lovers takes 3 of the 4: the Wolf Spirit's Werewolves are worth 2 + 2, so its Hunter is left out.
+  assert.deepEqual(lone('p1', ['werewolf', 'hunter', 'cannibal', 'cupid']), ['hunter']);
+  assert.equal(setsCompiled(p, st, 'p1.day').worth('werewolf'), 4);
+  assert.equal(setsCompiled(p, st, 'p2.day').worth('hunter'), 3, 'Courage: a Hunter 2 + 1');
+  assert.equal(setsCompiled(p, st, 'p3.day').worth('sister'), 4, 'Trust: Sisters worth 4');
+  assert.equal(setsCompiled(p, st, 'p4.day').worth('defender'), 0, 'a wild card is worth nothing alone');
+});

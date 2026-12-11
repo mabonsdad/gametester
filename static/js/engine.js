@@ -2681,7 +2681,7 @@ function holdParts(project, st, pid, ctx, C, own) {
     };
     const t = bestTrickWith(C, [...mine, ...ctx.virtual], d, (ids, pts) => pts * split(ids).missing);
     const worth = t ? (t.points * split(t.defIds).missing) / split(t.defIds).shared : 0;
-    byType.set(d, (ctx.common.includes(d) ? 0.4 : 1) * worth + 0.15 * (C.wild.has(d) ? 0 : C.values[d] || 0));
+    byType.set(d, (ctx.common.includes(d) ? 0.4 : 1) * worth + 0.15 * C.worth(d));
   }
   per.set(key, byType);
   return own.map((d) => byType.get(d));
@@ -2935,7 +2935,8 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     // Alpha Wolf may not, so throwing a rare card away costs half its value too.
     const keep = (s) => (ctx.spoil ? 0 : holdValue(project, s, pid, ctx));
     const C = setsC(project, st, pid);
-    const loss = (d) => (ctx.common.includes(d) || C.wild.has(d) ? 0 : 0.5 * (C.values[d] || 0));
+    // A spirit's bonus counts too (C.worth): Power's Night characters, Wolf's Werewolves.
+    const loss = (d) => (ctx.common.includes(d) || C.wild.has(d) ? 0 : 0.5 * C.worth(d));
     let best = null;
     const seen = new Set();
     for (const o of lm.options.filter((x) => x.kind === 'discard')) {
@@ -2950,7 +2951,7 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     const S = setsCfg(project);
     const next = st.players[nextSeat(project, st, st.turn.active)].id;
     const NC = setsC(project, st, next);
-    const worth = (u) => (NC.wild.has(st.cards[u].defId) ? 2 : NC.values[st.cards[u].defId] || 0) + 1;
+    const worth = (u) => (NC.wild.has(st.cards[u].defId) ? 2 : NC.worth(st.cards[u].defId)) + 1;
     const pile = (m) => [m, ...(st.hand.piles?.[m] || [])].reduce((a, u) => a + worth(u), 0);
     const slots = lm.options.filter((x) => x.kind === 'discard' && x.card === best.a.card);
     // 'reveal': hide the card they would want most (it comes back later);
@@ -2983,6 +2984,20 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   };
   const base = value(st);
   let best = { v: lm.canDraw ? base + drawValue(st, lm.actionsLeft) : ctx.mustAct ? -Infinity : base, a: lm.canDraw ? { type: 'draw' } : { type: 'endTurn' } };
+  // The basic bot looks two actions ahead; with three a turn (the Panic
+  // Spirit) a third, from its best few second actions.
+  const third = lm.actionsLeft >= 3;
+  const lookThird = (s2, v2) => {
+    let v = v2;
+    const l3 = legalMoves(project, s2, pid);
+    if (!l3?.actionsLeft) return v;
+    v = Math.max(v, v2 + drawValue(s2, 1));
+    for (const o3 of options(l3, s2)) {
+      if (gift(o3) || (o3.kind === 'steal' && o3.cards.length > l3.actionsLeft)) continue;
+      try { v = Math.max(v, value(botSim(project, s2, pid, o3.action))); } catch { /* not legal after all */ }
+    }
+    return v;
+  };
   // A card put into another player's zone that takes no set is a gift to them:
   // only worth it as the first half of a set the next action takes from them.
   const gift = (o) => o.kind === 'give' && !o.combo;
@@ -2994,12 +3009,21 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     if (s1.status === 'playing' && activePlayer(s1).id === pid && !s1.hand.discarding && !s1.hand.retiring && lm.actionsLeft - used > 0) {
       const l2 = legalMoves(project, s1, pid);
       if (!gift(o)) v = Math.max(v, v + drawValue(s1, 1));
+      const seconds = [];
       for (const o2 of options(l2, s1)) {
         if (o2.kind === 'steal' && o2.cards.length > l2.actionsLeft) continue;
         if (gift(o2)) continue;
         if (gift(o) && !(o2.kind === 'give' && o2.combo && o2.to === o.to)) continue;
-        try { v = Math.max(v, value(botSim(project, s1, pid, o2.action))); } catch { /* not legal after all */ }
+        try {
+          const s2 = botSim(project, s1, pid, o2.action);
+          const v2 = value(s2);
+          v = Math.max(v, v2);
+          const left = lm.actionsLeft - used - (o2.kind === 'steal' ? o2.cards.length : 1);
+          if (third && left > 0 && s2.status === 'playing' && activePlayer(s2).id === pid && !s2.hand.discarding && !s2.hand.retiring) seconds.push({ s2, v2 });
+        } catch { /* not legal after all */ }
       }
+      seconds.sort((x, y) => y.v2 - x.v2);
+      for (const x of seconds.slice(0, 4)) v = Math.max(v, lookThird(x.s2, x.v2));
     }
     if (v > best.v + 1e-9) best = { v, a: o.action };
   }

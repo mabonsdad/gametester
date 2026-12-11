@@ -191,7 +191,8 @@ function runBots(ctx, room) {
     if (gap && (guard > 0 || ctx.now() - (room.turnStarted || 0) < gap)) return;
     const turn = st.turn.number;
     if (away) apply(game, st, { type: 'note', actor: 'system', text: `${p.name} is away: a Basic AI plays this turn for them.` });
-    const style = ({ 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[p.controller] || 'standard';
+    // As in the browser (ai.js botStyle); a player who is away gets the full quick bot.
+    const style = ({ 'ai-random': 'standard+nobank', 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[p.controller] || 'standard';
     const acts = isSets(game) ? setsBotTurn(game, st, p.id, style) : randomBot(game, st, p.id).actions;
     for (const a of acts) {
       try { apply(game, st, { ...a, actor: p.id }); } catch { break; }
