@@ -267,10 +267,15 @@ function welcome() {
           spirits.length && isOpen(i, 'spirit') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
             h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: pickSpirit('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
             h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, 'A different one for each seat'))),
-            spirits.map((sp) => h('button', {
-              type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''}`, title: sp.text,
-              onclick: pickSpirit(sp.id),
-            }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, sp.text))))) : null));
+            spirits.map((sp) => {
+              // A spirit not used with this few players (Foresight: 3 or more) can't be picked.
+              const few = (Number(sp.minPlayers) || 0) > count() ? `Only with ${sp.minPlayers} or more players.` : '';
+              return h('button', {
+                type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''} ${few ? 'off' : ''}`,
+                title: few || sp.text, disabled: !!few, 'aria-disabled': String(!!few),
+                onclick: pickSpirit(sp.id),
+              }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, few || sp.text)));
+            })) : null));
     });
     seatBox.replaceChildren(h('div', { class: 'pv-seat-tiles' }, tiles));
     countLabel.textContent = `${count()} players`;
