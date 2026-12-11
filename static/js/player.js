@@ -19,7 +19,7 @@ import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
-import { matchGroup } from './sets.js';
+import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
 import { markTourSeen, setsTourPages, showTour, tourKey, tourSeen } from './tour.js';
 
@@ -1057,6 +1057,7 @@ async function aiMayCatchHuman() {
 async function act(action) {
   if (placeLater(action)) action = { ...action, under: 'later' };
   if (askAboutLone(action)) return false;
+  offSetWarning(action);
   if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
@@ -2183,6 +2184,27 @@ function dragOptions(u, from) {
 // ask first: keep the sets as dropped, or take the better grouping. Either
 // way the move is made and play goes on. -> true when it asked.
 let loneAsked = false;
+// A card put into your own sets that would make a set your spirit forbids
+// (the Panic Spirit: no Vision or Defend) gets a reminder; the move still goes
+// ahead and the card stays on its own.
+function offSetWarning(action) {
+  const x = action?.type === 'take' ? action.with : action?.card;
+  // (Not for a face-down card: the warning would give it away.)
+  if (!isSets(game) || !st?.powers || !x || !st.cards[x] || !isVisibleTo(game, st, x, HUMAN) || !['move', 'arrange', 'take'].includes(action.type)) return;
+  const pw = playerPower(game, st, HUMAN);
+  const off = Object.entries(pw?.combos || {}).filter(([, c]) => c?.off).map(([id]) => id);
+  if (!off.length) return;
+  const to = action.type === 'arrange' ? action.zone : action.to;
+  const zid = st.zones[to] ? to : `${HUMAN}.${to}`;
+  if (!st.zones[zid] || st.zones[zid].owner !== HUMAN || zid === `${HUMAN}.hand`) return;
+  const base = setsCompiled(game); // the sets without any spirit
+  const C = { ...base, combos: base.combos.filter((c) => off.includes(c.id)), cache: new Map() };
+  const defOf = (u) => st.cards[u].defId;
+  const pool = st.zones[zid].cards.filter((u) => u !== x).map(defOf);
+  const t = tricksUsing(C, pool, [defOf(x)], 1)[0];
+  if (t) toast(`${pw.name}: you can't make ${t.label} sets, so your ${cname(x)} doesn't make one here.`, 'warn', 5000);
+}
+
 function askAboutLone(action) {
   if (loneAsked || !isSets(game) || !st?.hand || action?.type !== 'move' || !myTurn()) return false;
   const S = setsCfg(game);
@@ -2193,7 +2215,7 @@ function askAboutLone(action) {
   if (!lm?.options || lm.discarding || lm.retiring || lm.placing || lm.actionsLeft !== 1) return false;
   const x = action.card;
   const C = setsCompiled(game, st, zid);
-  const value = (u, s) => C.values[s.cards[u].defId] || 0;
+  const value = (u, s) => C.worth(s.cards[u].defId);
   const outcome = (a) => {
     const s = clone(st);
     try { apply(game, s, { ...a, actor: HUMAN }); } catch { return null; }

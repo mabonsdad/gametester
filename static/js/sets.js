@@ -123,6 +123,10 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
   const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  // What one card is worth to this player in a set: its value (a spirit's own
+  // values included) plus the spirit's bonus for each such card (the Wolf
+  // Spirit's Werewolves +2, ...). Wild cards are worth nothing on their own.
+  C.worth = (d) => (wild.has(d) ? 0 : values[d] || 0) + bonus.filter((b) => b.perCard && b.card === d).reduce((a, b) => a + (b.after ? b.points / m : b.points), 0);
   // A wild card's worth in a set: the best other card in it.
   C.wildWorth = (w, defIds, val = (d) => values[d] || 0, isWild = (d) => wild.has(d)) =>
     Math.max(0, ...defIds.filter((d) => !isWild(d)).map(val));
@@ -197,12 +201,14 @@ function prepare(C, defIds) {
 // -> { total, tricks: [{ id, label, defIds, points }], loose: [defIds] }
 // mode 'points' (default): the split that scores the most.
 // mode 'cover': the split that leaves the fewest cards in no trick; if there
-// is a choice, the least valuable cards are left out; then the most points.
+// is a choice, the least valuable cards are left out (C.worth: with the
+// player's spirit bonuses, so a Wolf Spirit keeps its Werewolves in sets
+// before its Villagers); then the most points.
 export function bestTricks(C, defIds, mode = 'points') {
   const key = mode + '|' + defIds.slice().sort().join(',');
   if (C.cache.has(key)) return C.cache.get(key);
   // 'cover' ranks splits by (cards used, value of the cards used, points) in one number.
-  const weight = (ids, pts) => (mode === 'cover' ? ids.length * 1e8 + ids.reduce((s, d) => s + (C.wild.has(d) ? 0 : C.values[d] || 0), 0) * 1e4 + pts : pts);
+  const weight = (ids, pts) => (mode === 'cover' ? ids.length * 1e8 + ids.reduce((s, d) => s + C.worth(d), 0) * 1e4 + pts : pts);
   const { types, counts, combos } = prepare(C, defIds);
   const memo = new Map();
   const best = (c) => {
