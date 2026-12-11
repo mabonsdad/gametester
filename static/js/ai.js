@@ -365,7 +365,10 @@ export function randomSetsTurn(project, st, pid) {
 }
 
 // Set collection: the quick bot, the spoiler (mean) bot or the bold bot.
-export const botStyle = (controller) => ({ 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[controller] || 'standard';
+// The Basic AI ('ai-random') plays without banking: it leaves more lone Day
+// cards to take, so it is easier to beat (bot games: 21% of wins against the
+// Mean AI's 29%, against 26% / 25% with banking), but still keeps its best cards.
+export const botStyle = (controller) => ({ 'ai-random': 'standard+nobank', 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[controller] || 'standard';
 export function randomBot(project, st, pid, style = botStyle(player(st, pid)?.controller)) {
   const lm = legalMoves(project, st, pid);
   // Random bots say required announcements only 60% of the time, so penalties get exercised.

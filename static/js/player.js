@@ -934,15 +934,17 @@ function showMove(pid, { ms = 0 } = {}) {
       `${who ? `${who} ` : ''}${dayName} `, d ? [`${v.was} → ${v.now}`, h('b', {}, d > 0 ? ` +${d}` : ` ${d}`)] : `${v.now} pts, no change`);
   })) : null;
   moveBox = h('div', { class: 'pv-move', role: 'status', 'aria-live': 'polite', onclick: () => closeMove() },
+    // Compact, so it hides little of the table: one header line (who, spirit,
+    // round, the Day change), then one row per action, its cards beside the text.
     h('div', { class: 'pv-move-head' },
       pw ? defChip(spiritDef(game, pw)) : usesHoods(game) ? hoodChip(game, p.seat) : null,
-      h('div', {}, h('b', {}, p.name), h('small', {}, [pw?.name, `round ${Math.ceil((m?.turn || 0) / st.players.length) || 1}`].filter(Boolean).join(' · '))),
+      h('div', { class: 'pv-move-who' }, h('b', {}, p.name), h('small', {}, [pw?.name, `round ${Math.ceil((m?.turn || 0) / st.players.length) || 1}`].filter(Boolean).join(' · '))),
+      dayRow,
       h('button', { class: 'pv-move-x', 'aria-label': 'Close', onclick: () => closeMove() }, '✕')),
     m?.steps.length ? h('ol', { class: 'pv-move-steps' }, m.steps.map((x) => h('li', {},
-      h('span', { class: 'pv-move-text' }, x.text),
-      x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 54 }) : cardBack(game, { size: 54 }); })) : null)))
-      : h('p', { class: 'pv-move-none' }, 'No moves yet this game.'),
-    dayRow);
+      x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 38 }) : cardBack(game, { size: 38 }); })) : null,
+      h('span', { class: 'pv-move-text' }, x.text))))
+      : h('p', { class: 'pv-move-none' }, 'No moves yet this game.'));
   document.body.append(moveBox);
   setTimeout(() => document.addEventListener('pointerdown', outsideMove, true));
   if (ms) moveTimer = setTimeout(closeMove, ms);
