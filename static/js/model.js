@@ -536,9 +536,18 @@ export const WEREWOLF_SCORING = {
   },
 };
 
+// Cards left out of the deck with fewer players: with 3, the cards of a Magic
+// set and of a Vision set without a Witch; with 2, one of every card.
+export const WEREWOLF_REMOVE = {
+  3: { witch: 1, villager: 1, werewolf: 2, seer: 1, vampire: 1, 'alpha-wolf': 1 },
+  2: { villager: 1, seer: 1, werewolf: 1, witch: 1, cupid: 1, 'alpha-wolf': 1, defender: 1, vampire: 1, sister: 1, hunter: 1, cannibal: 1 },
+};
+const WEREWOLF_FEWER = '\nWith 3 players, first take out of the deck the cards of a Magic set and of a Vision set without a Witch: a Witch, a Villager, 2 Werewolves, a Seer, a Vampire and an Alpha Wolf. With 2 players, take out one of every card (11 cards).' +
+  "\nWith spirits, each spirit's starting cards are extra cards, kept apart from the deck: only the spirits in play use theirs.";
+
 const WEREWOLF_SETUP = {
-  ramp: 'Each player is dealt a hand of 3 cards. Four cards are laid face down in the centre of the table, next to the deck. To make things fair, only one of them is face up for the first player, who can take that known card or any of the face-down ones. At the start of each turn of the first round one more is turned face up (2 for the second player, 3 for the third) until all four are; from then on there are always four face-up cards until they run out. Whenever a card is taken it is replaced from the deck.',
-  open: 'Each player is dealt a hand of 3 cards. Four cards are laid face up in the centre of the table, next to the deck. Whenever a card is taken it is replaced from the deck.',
+  ramp: 'Each player is dealt a hand of 3 cards. Four cards are laid face down in the centre of the table, next to the deck. To make things fair, only one of them is face up for the first player, who can take that known card or any of the face-down ones. At the start of each turn of the first round one more is turned face up (2 for the second player, 3 for the third) until all four are; from then on there are always four face-up cards until they run out. Whenever a card is taken it is replaced from the deck.' + WEREWOLF_FEWER,
+  open: 'Each player is dealt a hand of 3 cards. Four cards are laid face up in the centre of the table, next to the deck. Whenever a card is taken it is replaced from the deck.' + WEREWOLF_FEWER,
 };
 
 const WEREWOLF_TURN = {
@@ -716,7 +725,10 @@ export function werewolfProject() {
       // player, 2 for the second, 3, then 4), so the first player has less to
       // choose from. Face-down cards can be taken blind.
       marketRamp: true,
-      powers: { mode: 'off', fixed: {}, list: WEREWOLF_SPIRITS.map((x) => JSON.parse(JSON.stringify(x))) },
+      // A spirit's starting cards are extra cards, kept apart from the deck.
+      powers: { mode: 'off', fixed: {}, startExtra: true, list: WEREWOLF_SPIRITS.map((x) => JSON.parse(JSON.stringify(x))) },
+      // Fewer players, fewer cards (see WEREWOLF_REMOVE).
+      removeFor: JSON.parse(JSON.stringify(WEREWOLF_REMOVE)),
     },
   };
   p.rules = {
@@ -735,15 +747,16 @@ export function werewolfProject() {
     tags: ['werewolf-sets', NIGHT_ROLES.includes(id) ? 'night' : 'day'],
   });
   p.cards = [
-    card('villager', 'Villager', '🧑‍🌾', 34, '#efe4c8'),
+    // The deck: 93 cards (spirits' starting cards are extra, 8 more in the box).
+    card('villager', 'Villager', '🧑‍🌾', 37, '#efe4c8'),
     card('seer', 'Seer', '🔮', 5, '#c9b8ee'),
-    card('werewolf', 'Werewolf', '🐺', 20, '#b08a6e'),
+    card('werewolf', 'Werewolf', '🐺', 22, '#b08a6e'),
     card('witch', 'Witch', '🧙', 3, '#9cc58c'),
     card('cupid', 'Cupid', '💘', 3, '#f6c2d6'),
-    card('alpha-wolf', 'Alpha Wolf', '🌕', 2, '#8c7a9e'),
-    card('defender', 'Defender', '🛡️', 3, '#a9c7e3'),
+    card('alpha-wolf', 'Alpha Wolf', '🌕', 3, '#8c7a9e'),
+    card('defender', 'Defender', '🛡️', 5, '#a9c7e3'),
     card('vampire', 'Vampire', '🧛', 4, '#d27a86'),
-    card('sister', 'Sister', '👭', 4, '#f1c9a5'),
+    card('sister', 'Sister', '👭', 6, '#f1c9a5'),
     card('hunter', 'Hunter', '🏹', 3, '#a9bf86'),
     card('cannibal', 'Cannibal', '🍖', 2, '#c98a5a'),
   ];

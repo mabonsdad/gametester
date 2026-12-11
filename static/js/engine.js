@@ -185,8 +185,10 @@ export function createGame(project, { players, seed, options } = {}) {
     || project.zones.find((z) => z.scope === 'shared')?.id;
   if (!fallback) throw new Error('The project needs at least one shared zone (e.g. a draw pile).');
   let n = 0;
+  // Set games can leave some cards out with fewer players (removeFor: { 3: { witch: 1 } }).
+  const removed = (isSets(project) && setsCfg(project).removeFor?.[players.length]) || {};
   for (const def of project.cards) {
-    const copies = Math.max(0, parseInt(def.count ?? 1, 10) || 0);
+    const copies = Math.max(0, (parseInt(def.count ?? 1, 10) || 0) - (Number(removed[def.id]) || 0));
     const zid = st.zones[def.startZone] ? def.startZone : fallback;
     const zdef = zoneDef(project, st.zones[zid].defId);
     for (let i = 0; i < copies; i++) {
@@ -253,8 +255,10 @@ function setupPowers(project, st, fallback, n) {
   return added;
 }
 
-// After the deal: the cards a player's power lets them start with, from the
-// draw pile (or, if none is left there, the face-up cards, refilled).
+// After the deal: the cards a player's power lets them start with. With
+// powers.startExtra they are extra cards, kept apart from the deck (only the
+// spirits in play use theirs); otherwise they come from the draw pile (or, if
+// none is left there, the face-up cards, refilled).
 function powerStartCards(project, st) {
   const S = setsCfg(project);
   for (const p of st.players) {
@@ -262,6 +266,14 @@ function powerStartCards(project, st) {
     const hand = `${p.id}.hand`;
     if (!pw?.start?.length || !st.zones[hand]) continue;
     for (const defId of pw.start) {
+      if (S.powers?.startExtra) {
+        if (!project.cards.some((c) => c.id === defId)) continue;
+        const u = `c${Object.keys(st.cards).length + 1}`;
+        st.cards[u] = { uid: u, defId, zone: hand, faceUp: true };
+        st.zones[hand].cards.push(u);
+        log(st, 'system', 'setup', `${p.name} starts with a ${cardName(project, st, u)} (${pw.name}).`, { data: { player: p.id, card: u } });
+        continue;
+      }
       const find = (zid) => (st.zones[zid]?.cards || []).slice().reverse().find((u) => st.cards[u].defId === defId);
       let u = find(S.drawZone);
       if (u) placeCard(project, st, u, hand);
@@ -1231,11 +1243,14 @@ const SETS_DEFAULTS = {
   // power (fixed ones as given). A power changes the sets for that player only
   // (values, combos, bonus: see compileSets in sets.js); deck: { cardId: n }
   // extra cards shuffled into the draw pile while it is in play; start:
-  // [cardId] cards that player starts with (from the draw pile, on top of the deal);
+  // [cardId] cards that player starts with, on top of the deal (from the draw
+  // pile, or new extra cards with startExtra: true);
   // reserve: true - that player sees the top card of the draw pile and may
-  // take it as if it were one more face-up card; actions: n - that player's
+  // take it as if it were one more face-up card ('once': once a turn); actions: n - that player's
   // actions per turn. In combos, { off: true } means that player cannot make that set.
   powers: null,
+  // Cards left out of the deck for a number of players: { 3: { witch: 1 } }.
+  removeFor: null,
 };
 export const setsCfg = (project) => ({ ...SETS_DEFAULTS, ...(automation(project).sets || {}) });
 const scoreZones = (project) => (setsCfg(project).zones || []).filter((z) => zoneDef(project, z.zone));
@@ -1271,6 +1286,11 @@ function reserveOf(project, st, pid) {
   if (!playerPower(project, st, pid)?.reserve) return null;
   const deck = st.zones[setsCfg(project).drawZone]?.cards;
   return deck?.length ? deck[deck.length - 1] : null;
+}
+// The top card if pid may take it now: reserve: 'once' allows it once a turn.
+function reserveTake(project, st, pid) {
+  if (playerPower(project, st, pid)?.reserve === 'once' && st.hand?.reserveTurn === st.turn.number) return null;
+  return reserveOf(project, st, pid);
 }
 
 // The compiled set rules for a zone (or, given a player id, for that player):
@@ -1856,7 +1876,7 @@ function setsApply(project, st, a, actor) {
     const theirs = st.cards[a.with];
     const market = st.zones[S.marketZone];
     const dest = resolveZone(st, a.to, actor);
-    const reserve = !!theirs && a.with === reserveOf(project, st, actor); // the top of the deck (a power)
+    const reserve = !!theirs && a.with === reserveTake(project, st, actor); // the top of the deck (a power)
     if (!theirs || (theirs.zone !== S.marketZone && !reserve)) throw new Error(`Take one of the face-up cards in the ${market?.name || 'market'}.`);
     if (!dest || st.zones[dest]?.owner !== actor || !(S.takeTo || []).includes(st.zones[dest].defId)) throw new Error(`A card taken without a swap goes to your ${(S.takeTo || []).map((z) => zoneDef(project, z)?.name).join(' or ') || '(not allowed)'}.`);
     const name = cardName(project, st, a.with);
@@ -1870,6 +1890,7 @@ function setsApply(project, st, a, actor) {
       // Nothing to refill: the next card of the deck is the new top.
       const text = `${who} took the top card of the ${deck.name} (${playerPower(project, st, actor).name})${into}`;
       log(st, actor, 'take', `${text}: ${name}.`, { publicText: faceUp ? `${text}: ${name}.` : `${text}.`, data: { with: a.with, to: dest, reserve: true } });
+      if (st.hand) st.hand.reserveTurn = st.turn.number;
       setsUsed(project, st, actor);
       return;
     }
@@ -2440,7 +2461,7 @@ function setsLegal(project, st, pid, out) {
       const blind = st.cards[m].faceUp === false;
       out.options.push({ kind: 'take', with: m, to: zid, gain: 0, blind: blind || undefined, label: blind ? `Take a face-down card from the ${marketName} ${into}` : `Take ${nm(m)} from the ${marketName} ${into}`, action: { type: 'take', with: m, to: zid } });
     }
-    const top = reserveOf(project, st, pid);
+    const top = reserveTake(project, st, pid);
     if (top) out.options.push({ kind: 'take', with: top, to: zid, gain: 0, reserve: true, label: `Take ${nm(top)} from the top of the ${st.zones[S.drawZone].name} ${into}`, action: { type: 'take', with: top, to: zid } });
   }
   // Discards on the face-up cards ('all'): the cards under one are taken with
@@ -2555,6 +2576,10 @@ export function setsBotTurn(project, st, pid, style = 'standard') {
   const ctx = botContext(project, st, pid, style);
   for (let k = 0; k < 12; k++) {
     if (sim.status !== 'playing' || activePlayer(sim).id !== pid) break;
+    // A turn with no action at all, while the deck still has cards, is not
+    // allowed to a bot: two bots at the hand limit could otherwise pass for ever.
+    const S = setsCfg(project);
+    ctx.mustAct = !sim.hand?.actionsUsed && !sim.hand?.discarding && (sim.zones[S.drawZone]?.cards.length || 0) > 0;
     const a = setsBotChoice(project, sim, pid, ctx);
     if (!a) break;
     out.push(a);
@@ -2762,7 +2787,7 @@ function spoilerValue(project, st, pid, ctx) {
     const day = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks;
     if (day.some((t) => t.cards.some((u) => st.cards[u].defId === 'cupid'))) v += 2;
   }
-  const market = [...(st.zones[S.marketZone]?.cards || []).filter((u) => st.cards[u].faceUp !== false).map((u) => st.cards[u].defId), ...(reserveOf(project, st, pid) ? [st.cards[reserveOf(project, st, pid)].defId] : [])];
+  const market = [...(st.zones[S.marketZone]?.cards || []).filter((u) => st.cards[u].faceUp !== false).map((u) => st.cards[u].defId), ...(reserveTake(project, st, pid) ? [st.cards[reserveTake(project, st, pid)].defId] : [])];
   const reach = (d) => has(d) || market.includes(d);
   if (!endgame && (has('alpha-wolf') || has('vampire')) && reach('alpha-wolf') && reach('vampire')) {
     const dinners = zoneTricks(project, st, `${pid}.${S.giveZone}`).tricks.filter((t) => t.id === 'hunt').length;
@@ -2956,7 +2981,7 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     });
   };
   const base = value(st);
-  let best = { v: lm.canDraw ? base + drawValue(st, lm.actionsLeft) : base, a: lm.canDraw ? { type: 'draw' } : { type: 'endTurn' } };
+  let best = { v: lm.canDraw ? base + drawValue(st, lm.actionsLeft) : ctx.mustAct ? -Infinity : base, a: lm.canDraw ? { type: 'draw' } : { type: 'endTurn' } };
   // A card put into another player's zone that takes no set is a gift to them:
   // only worth it as the first half of a set the next action takes from them.
   const gift = (o) => o.kind === 'give' && !o.combo;
@@ -3008,7 +3033,7 @@ function deepChoice(project, st, pid, ctx, lm, value) {
   const gift = (o) => o.kind === 'give' && !o.combo;
   const mine = (s) => s.status === 'playing' && activePlayer(s).id === pid && !s.hand.discarding && !s.hand.retiring;
   const depth = Math.min(3, lm.actionsLeft);
-  const leaves = [{ first: { type: 'endTurn' }, v: value(st), s: st }];
+  const leaves = [{ first: { type: 'endTurn' }, v: ctx.mustAct ? -Infinity : value(st), s: st }];
   let level = [{ first: null, s: st, l: lm, left: lm.actionsLeft, gift: null }];
   for (let k = 0; k < depth && level.length; k++) {
     const next = [];

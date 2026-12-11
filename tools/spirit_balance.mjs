@@ -9,6 +9,11 @@
 //
 // --players n: 2, 3 or 4 players (default 4).
 // --add cannibal=1,alpha-wolf=2: extra copies of cards in the deck (negative removes).
+// --remove witch=1,seer=1: the cards left out for this number of players
+//   (instead of the project's removeFor; --remove none leaves none out).
+// --start deck: spirits' starting cards come from the deck (the old rule)
+//   instead of being extra cards.
+// --power id.key=JSON;id.key=JSON: change a spirit (e.g. panic.start=["defender"]).
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, bold,
@@ -30,6 +35,9 @@ const spoilers = Number(flag('--spoilers')) || 0;
 const styles = (flag('--styles') || '').split(',').filter(Boolean);
 const spiritsOff = flag('--spirits') === 'off';
 const nPlayers = Number(flag('--players')) || 4;
+const removeArg = flag('--remove');
+const startFrom = flag('--start');
+const powerEdits = (flag('--power') || '').split(';').filter(Boolean).map((kv) => { const i = kv.indexOf('='); return [kv.slice(0, i), JSON.parse(kv.slice(i + 1))]; });
 const extra = Object.fromEntries((flag('--add') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const variants = Object.fromEntries((flag('--variants') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const settings = (flag('--set') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => { try { return [k, JSON.parse(v)]; } catch { return [k, v]; } });
@@ -50,6 +58,17 @@ if (mergeAt >= 0) {
     const c = p.cards.find((x) => x.id === id);
     if (!c) throw new Error(`no card "${id}"`);
     c.count = Math.max(0, c.count + n);
+  }
+  if (removeArg) {
+    p.automation.sets.removeFor = { ...(p.automation.sets.removeFor || {}) };
+    p.automation.sets.removeFor[nPlayers] = removeArg === 'none' ? {} : Object.fromEntries(removeArg.split(',').map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
+  }
+  if (startFrom === 'deck') p.automation.sets.powers.startExtra = false;
+  for (const [path, value] of powerEdits) {
+    const [id, ...keys] = path.split('.');
+    const pw = p.automation.sets.powers.list.find((x) => x.id === id);
+    if (!pw) throw new Error(`no spirit "${id}"`);
+    keys.slice(0, -1).reduce((o, k) => (o[k] ??= {}), pw)[keys.at(-1)] = value;
   }
   const players = ['A', 'B', 'C', 'D'].slice(0, nPlayers).map((name) => ({ name, controller: 'ai-random' }));
   for (let seed = seed0; seed < seed0 + n; seed++) {
