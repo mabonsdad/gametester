@@ -279,11 +279,13 @@ html.pv-html { background: #143f30; }
 /* ---------- drag and drop (hand cards and the face-up cards) */
 .pv-draggable { touch-action: none; cursor: grab; }
 body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.pv-ghost { position: fixed; left: -999px; top: -999px; z-index: 100; pointer-events: none; margin: 0 !important; transform: rotate(-4deg) scale(1.06); box-shadow: 0 18px 36px rgba(0,0,0,.55); opacity: .96; }
+/* (fixed must win over .pv-img-art's relative, which comes later: hand cards
+   were left in the page flow, at the foot of the page, instead of floating.) */
+.pv-ghost { position: fixed !important; left: 0; top: 0; z-index: 100; pointer-events: none; margin: 0 !important; transform: translate3d(-999px, -999px, 0) rotate(-4deg) scale(1.06); will-change: transform; box-shadow: 0 18px 36px rgba(0,0,0,.55); opacity: .96; }
 .pv-drag-source { opacity: .3; }
 .pv-drop { outline: 3px dashed #f2c14e !important; outline-offset: 3px; border-radius: 12px; }
 .pv-drop-over { outline-style: solid !important; background: rgba(242,193,78,.18) !important; box-shadow: 0 0 0 6px rgba(242,193,78,.25), 0 0 24px rgba(242,193,78,.35); }
-.pv-drag-tip { position: fixed; z-index: 101; pointer-events: none; max-width: min(320px, calc(100vw - 16px)); background: #fffdf8; color: #1f2328; border-radius: 10px; padding: 7px 11px; font-size: 14px; line-height: 1.3; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.pv-drag-tip { position: fixed; left: 0; top: 0; will-change: transform; z-index: 101; pointer-events: none; max-width: min(320px, calc(100vw - 16px)); background: #fffdf8; color: #1f2328; border-radius: 10px; padding: 7px 11px; font-size: 14px; line-height: 1.3; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 .pv-hand.pv-drop { background: rgba(242,193,78,.08); }
 
 /* ---------- the table in set-collection games: pile count in the middle, the discard pile set apart */

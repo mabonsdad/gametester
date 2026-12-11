@@ -646,6 +646,7 @@ async function enterRoomGame() {
   let v;
   try { v = await rooms.view(room.code, room.secret, '', true); } catch (e) { return message('Could not reach the game', h('p', {}, e.message)); }
   game = sharedImages(normalizeProject(v.game), v.shareToken);
+  warmImages(game);
   room.shareToken = v.shareToken;
   HUMAN = v.pid;
   st = v.state;
@@ -667,11 +668,11 @@ async function enterRoomGame() {
 }
 
 async function pollRoom() {
-  if (!room?.secret || room.busy || document.hidden) return;
+  if (!room?.secret || room.busy || room.acting || document.hidden) return;
   room.busy = true;
   try {
     const v = await rooms.view(room.code, room.secret, room.version);
-    if (!v.unchanged) applyRoomView(v);
+    if (!v.unchanged && !room.acting) applyRoomView(v);
   } catch (e) {
     if (e.status === 403) { stopRoomPoll(); message('You are no longer in this game', h('p', {}, e.message)); }
   } finally {
@@ -680,6 +681,8 @@ async function pollRoom() {
 }
 
 function applyRoomView(v) {
+  // (A poll answered after a move was saved can carry an older view.)
+  if (room.version && v.version && v.version < room.version) return;
   const from = st?.log.length || 0;
   const wasMine = st && myTurn();
   st = v.state;
@@ -693,15 +696,47 @@ function applyRoomView(v) {
 
 const turnTitle = () => { document.title = room && st?.status === 'playing' && myTurn() ? `● Your turn · ${game.name}` : (game || base).name; };
 
+// Online, the move shows at once (played on a copy of this seat's view) while
+// the server saves it, so the card does not vanish until the reply comes. The
+// server's view then replaces the guess; if it refuses, the old view is back.
 async function roomAct(action) {
   sel = null; selMarket = null; stackSel = [];
+  const before = st;
+  const guess = guessMove(action);
+  guessShown = !!guess;
+  room.acting = (room.acting || 0) + 1;
+  if (guess) { st = guess; render(); }
   try {
-    applyRoomView(await rooms.act(room.code, room.secret, action));
+    const v = await rooms.act(room.code, room.secret, action);
+    st = before; // (the feed and pop-ups work from the log as it was)
+    applyRoomView(v);
     return true;
   } catch (e) {
+    st = before;
     toast(e.message, 'error', 4000);
     render();
     return false;
+  } finally {
+    room.acting--;
+  }
+}
+
+let guessShown = false; // the last online move was drawn before the server answered
+// This seat's view with the move played, or null when the move would turn up
+// a card this seat cannot see yet (or the copy cannot play it).
+function guessMove(action) {
+  if (!st || action?.type === 'endTurn') return null;
+  try {
+    const s2 = clone(st);
+    apply(game, s2, { actor: HUMAN, ...action });
+    // A card turned face up that this seat has not seen (an opening card) stays
+    // face down until the server's view shows it; one coming to this seat
+    // (a card drawn) means no guess.
+    for (const c of Object.values(s2.cards)) if (!c.defId) c.faceUp = false;
+    if (Object.values(s2.cards).some((c) => !c.defId && isVisibleTo(game, s2, c.uid, HUMAN))) return null;
+    return s2;
+  } catch {
+    return null;
   }
 }
 
@@ -729,8 +764,23 @@ function backToShare() {
 }
 
 // ================================================================ start / save
+// Every card picture loaded and decoded once, and kept: a redraw then paints
+// the cards at once instead of blanking them while Safari decodes again.
+const warm = new Map();
+function warmImages(project) {
+  const urls = [...project.cards.map((c) => c.image), project.cardBack?.image, ...(isSets(project) ? setsCfg(project)?.powers?.list || [] : []).map((p) => (typeof p === 'object' ? spiritDef(project, p)?.image : null))].filter(Boolean);
+  for (const url of urls) {
+    if (warm.has(url)) continue;
+    const img = new Image();
+    img.src = url;
+    img.decode?.().catch(() => {});
+    warm.set(url, img);
+  }
+}
+
 function start() {
   game = applyVariants(base, choices.picks);
+  warmImages(game);
   // The seats in order, empty ones left out: player 1, 2, ... (you can be any of them).
   const live = choices.seats.filter((x) => x.type !== 'none').map((x) => ({ ...x }));
   const n = live.length;
@@ -2454,36 +2504,57 @@ function startPress(e, u, from, el) {
   window.addEventListener('pointercancel', dragCancel);
 }
 
+// (Its size is measured only when its text changes, and it moves by transform,
+// so following a finger costs no layout: smoother on iPads and phones.)
 function showDragTip(x, y, text) {
   if (!drag) return;
   if (!drag.tip) { drag.tip = h('div', { class: 'pv-drag-tip' }); document.body.append(drag.tip); }
-  drag.tip.textContent = text;
-  const w = drag.tip.offsetWidth;
-  drag.tip.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2))}px`;
+  if (drag.tipText !== text) {
+    drag.tipText = text;
+    drag.tip.textContent = text;
+    drag.tipSize = [drag.tip.offsetWidth, drag.tip.offsetHeight];
+  }
+  const [w, th] = drag.tipSize;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2));
   // While dragging, the card floats above the pointer and the tip sits below it.
-  drag.tip.style.top = `${drag.moved ? Math.min(window.innerHeight - drag.tip.offsetHeight - 8, y + 28) : Math.max(8, y - 64)}px`;
+  const top = drag.moved ? Math.min(window.innerHeight - th - 8, y + 28) : Math.max(8, y - 64);
+  drag.tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
 }
 
 function dragMove(e) {
   if (!drag) return;
-  if (!drag.moved) {
-    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
-    drag.moved = true;
-    const r = drag.el.getBoundingClientRect();
-    drag.ghost = drag.el.cloneNode(true);
-    drag.ghost.classList.add('pv-ghost');
-    // A smaller copy that floats just above the pointer (or finger), so what is under it stays visible.
-    const k = Math.min(1, 64 / r.width);
-    Object.assign(drag.ghost.style, { width: `${r.width * k}px`, height: `${r.height * k}px`, '--cw': `${r.width * k}px` });
-    document.body.append(drag.ghost);
-    drag.el.classList.add('pv-drag-source');
-    for (const t of drag.targets) t.el.classList.add('pv-drop');
-    document.body.classList.add('pv-dragging');
+  if (drag.moved) {
+    // One update a frame, however many pointer events arrive.
+    e.preventDefault();
+    drag.at = [e.clientX, e.clientY];
+    if (!drag.frame) drag.frame = requestAnimationFrame(dragFrame);
+    return;
   }
+  if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+  drag.moved = true;
+  const r = drag.el.getBoundingClientRect();
+  drag.ghost = drag.el.cloneNode(true);
+  drag.ghost.classList.add('pv-ghost');
+  // A smaller copy that floats just above the pointer (or finger), so what is under it stays visible.
+  const k = Math.min(1, 64 / r.width);
+  Object.assign(drag.ghost.style, { width: `${r.width * k}px`, height: `${r.height * k}px`, '--cw': `${r.width * k}px` });
+  drag.size = [r.width * k, r.height * k];
+  document.body.append(drag.ghost);
+  drag.el.classList.add('pv-drag-source');
+  for (const t of drag.targets) t.el.classList.add('pv-drop');
+  document.body.classList.add('pv-dragging');
   e.preventDefault();
-  const r = drag.ghost.getBoundingClientRect();
-  drag.ghost.style.left = `${e.clientX - r.width / 2}px`;
-  drag.ghost.style.top = `${e.clientY - r.height - 14}px`;
+  drag.at = [e.clientX, e.clientY];
+  dragFrame();
+}
+
+function dragFrame() {
+  if (!drag?.ghost) return;
+  drag.frame = 0;
+  const [x, y] = drag.at;
+  const [gw, gh] = drag.size;
+  drag.ghost.style.transform = `translate3d(${Math.round(x - gw / 2)}px, ${Math.round(y - gh - 14)}px, 0) rotate(-4deg) scale(1.06)`;
+  const e = { clientX: x, clientY: y };
   const hit = document.elementFromPoint(e.clientX, e.clientY);
   // The innermost target under the pointer (a card in a set before the set, the set before the zone).
   const over = (hit && drag.targets.filter((t) => t.el === hit || t.el.contains(hit))
@@ -2518,18 +2589,30 @@ function holdHover(x, y) {
 }
 
 function dragEnd(e) {
+  // Where the card was let go counts, even if that frame was not drawn yet.
+  if (drag?.moved && e) { if (drag.frame) cancelAnimationFrame(drag.frame); drag.at = [e.clientX, e.clientY]; dragFrame(); }
   const d = drag;
   stopDrag();
   if (!d?.moved) return; // a tap: the click handler takes it from here
   noClickUntil = Date.now() + 350;
   holdHover(e?.clientX ?? 0, e?.clientY ?? 0);
-  if (d.over?.option.action) { sel = null; act(d.over.option.action); }
+  if (!d.over?.option.action) return;
+  sel = null;
+  // Online, the dropped card stays where it was let go until the move shows.
+  const left = d.keepGhost;
+  guessShown = false;
+  const done = Promise.resolve(act(d.over.option.action));
+  if (guessShown) left?.remove();
+  else done.finally(() => left?.remove());
 }
 
 function dragCancel() { stopDrag(); }
 
 function stopDrag() {
   if (!drag) return;
+  if (drag.frame) cancelAnimationFrame(drag.frame);
+  // (A drop online keeps the floating card until the move is drawn.)
+  if (room?.secret && drag.moved && drag.over?.option.action && drag.ghost) { drag.keepGhost = drag.ghost; drag.ghost = null; }
   window.removeEventListener('pointermove', dragMove);
   window.removeEventListener('pointerup', dragEnd);
   window.removeEventListener('pointercancel', dragCancel);
