@@ -19,7 +19,7 @@ export async function handler(event) {
   const headers = Object.fromEntries(Object.entries(event.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   if (!originOk(headers)) return { statusCode: 403, body: 'Forbidden' };
   const body = event.body ? (event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body) : '';
-  const res = await handle({ store, now: Date.now }, {
+  const res = await handle({ store, now: Date.now, botGapMs: 2500 }, {
     method: event.requestContext?.http?.method || 'GET',
     path: event.rawPath || '/',
     query: event.queryStringParameters || {},

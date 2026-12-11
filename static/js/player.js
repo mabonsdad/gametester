@@ -66,6 +66,10 @@ let avatars = {}; // pid -> emoji
 let room = null;
 let roomsOn = false; // the rooms service answered (share links only)
 let bubbles = {}; // pid -> last action text (shown as a speech bubble)
+// Set games: each player's last turn, for the pop-up that shows it:
+// { turn, steps: [{ text, cards: [defId or null for a card back] }], before, day }.
+let moves = {};
+let dayCache = null; // everyone's Day points when the last update was shown
 let feed = []; // recent public events
 let thinking = null; // pid of the AI currently thinking
 let running = false;
@@ -643,6 +647,7 @@ async function enterRoomGame() {
   for (const p of st.players) avatars[p.id] = p.id === HUMAN ? '🙂' : p.controller === 'human' ? '🧑' : (theme.opponents.find(([n]) => n === p.name)?.[1] || '🤖');
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; sel = null; selMarket = null; stackSel = [];
+  moves = {}; dayCache = null;
   session = null;
   pushFeed({ text: `Online game ${room.code}: ${st.players.map((p) => (p.id === HUMAN ? 'you' : p.name)).join(', ')}.`, kind: 'sys' });
   catchUp(0, true);
@@ -757,6 +762,7 @@ function start() {
   }
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
+  moves = {}; dayCache = null;
   const picksText = Object.fromEntries((base.variants || []).filter((v) => v.id in choices.picks).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
   const label = (id) => SEAT_TYPES.find((t) => t.id === id)?.label;
   const seatsText = live.map((x, j) => `${j + 1}: ${label(x.type)}${x.plays !== x.type ? ` = ${label(x.plays)}` : ''}${x.spirit && x.spirit !== 'none' ? ` (${x.spirit})` : ''}`).join(', ');
@@ -814,6 +820,7 @@ function pushFeed(item) {
 
 // Turn new public log entries into feed lines and speech bubbles.
 function catchUp(from, quiet = false) {
+  const touched = recordMoves(from);
   for (const e of st.log.slice(from)) {
     if (e.type === 'assess' || e.data?.kind === 'reasoning' || e.data?.kind === 'feedback') continue;
     if (e.type === 'setup' || e.type === 'shuffle' || e.type === 'pause') continue;
@@ -831,8 +838,111 @@ function catchUp(from, quiet = false) {
     else if (!quiet && e.type === 'final') toast(`🌕 ${e.text}`, 'info', 7000);
   }
   if (!quiet) celebrate();
+  // A turn another player has just finished pops up (a bot's turn in a local
+  // game waits for it in advance()).
+  if (!quiet && !(running && !room)) {
+    const done = touched.filter((pid) => pid !== HUMAN && (st.status !== 'playing' || activePlayer(st).id !== pid));
+    if (done.length) flashMove(done.at(-1));
+  }
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// ---------------------------------------------------------------- moves pop-up
+const MOVE_TYPES = ['take', 'play', 'give', 'steal', 'discard', 'swap', 'draw', 'stack', 'retire'];
+
+// Everyone's Day points (the face-up scored zones), as anyone at the table sees them.
+function dayPoints() {
+  if (!st || !isSets(game)) return null;
+  const zones = setsCfg(game).zones.filter((z) => !z.secret);
+  return Object.fromEntries(st.players.map((p) => [p.id, zones.reduce((t, z) => {
+    const zid = `${p.id}.${z.zone}`;
+    return st.zones[zid] ? t + zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1) : t;
+  }, 0)]));
+}
+
+// The cards a move shows: their faces when everyone could see them, else backs.
+function moveCards(e) {
+  const d = e.data || {};
+  const ids = {
+    take: [d.with, ...(d.under || [])], play: [d.card], give: [d.card], steal: d.cards || [d.card],
+    discard: [d.card], swap: [d.card, d.with], draw: d.cards || [], stack: d.cards || [], retire: d.cards || [],
+  }[e.type] || [];
+  const open = e.actor === HUMAN || e.publicText === e.text;
+  return ids.filter(Boolean).map((u) => {
+    const def = st.cards?.[u] && cardDef(game, st, u);
+    const seen = def && (open || isVisibleTo(game, st, u, HUMAN));
+    // A face-down card that is now in your own hand or sets is still one you did not see them take.
+    return seen && !(e.type === 'take' && d.blind) && !(e.type === 'play' && /\.night$/.test(d.to || '') && !open) ? def.id : null;
+  });
+}
+
+// Fold new log entries into each player's last turn. Returns the players whose turn changed.
+function recordMoves(from) {
+  if (!isSets(game)) return [];
+  const before = dayCache;
+  const touched = [];
+  for (const e of st.log.slice(from)) {
+    if (!MOVE_TYPES.includes(e.type) || !player(st, e.actor)) continue;
+    let m = moves[e.actor];
+    if (!m || m.turn !== e.turn) m = moves[e.actor] = { turn: e.turn, steps: [], before: before ? { ...before } : null, day: null };
+    const name = player(st, e.actor).name;
+    let text = symbolize((e.actor === HUMAN ? e.text : e.publicText).replace(/\bYou's\b/g, 'your'));
+    text = text.replace(new RegExp(`^${escapeRe(name)}:?\\s*`), '').replace(/[.!]$/, '');
+    m.steps.push({ text, cards: moveCards(e) });
+    if (!touched.includes(e.actor)) touched.push(e.actor);
+  }
+  dayCache = dayPoints();
+  for (const pid of touched) {
+    const m = moves[pid];
+    if (!m.before || !dayCache) continue;
+    m.day = Object.fromEntries(Object.keys(dayCache).map((k) => [k, { was: m.before[k] ?? 0, now: dayCache[k] }]).filter(([, v]) => v.was !== v.now || false));
+    m.day[pid] ||= { was: m.before[pid] ?? 0, now: dayCache[pid] };
+  }
+  return touched;
+}
+
+// The pop-up: who moved, each action with its cards, and how Day points changed.
+let moveBox = null;
+let moveTimer = null;
+function closeMove() {
+  clearTimeout(moveTimer);
+  moveBox?.remove();
+  moveBox = null;
+  document.removeEventListener('pointerdown', outsideMove, true);
+}
+function outsideMove(e) { if (moveBox && !moveBox.contains(e.target)) closeMove(); }
+function showMove(pid, { ms = 0 } = {}) {
+  closeMove();
+  const p = player(st, pid);
+  const m = moves[pid];
+  if (!p) return;
+  const pw = playerPower(game, st, pid);
+  const dz = setsCfg(game).zones.find((z) => !z.secret);
+  const dayName = dz ? [theme?.symbols?.[dz.zone], zoneDef(game, dz.zone)?.name.replace(/ sets$/i, '')].filter(Boolean).join(' ') : 'Day';
+  const deltas = m?.day ? Object.entries(m.day) : [];
+  const dayRow = deltas.length ? h('div', { class: 'pv-move-day' }, deltas.map(([k, v]) => {
+    const d = v.now - v.was;
+    const who = k === HUMAN ? 'Your' : k === pid ? '' : `${player(st, k).name}'s`;
+    return h('span', { class: `pv-move-pts ${d > 0 ? 'up' : d < 0 ? 'down' : ''}` },
+      `${who ? `${who} ` : ''}${dayName} `, d ? [`${v.was} → ${v.now}`, h('b', {}, d > 0 ? ` +${d}` : ` ${d}`)] : `${v.now} pts, no change`);
+  })) : null;
+  moveBox = h('div', { class: 'pv-move', role: 'status', 'aria-live': 'polite', onclick: () => closeMove() },
+    h('div', { class: 'pv-move-head' },
+      pw ? defChip(spiritDef(game, pw)) : usesHoods(game) ? hoodChip(game, p.seat) : null,
+      h('div', {}, h('b', {}, p.name), h('small', {}, [pw?.name, `round ${Math.ceil((m?.turn || 0) / st.players.length) || 1}`].filter(Boolean).join(' · '))),
+      h('button', { class: 'pv-move-x', 'aria-label': 'Close', onclick: () => closeMove() }, '✕')),
+    m?.steps.length ? h('ol', { class: 'pv-move-steps' }, m.steps.map((x) => h('li', {},
+      h('span', { class: 'pv-move-text' }, x.text),
+      x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 54 }) : cardBack(game, { size: 54 }); })) : null)))
+      : h('p', { class: 'pv-move-none' }, 'No moves yet this game.'),
+    dayRow);
+  document.body.append(moveBox);
+  setTimeout(() => document.addEventListener('pointerdown', outsideMove, true));
+  if (ms) moveTimer = setTimeout(closeMove, ms);
+}
+// After a bot's (or another person's) turn: shown for a moment.
+const FLASH_MS = 2400;
+function flashMove(pid) { if (moves[pid]?.steps.length) showMove(pid, { ms: FLASH_MS * Math.max(SPEED, 0.3) }); }
 
 // "their Day sets" -> "their ☀️": the theme's symbols for zones, to keep messages short.
 function symbolize(text) {
@@ -881,13 +991,14 @@ async function advance() {
       const p = activePlayer(st);
       if (!isAI(p.controller)) break;
       // Give the human a moment to catch an AI who forgot an announcement.
-      await wait(st.catchable && st.catchable.pid !== HUMAN ? 2400 : 650);
+      await wait(st.catchable && st.catchable.pid !== HUMAN ? 2400 : 700);
       if (st.status !== 'playing' || st.pending || activePlayer(st).id !== p.id) continue;
       thinking = p.id;
       delete bubbles[p.id];
       render();
       const from = st.log.length;
       const t0 = Date.now();
+      const turnNo = st.turn.number;
       try {
         await takeAiTurn(game, st, { ui: {} });
       } catch (e) {
@@ -904,6 +1015,11 @@ async function advance() {
       catchUp(from);
       save();
       render();
+      // Set games: what they did pops up, and the next player waits for it.
+      if (isSets(game) && moves[p.id]?.turn === turnNo && moves[p.id].steps.length) {
+        flashMove(p.id);
+        await wait(FLASH_MS);
+      }
       if (st.catchable?.pid === HUMAN) await aiMayCatchHuman();
       await wait(250);
     }
@@ -1208,14 +1324,18 @@ function opponent(p, winners) {
   // card instead, and points (Night sets are secret) only once the game ends.
   const sets = isSets(game);
   const pw = sets ? playerPower(game, st, p.id) : null;
-  const face = pw ? h('button', { class: 'pv-opp-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `${p.name}'s spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, defChip(spiritDef(game, pw)))
+  // Set games: the picture, name and hand open their last turn (the spirit's name, its power).
+  const face = pw ? h('span', { class: 'pv-opp-face' }, defChip(spiritDef(game, pw)))
     : sets ? (usesHoods(game) ? h('span', { class: 'pv-opp-face' }, hoodChip(game, p.seat)) : null) : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
   const said = bubbles[p.id] || '';
+  const last = sets ? { role: 'button', tabindex: '0', title: `${p.name}'s last turn`, 'aria-label': `Show ${p.name}'s last turn`,
+    onclick: () => showMove(p.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showMove(p.id); } } } : {};
   return h('div', { class: `pv-opp ${active ? 'turn' : ''} ${thinking === p.id ? 'thinking' : ''} ${partner ? 'partner' : ''}` },
-    h('div', { class: 'pv-opp-head' },
+    h('div', { class: `pv-opp-head ${sets ? 'pv-opp-last' : ''}`, ...last },
       face,
       h('div', { class: 'pv-opp-id' },
-        h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null),
+        h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null,
+          sets && thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : null),
         pw ? h('button', { class: 'pv-opp-spirit small', title: `${pw.name}: ${pw.text}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, pw.name) : spiritChip(p.id),
         game.counters.length && (!sets || st.status !== 'playing') ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
       h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
@@ -1225,8 +1345,8 @@ function opponent(p, winners) {
             : game.cardBack.image ? { '--i': i, '--n': fan, backgroundImage: `url("${String(game.cardBack.image).replace(/"/g, '%22')}")` } : { '--i': i, '--n': fan, background: game.cardBack.color },
         })),
         h('span', { class: 'pv-count' }, n))),
-    // What they just did, in their own panel (it used to float over it).
-    h('div', { class: `pv-opp-said ${said ? '' : 'empty'}`, title: said, 'aria-live': 'polite' },
+    // What they just did, in their own panel (set games show it as a pop-up instead).
+    sets ? null : h('div', { class: `pv-opp-said ${said ? '' : 'empty'}`, title: said, 'aria-live': 'polite' },
       thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : said.split(/(\+\d+)/).map((x, i) => (i % 2 ? h('b', { class: 'pv-gain' }, x) : x))),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
     isSets(game) && st.hand ? oppSets(p) : null);

@@ -175,15 +175,20 @@ function viewFor(room, i, { withGame = false, now = Date.now() } = {}) {
 // ------------------------------------------------------------------ bots and absent players
 // Play every turn that is not a present human's: bots, and people who have
 // been away for AWAY_MS on their own turn (or have left).
+// ctx.botGapMs (set by the live and dev servers): a bot waits that long after
+// the last turn ended, and one bot turn is played per request, so the people
+// in the room see each bot's turn in turn (their pages poll every 1.5 s).
 function runBots(ctx, room) {
   const game = room.game;
   const st = room.state;
+  const gap = Number(ctx.botGapMs) || 0;
   for (let guard = 0; guard < 400 && st.status === 'playing'; guard++) {
     const p = activePlayer(st);
     const seat = room.seats[room.seatOf[p.id]];
     const human = p.controller === 'human';
     const away = human && (seat.left || ctx.now() - Math.max(seat.lastSeen || 0, room.turnStarted || 0) > AWAY_MS);
     if (human && !away) return;
+    if (gap && (guard > 0 || ctx.now() - (room.turnStarted || 0) < gap)) return;
     const turn = st.turn.number;
     if (away) apply(game, st, { type: 'note', actor: 'system', text: `${p.name} is away: a Basic AI plays this turn for them.` });
     const style = ({ 'ai-spoiler': 'spoiler', 'ai-bold': 'bold' })[p.controller] || 'standard';

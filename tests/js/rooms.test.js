@@ -146,3 +146,25 @@ test('rooms: the HTTP routes', async () => {
   assert.equal(st.body.status, 'playing');
   assert.equal((await call('GET', '/api/rooms/NOPE-0000/lobby')).status, 404);
 });
+
+test('rooms: with botGapMs, bots take their turns one at a time, a gap apart', async () => {
+  const { ctx, tick } = await setup();
+  ctx.botGapMs = 2500;
+  const made = await rooms.createRoom(ctx, { shareToken: TOKEN, name: 'Robin', seats: seats('human', 'basic', 'basic') });
+  let v = await rooms.start(ctx, made.code, { secret: made.secret });
+  assert.equal(v.state.turn.number, 1, 'Robin plays first');
+  // Robin's turn: play moves until it passes to the first bot.
+  for (let guard = 0; guard < 20 && v.state.turn.number === 1; guard++) v = await rooms.act(ctx, made.code, { secret: made.secret, action: pickMove(v) });
+  assert.equal(v.state.turn.number, 2, 'the bot has not moved straight away');
+  v = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.equal(v.state.turn.number, 2, 'nor before the gap');
+  tick(2600);
+  v = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.equal(v.state.turn.number, 3, 'after the gap: one bot turn');
+  tick(1000);
+  v = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.equal(v.state.turn.number, 3, 'the next bot waits its own gap');
+  tick(2000);
+  v = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.equal(v.state.turn.number, 4, 'then it is Robin\'s turn again');
+});

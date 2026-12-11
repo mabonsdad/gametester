@@ -7,6 +7,9 @@
 // --variants opening=1,actions=1: other player options (choice numbers).
 // --set automation.sets.handLimit=5,...: any other project setting (JSON values).
 //
+// --players n: 2, 3 or 4 players (default 4).
+// --add cannibal=1,alpha-wolf=2: extra copies of cards in the deck (negative removes).
+//
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, bold,
 // standard+nobank, spoiler+nobank). The table then also shows the win rate by style.
@@ -26,6 +29,8 @@ const jsonOut = flag('--json');
 const spoilers = Number(flag('--spoilers')) || 0;
 const styles = (flag('--styles') || '').split(',').filter(Boolean);
 const spiritsOff = flag('--spirits') === 'off';
+const nPlayers = Number(flag('--players')) || 4;
+const extra = Object.fromEntries((flag('--add') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const variants = Object.fromEntries((flag('--variants') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const settings = (flag('--set') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => { try { return [k, JSON.parse(v)]; } catch { return [k, v]; } });
 const styleOf = (pid) => styles[Number(pid.slice(1)) - 1] || (Number(pid.slice(1)) <= spoilers ? 'spoiler' : 'standard');
@@ -41,7 +46,12 @@ if (mergeAt >= 0) {
     const keys = path.split('.');
     keys.slice(0, -1).reduce((o, k) => (o[k] ??= {}), p)[keys.at(-1)] = value;
   }
-  const players = ['A', 'B', 'C', 'D'].map((name) => ({ name, controller: 'ai-random' }));
+  for (const [id, n] of Object.entries(extra)) {
+    const c = p.cards.find((x) => x.id === id);
+    if (!c) throw new Error(`no card "${id}"`);
+    c.count = Math.max(0, c.count + n);
+  }
+  const players = ['A', 'B', 'C', 'D'].slice(0, nPlayers).map((name) => ({ name, controller: 'ai-random' }));
   for (let seed = seed0; seed < seed0 + n; seed++) {
     const st = createGame(p, { players, seed });
     let guard = 0;
@@ -81,7 +91,8 @@ for (const g of games) {
   for (const x of g.players) (by[x.spirit] ||= []).push({ ...x, win: x.score === top ? 1 / winners : 0 });
 }
 const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
-console.log(`${games.length} games. A fair spirit wins 25% (4 players). "power" = points its power added to its final cards.`);
+const np = games[0]?.players.length || 4;
+console.log(`${games.length} games, ${np} players. A fair spirit or seat wins ${Math.round(100 / np)}%. "power" = points its power added to its final cards.`);
 const per = (k) => mean(games.filter((g) => k in g).map((g) => g[k]));
 if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards${games.some((g) => g.piles) ? ` (${per('piles').toFixed(1)} covered cards taken)` : ''}, ${per('turns').toFixed(0)} turns.`);
 console.log('spirit       games  win%  score  power  most common sets (per game)');
