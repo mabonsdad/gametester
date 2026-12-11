@@ -536,14 +536,17 @@ export const WEREWOLF_SCORING = {
   },
 };
 
-// Cards left out of the deck with fewer players: with 3, the cards of a Magic
-// set and of a Vision set without a Witch; with 2, one of every card.
+// Cards left out of the deck with fewer players. Bot games with spirits:
+// leaving out Night characters (a Magic and a Vision set) left the Power
+// Spirit winning 19% of 3-player games and the Trust Spirit 50% (a fair
+// spirit wins 33%); Day characters gave 23-41%. With 2 players these 14 (and
+// no Foresight Spirit) gave 44-59% (fair 50%).
 export const WEREWOLF_REMOVE = {
-  3: { witch: 1, villager: 1, werewolf: 2, seer: 1, vampire: 1, 'alpha-wolf': 1 },
-  2: { villager: 1, seer: 1, werewolf: 1, witch: 1, cupid: 1, 'alpha-wolf': 1, defender: 1, vampire: 1, sister: 1, hunter: 1, cannibal: 1 },
+  3: { villager: 3, sister: 1, cupid: 1, defender: 1, hunter: 1 },
+  2: { villager: 4, werewolf: 3, sister: 2, defender: 2, cupid: 1, hunter: 1, cannibal: 1 },
 };
-const WEREWOLF_FEWER = '\nWith 3 players, first take out of the deck the cards of a Magic set and of a Vision set without a Witch: a Witch, a Villager, 2 Werewolves, a Seer, a Vampire and an Alpha Wolf. With 2 players, take out one of every card (11 cards).' +
-  "\nWith spirits, each spirit's starting cards are extra cards, kept apart from the deck: only the spirits in play use theirs.";
+const WEREWOLF_FEWER = '\nWith 3 players, first take 7 cards out of the deck: 3 Villagers, a Sister, a Cupid, a Defender and a Hunter. With 2 players, take out 14: 4 Villagers, 3 Werewolves, 2 Sisters, 2 Defenders, a Cupid, a Hunter and a Cannibal.' +
+  "\nWith spirits, each spirit's starting cards are extra cards, kept apart from the deck: only the spirits in play use theirs. The Foresight Spirit is not used in 2-player games.";
 
 const WEREWOLF_SETUP = {
   ramp: 'Each player is dealt a hand of 3 cards. Four cards are laid face down in the centre of the table, next to the deck. To make things fair, only one of them is face up for the first player, who can take that known card or any of the face-down ones. At the start of each turn of the first round one more is turned face up (2 for the second player, 3 for the third) until all four are; from then on there are always four face-up cards until they run out. Whenever a card is taken it is replaced from the deck.' + WEREWOLF_FEWER,
@@ -598,19 +601,23 @@ const spiritArt = (name) => ({
 // Spirit ids are kept from older names: fortune = Foresight Spirit, moon = Wolf Spirit.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter', ...spiritArt('courage'),
-    text: 'Every Villager in a set scores +1. A Hunter\'s Revenge set can be with an Alpha Wolf or a Werewolf. You start with a Hunter and a Defender.',
-    bonus: [{ card: 'villager', points: 1, perCard: true }],
+    text: 'Every Villager and every Hunter in a set scores +1. A Hunter\'s Revenge set can be with an Alpha Wolf or a Werewolf. You start with a Hunter and a Defender.',
+    bonus: ['villager', 'hunter'].map((card) => ({ card, points: 1, perCard: true })),
     combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf' } },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Foresight Spirit', card: 'seer', ...spiritArt('foresight'),
-    text: 'You can see the top card of the deck and take it as if it were a fifth face-up card. A Vision set is a Seer and any 3 different cards (not just moon cards; not another Seer).',
-    reserve: true,
+    text: 'You can see the top card of the deck and, once a turn, take it as if it were a fifth face-up card. A Vision set is a Seer and any 3 different cards (not just moon cards; not another Seer). Not used in 2-player games.',
+    // Taking the top card every action won 75% of 2-player games, even once a turn.
+    reserve: 'once',
+    minPlayers: 3,
     combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal distinct' } } },
   { id: 'moon', name: 'Wolf Spirit', card: 'alpha-wolf', ...spiritArt('wolf'),
-    text: 'Every Werewolf in a set scores +1. To make a Wolfpack, an Alpha Wolf can use a Villager instead of 1 Werewolf, and it scores +1. You start with an Alpha Wolf.',
-    bonus: [{ card: 'werewolf', points: 1, perCard: true }],
+    text: 'Every Werewolf in a set scores +2. To make a Wolfpack, an Alpha Wolf can use a Villager instead of 1 Werewolf, and it scores +1. You start with a Werewolf.',
+    // Bot games (400 each, a fair spirit wins 25%): +1 with an Alpha Wolf 17%,
+    // +2 with nothing 18%, +2 with an Alpha Wolf 43%, +2 with a Werewolf 26%.
+    bonus: [{ card: 'werewolf', points: 2, perCard: true }],
     combos: { pack: { pattern: 'alpha wolf + 2 werewolf + werewolf/villager', values: { villager: 2 } } },
-    start: ['alpha-wolf'] },
+    start: ['werewolf'] },
   { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal', ...spiritArt('hunger'),
     text: 'To make Feast and Bloodlust sets, your Cannibals and Vampires can eat Villagers or Werewolves, and need 1 fewer: a Feast is a Cannibal and 4, Bloodlust a Vampire and 2. You start with a Cannibal and a Vampire.',
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf' }, feast: { pattern: 'vampire + 2 villager/werewolf' } },
@@ -629,9 +636,9 @@ export const WEREWOLF_SPIRITS = [
     combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true } },
     start: ['witch'] },
   { id: 'panic', name: 'Panic Spirit', card: 'villager', ...spiritArt('panic'),
-    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards). However, you cannot make Vision or Lovers sets.',
+    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards). However, you cannot make Vision or Defend sets.',
     actions: 3,
-    combos: { vision: { off: true }, lovers: { off: true } } },
+    combos: { vision: { off: true }, guard: { off: true } } },
 ];
 
 const WEREWOLF_END = {

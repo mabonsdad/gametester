@@ -179,7 +179,9 @@ function welcome() {
   const check = () => {
     const humans = seats.filter((x) => x.type === 'human').length;
     const n = count();
-    const why = !humans ? 'Choose a seat for yourself ("You").' : n < minP ? `This game needs at least ${minP} players.` : n > maxP ? `At most ${maxP} players.` : '';
+    const small = seats.map((x) => x.type !== 'none' && spirits.find((s) => s.id === x.spirit)).find((s) => s && (Number(s.minPlayers) || 0) > n);
+    const why = !humans ? 'Choose a seat for yourself ("You").' : n < minP ? `This game needs at least ${minP} players.` : n > maxP ? `At most ${maxP} players.`
+      : small ? `The ${small.name} needs at least ${small.minPlayers} players.` : '';
     problem.textContent = why;
     startBtn.disabled = !!why;
     const friends = seats.filter((x) => x.type === 'open').length;
