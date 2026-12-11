@@ -495,7 +495,7 @@ test('set collection: whole bot games keep every card and end with equal turns',
         turns[pid]++;
       }
       assert.equal(st.status, 'ended');
-      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 83);
+      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), n === 3 ? 93 - 7 : 93, '3 players leave 7 cards out');
       assert.equal(st.zones.nightpile.cards.length, 0);
       assert.equal(new Set(Object.values(turns)).size, 1, `equal turns: ${JSON.stringify(turns)}`);
       for (const x of st.players) assert.equal(x.counters.score, setsBreakdown(p, st, x.id).total);
@@ -892,8 +892,11 @@ test('set collection: a set arranged by hand gives way when cards played make a 
     const p = applyVariants(base, { spirits: pick });
     const st = createGame(p, { players: players4.slice(0, 3), seed: 17 });
     const put = (d, zone) => {
-      const u = Object.values(st.cards).find((c) => c.defId === d && c.zone === 'nightpile').uid;
-      st.zones.nightpile.cards.splice(st.zones.nightpile.cards.indexOf(u), 1);
+      // From the deck, or (with fewer cards for 3 players) another player's hand.
+      const c = Object.values(st.cards).find((x) => x.defId === d && x.zone === 'nightpile')
+        || Object.values(st.cards).find((x) => x.defId === d && /^p[23]\.hand$/.test(x.zone));
+      const u = c.uid;
+      st.zones[c.zone].cards.splice(st.zones[c.zone].cards.indexOf(u), 1);
       st.zones[zone].cards.push(u);
       st.cards[u].zone = zone;
       return u;
@@ -1010,7 +1013,7 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
   const base = normalizeProject(werewolfProject());
   const off = createGame(applyVariants(base, {}), { players: players4, seed: 3 });
   assert.equal(off.powers, undefined);
-  assert.equal(Object.keys(off.cards).length, 83);
+  assert.equal(Object.keys(off.cards).length, 93);
   const ids = base.automation.sets.powers.list.map((x) => x.id);
   const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Trust Spirit/.test(c.label));
   for (let seed = 1; seed <= 8; seed++) {
@@ -1020,7 +1023,10 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
     assert.equal(new Set(Object.values(st.powers)).size, 4, 'all different');
     assert.ok(Object.values(st.powers).every((id) => ids.includes(id)));
     const extra = Object.keys(st.powers).reduce((a, pid) => a + Object.values(playerPower(p, st, pid).deck || {}).reduce((x, y) => x + y, 0), 0);
-    assert.equal(Object.keys(st.cards).length, 83 + extra);
+    // Starting cards are extra cards, not taken from the deck.
+    const starts = Object.keys(st.powers).reduce((a, pid) => a + (playerPower(p, st, pid).start || []).length, 0);
+    assert.equal(Object.keys(st.cards).length, 93 + extra + starts);
+    assert.equal(st.zones.nightpile.cards.length + st.zones.dayrow.cards.length, 93 + extra - 12, 'the deck keeps all its cards');
     const hand = st.zones['p1.hand'].cards.map((u) => st.cards[u].defId);
     assert.equal(hand.length, 5, 'the Trust Spirit starts with a Cupid and a Sister as well');
     assert.ok(hand.includes('cupid') && hand.includes('sister'));
@@ -1102,6 +1108,12 @@ test('Weirdwolves spirits: the Foresight Spirit sees and can take the top card o
   assert.equal(st.zones.nightpile.cards.length, n - 1, 'no refill needed');
   assert.deepEqual(st.zones.dayrow.cards, face, 'the face-up cards stay as they were');
   assert.ok(!st.log.at(-1).publicText.includes(cardDef(p, st, top).name), 'others are not told which card it was');
+  // Once a turn (reserve: 'once'): the next top card is seen but cannot be taken this turn.
+  p.automation.sets.powers.list.find((x) => x.id === 'fortune').reserve = 'once';
+  const next = deck[deck.length - 1];
+  assert.ok(isVisibleTo(p, st, next, 'p2'), 'still sees the new top card');
+  assert.ok(!legalMoves(p, st, 'p2').options.some((o) => o.with === next), 'but cannot take a second one this turn');
+  assert.match(checkAction(p, st, { type: 'take', with: next, to: 'p2.hand', actor: 'p2' }) || '', /face-up/);
 });
 
 test('Weirdwolves spirits: the Panic Spirit takes 3 actions but cannot make Vision or Lovers', () => {
@@ -1333,7 +1345,60 @@ test('the Random AI plays whole set-collection games with legal moves', () => {
       if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
     }
     assert.equal(st.status, 'ended');
-    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 83);
+    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 93);
+  }
+});
+
+test('Werewolves: fewer players leave cards out; starting cards from the deck as an option', () => {
+  const p = normalizeProject(werewolfProject());
+  const count = (st, d) => Object.values(st.cards).filter((c) => c.defId === d).length;
+  const four = createGame(p, { players: players4, seed: 2 });
+  const three = createGame(p, { players: players4.slice(0, 3), seed: 2 });
+  const two = createGame(p, { players: players4.slice(0, 2), seed: 2 });
+  assert.equal(Object.keys(four.cards).length, 93);
+  assert.equal(Object.keys(three.cards).length, 86, 'a Magic set and a Vision set out');
+  assert.equal(count(three, 'werewolf'), 20);
+  assert.equal(count(three, 'witch'), 2);
+  assert.equal(count(three, 'cupid'), 3);
+  assert.equal(Object.keys(two.cards).length, 82, 'one of every card out');
+  assert.equal(count(two, 'cannibal'), 1);
+  assert.match(p.rules.setup, /With 3 players/);
+  // The old rule: a spirit's starting cards come out of the deck.
+  const q = applyVariants(p, { spirits: 1 });
+  q.automation.sets.powers.startExtra = false;
+  q.automation.sets.powers.fixed = { p1: 'hunger' };
+  const st = createGame(q, { players: players4, seed: 4 });
+  assert.equal(Object.keys(st.cards).length, 93);
+  assert.ok(['cannibal', 'vampire'].every((d) => st.zones['p1.hand'].cards.some((u) => st.cards[u].defId === d)));
+  // minPlayers: a spirit left out of smaller games.
+  const r = applyVariants(p, { spirits: 1 });
+  r.automation.sets.powers.list.find((x) => x.id === 'fortune').minPlayers = 3;
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = createGame(r, { players: players4.slice(0, 2), seed });
+    assert.ok(!Object.values(g.powers).includes('fortune'), 'no Foresight with 2 players');
+  }
+  const seen = new Set();
+  for (let seed = 1; seed <= 20; seed++) Object.values(createGame(r, { players: players4.slice(0, 3), seed }).powers).forEach((x) => seen.add(x));
+  assert.ok(seen.has('fortune'), 'Foresight still dealt with 3 players');
+});
+
+test('a set bot never passes a whole turn while the deck has cards', () => {
+  const p = applyVariants(normalizeProject(werewolfProject()), { spirits: 0 });
+  const st = createGame(p, { players: players4.slice(0, 2), seed: 9 });
+  // Fill both hands to the limit with cards that make nothing much.
+  for (const pid of ['p1', 'p2']) {
+    const hand = st.zones[`${pid}.hand`];
+    while (hand.cards.length < 5) {
+      const u = st.zones.nightpile.cards.pop();
+      st.cards[u].zone = hand.id; hand.cards.push(u);
+    }
+  }
+  for (let t = 0; t < 6; t++) {
+    const pid = activePlayer(st).id;
+    const acts = setsBotTurn(p, st, pid);
+    assert.ok(acts.length && acts[0].type !== 'endTurn', `turn ${t}: ${JSON.stringify(acts)}`);
+    for (const a of acts) { apply(p, st, { ...a, actor: pid }); if (activePlayer(st).id !== pid) break; }
+    if (activePlayer(st).id === pid) apply(p, st, { type: 'endTurn', actor: pid });
   }
 });
 
@@ -1495,10 +1560,11 @@ test('Weirdwolves: a covered card taken with under: later - the cards under it a
 });
 
 test('Weirdwolves option: bots play whole games discarding onto the face-up cards', () => {
-  for (const mode of ['reveal', 'all']) {
+  const discards = {};
+  for (const mode of ['reveal', 'all']) for (const seed of [3, 4, 5]) {
     const p = normalizeProject(werewolfProject());
     Object.assign(p.automation.sets, { handLimit: 5, marketDiscard: mode });
-    const st = createGame(p, { players: players4, seed: 3 });
+    const st = createGame(p, { players: players4, seed });
     const total = Object.keys(st.cards).length;
     let guard = 0;
     while (st.status === 'playing' && guard++ < 400) {
@@ -1510,10 +1576,12 @@ test('Weirdwolves option: bots play whole games discarding onto the face-up card
     }
     assert.equal(st.status, 'ended');
     assert.equal(Object.values(st.zones).reduce((n, z) => n + z.cards.length, 0), total, 'no card lost');
-    assert.ok(st.log.some((e) => e.type === 'discard' && e.data?.onto));
+    if (seed === 3) discards[mode] = 0;
+    discards[mode] += st.log.filter((e) => e.type === 'discard' && e.data?.onto).length;
     const under = Object.values(st.hand.piles || {}).flat();
     assert.ok(under.every((u) => st.cards[u].zone === 'discard'));
   }
+  assert.ok(discards.reveal > 0 && discards.all > 0, `discards onto face-up cards: ${JSON.stringify(discards)}`);
 });
 
 test('Weirdwolves: the bold bot plays whole games with legal moves', () => {
