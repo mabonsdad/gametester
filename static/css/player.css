@@ -128,8 +128,11 @@ html.pv-html { background: #143f30; }
    front only under a real mouse, and not right after a drop, so what you
    see on top is what you press (touch screens keep :hover "stuck"). */
 .pv-hand .pv-card { position: relative; z-index: 1; }
+/* It also grows, from its bottom edge, so it can be read; the hand lets it
+   spill out over the row above rather than clipping it. */
 @media (hover: hover) and (pointer: fine) {
-  body:not(.pv-just-dropped) .pv-card.ok:hover { transform: translateY(-14px); z-index: 3; box-shadow: 0 10px 20px rgba(0,0,0,.4); }
+  body:not(.pv-just-dropped) .pv-card.ok:hover { transform: translateY(-14px) scale(1.3); transform-origin: 50% 100%; z-index: 6; box-shadow: 0 14px 28px rgba(0,0,0,.5); }
+  .pv-hand:not(.many) { overflow: visible; }
 }
 .pv-card.ok { box-shadow: 0 0 0 3px #7be0a5, 0 2px 4px rgba(0,0,0,.3); }
 .pv-card.no { filter: brightness(.7) saturate(.6); }
