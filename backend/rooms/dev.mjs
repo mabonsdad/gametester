@@ -13,7 +13,7 @@ http.createServer((req, res) => {
   req.on('data', (c) => { body += c; if (body.length > 2e6) req.destroy(); });
   req.on('end', async () => {
     const url = new URL(req.url, 'http://localhost');
-    const out = await handle({ store, now: Date.now }, {
+    const out = await handle({ store, now: Date.now, botGapMs: 2500 }, {
       method: req.method,
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
