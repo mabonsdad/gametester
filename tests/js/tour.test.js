@@ -102,8 +102,14 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   const page = words(cardUnlockPage(deck, def, { title: 'New card: the Defender', intro: '2 wins! The Defender joins the deck.' }));
   assert.match(page, /^New card: the Defender 2 wins!/);
   assert.match(page, /Defender: wild/);
-  assert.match(page, /Defend: Defender \+ Villager/);
+  // Its partners are the ones in the deck, and its value follows theirs.
+  assert.match(page, /Defend: Defender \+ a Villager, Seer or Witch/);
+  assert.doesNotMatch(page, /Sister|Hunter/);
+  assert.match(page, /Defender \+ Villager scores 2 points, and Defender \+ Witch scores 6 points/);
+  const withStory = words(cardUnlockPage(deck, def, { title: 'x', intro: 'y', story: 'Guards the good folk.' }));
+  assert.match(withStory, /^x y Guards the good folk\. Defender:/);
   const can = cardUnlockPage(withoutCards(ww(), ['sister', 'hunter']), ww().cards.find((c) => c.id === 'cannibal'), { title: 'x', intro: 'y' });
   assert.match(words(can), /Cannibal: worth 8\. Feast: Cannibal \+ 5 × Villager/);
+  assert.equal(words(can).match(/Feast/g).length, 1, 'the set is spelled out once');
   assert.equal(can.art.children.filter(Boolean).length, 2, 'the card, and a set it makes');
 });

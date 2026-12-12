@@ -262,6 +262,7 @@ function announceUnlocks(steps) {
       return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
         title: `New card: the ${card.name}`,
         intro: `${step.wins} wins! The ${card.name} joins the deck.`,
+        story: step.story,
       }));
     }
     const list = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);

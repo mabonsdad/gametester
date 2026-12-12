@@ -3,6 +3,7 @@
 // Hunter, then the last spirits once each of the first has won.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
@@ -77,4 +78,13 @@ test('unlocks: #spirits=all opens everything; other games have everything open',
   assert.equal(openSpirits('g', other).size, 2);
   assert.deepEqual(heldBack('g', other), []);
   assert.deepEqual(recordResult('g', other, { won: true, gameKey: 'x' }), []);
+});
+
+test('unlocks: the Defender card names only the partners in the deck', () => {
+  const img = (ids) => withoutCards(ww, ids).cards.find((c) => c.id === 'defender').image;
+  assert.equal(img(['cannibal', 'sister', 'hunter']), 'img/weirdwolves/defender-early.webp');
+  assert.equal(img(['hunter']), 'img/weirdwolves/defender-sister.webp');
+  assert.equal(img(['cannibal']), 'img/weirdwolves/defender.webp');
+  assert.equal(withoutCards(ww, []).cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender.webp');
+  for (const f of ['defender-early', 'defender-sister']) assert.ok(existsSync(new URL(`../../static/img/weirdwolves/${f}.webp`, import.meta.url)), f);
 });
