@@ -1200,7 +1200,7 @@ body.pv-dragging .pv-opp-move { opacity: 0; pointer-events: none; transition: op
 
 /* ---------- peeking at a card in your own sets (mouse: see player.js peekAt) */
 .pv-me .pv-my-zone .pv-tg-cards > .card { transition: margin-left .15s ease, margin-top .15s ease, transform .12s ease-out, box-shadow .12s; }
-.pv-me .pv-my-zone .pv-tg-cards > .card.pv-peek { position: relative; z-index: 60; pointer-events: none; transform-origin: 0 0; transform: var(--peek-t);
+.pv-me .pv-my-zone .pv-tg-cards > .card.pv-peek { position: relative; z-index: 60; transform-origin: 0 0; transform: var(--peek-t);
   box-shadow: 0 14px 34px rgba(0,0,0,.65), 0 0 0 2px rgba(242,193,78,.7); }
 body.pv-dragging .pv-peek { transform: none !important; }
 

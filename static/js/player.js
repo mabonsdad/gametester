@@ -1686,8 +1686,9 @@ function trickGroups(zid, { compact = false } = {}) {
       el.addEventListener('click', (e) => { e.stopPropagation(); stackSel = stackSel.includes(u) ? stackSel.filter((x) => x !== u) : [...stackSel, u]; sel = null; selMarket = null; render(); });
       return el;
     }
-    if (own && d && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}` && r.lone.includes(u) && dragOptions(u, 'day').length) {
-      // One of your lone cards: it can be put into another player's Day sets.
+    if (own && d && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}` && r.lone.includes(u) && (arranging || dragOptions(u, 'day').length)) {
+      // One of your lone cards: drag it onto your other cards to make a set
+      // with them, or into another player's Day sets.
       const el = infoOnClick(cardFace(d), d);
       el.dataset.card = u;
       el.classList.add('pv-draggable');
@@ -2407,18 +2408,27 @@ function askAboutLone(action) {
     ...lm.options.filter((o) => o.kind === 'play' && o.card === x && o.to === zid).map((o) => o.action),
     ...st.zones[zid].cards.map((y) => dropGroups(game, st, zid, x, y)).filter(Boolean).map((d) => ({ type: 'move', card: x, to: zid, groups: d.groups })),
     ...setTargets(x, 'hand').map((t) => t.option?.action).filter((a) => a?.type === 'move')];
-  const better = (a, b) => a.lone.length < b.lone.length || (a.lone.length === b.lone.length && a.worth < b.worth);
+  // Safer: fewer cards left out (or less valuable ones). Richer: more points,
+  // by more than the worth of the extra cards it leaves out - e.g. a Power
+  // Spirit's Dinners score nothing, so a Feast that leaves the Werewolves out
+  // is worth offering.
+  const safer = (a, b) => a.lone.length < b.lone.length || (a.lone.length === b.lone.length && a.worth < b.worth);
+  const richer = (a, b) => a.points > b.points && a.points - b.points > a.worth - b.worth;
   const sig = (o) => `${o.sets.map((t) => t.cards.slice().sort().join('+')).sort().join('|')}/${o.lone.slice().sort().join('+')}`;
   const seen = new Set([sig(mine)]);
-  const alts = [];
+  const outs = [];
   for (const a of cands) {
     const o = outcome(a);
-    if (!o || !better(o, mine) || seen.has(sig(o))) continue;
+    if (!o || seen.has(sig(o))) continue;
     seen.add(sig(o));
-    alts.push(o);
+    outs.push(o);
   }
+  const safe = outs.filter((o) => safer(o, mine)).sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
+  const rich = outs.filter((o) => richer(o, mine) && !safe.slice(0, 1).includes(o)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
+  // The safest grouping and the best-scoring one; or the two safest.
+  const alts = [safe[0], rich[0] || safe[1]].filter(Boolean);
   if (!alts.length) return false;
-  alts.sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
+  const title = (o, i) => (safer(o, mine) && o.points >= mine.points ? (alts.length > 1 && i ? 'Another option' : 'Better option') : safer(o, mine) ? 'Fewer cards left out' : 'More points');
   const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
   const plural = (n) => (/f$/.test(n) ? `${n.slice(0, -1)}ves` : `${n}s`);
   const names = (us) => {
@@ -2429,12 +2439,12 @@ function askAboutLone(action) {
   const setsText = (o) => o.sets.map((t) => `${t.label} (${t.cards.map(cname).join(', ')})`).join(' · ') || 'no sets';
   const loneText = (o) => (o.lone.length ? `leaves ${names(o.lone)} on ${o.lone.length === 1 ? 'its' : 'their'} own` : 'every card is in a set');
   const go = (o) => { loneAsked = true; try { act(o.a); } finally { loneAsked = false; } };
-  tele('loneAsk', { card: cname(x), lone: mine.lone.map(cname), better: alts[0].lone.map(cname) });
+  tele('loneAsk', { card: cname(x), lone: mine.lone.map(cname), better: alts[0].lone.map(cname), points: [mine.points, ...alts.map((o) => o.points)] });
   const dlg = modal(`Leave ${names(mine.lone)} outside a set?`, h('div', { class: 'pv-lone-ask' },
     h('p', {}, `This is your last action, so your turn ends with ${names(mine.lone)} on ${mine.lone.length === 1 ? 'its' : 'their'} own in your ${zoneWord(zid)}, where another player can take ${mine.lone.length === 1 ? 'it' : 'them'}.`),
     h('div', { class: 'pv-lone-opt mine' }, h('b', {}, 'As you dropped it'), h('span', {}, setsText(mine)), h('small', {}, `${loneText(mine)} · ${mine.points} pts`)),
     alts.slice(0, 2).map((o, i) => h('div', { class: 'pv-lone-opt' },
-      h('b', {}, alts.length > 1 ? `Better option ${i + 1}` : 'Better option'), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
+      h('b', {}, title(o, i)), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
       h('button', { class: `btn ${i ? '' : 'primary'}`, onclick: () => { dlg.close(); tele('loneAnswer', { choice: `better${i + 1}` }); go(o); } }, 'Use these sets')))),
   [{ label: 'Keep my sets', onClick: () => { tele('loneAnswer', { choice: 'mine' }); go(mine); } }]);
   return true;
@@ -2619,7 +2629,9 @@ function startPress(e, u, from, el) {
     const [kind, id] = place.split(/:(.*)/);
     return { el: app.querySelector(kind === 'card' ? `.pv-role-market [data-card="${id}"]` : `[data-zone="${id}"]`), option };
   }).concat(setTargets(u, from)).filter((t) => t.el);
-  if (!targets.length) return;
+  // A Day card that can go nowhere still lifts on your turn, so that dropping
+  // it onto your cards can say why it makes no set there (see noSetHint).
+  if (!targets.length && !(from === 'day' && isSets(game) && myTurn())) return;
   drag = { u, from, el, targets, sx: e.clientX, sy: e.clientY, moved: false, over: null, ghost: null, tip: null };
   // A Day card shows where it can go as soon as it is pressed.
   if (from === 'market') showDragTip(e.clientX, e.clientY, dragHint(u, from));
@@ -2771,7 +2783,7 @@ function dragEnd(e) {
   if (!d?.moved) return; // a tap: the click handler takes it from here
   noClickUntil = Date.now() + 350;
   holdHover(e?.clientX ?? 0, e?.clientY ?? 0);
-  if (!d.over?.option.action) return;
+  if (!d.over?.option.action) return noSetHint(d, e);
   sel = null;
   // Online, the dropped card stays where it was let go until the move shows.
   const left = d.keepGhost;
@@ -2779,6 +2791,22 @@ function dragEnd(e) {
   const done = Promise.resolve(act(d.over.option.action));
   if (guessShown) left?.remove();
   else done.finally(() => left?.remove());
+}
+
+// A card in your Day sets dropped onto another of your cards that it makes no
+// set with: say why, rather than nothing happening (e.g. a Cannibal onto a
+// Dinner with only 4 Villagers in the zone).
+function noSetHint(d, e) {
+  if (d.from !== 'day' || !e || !isSets(game) || !myTurn()) return;
+  const on = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.pv-me .pv-my-zone [data-card]');
+  if (!on || on.dataset.card === d.u || !st.cards[d.u]) return;
+  const def = game.cards.find((c) => c.id === st.cards[d.u].defId);
+  if (!def) return;
+  const pw = playerPower(game, st, HUMAN);
+  const name = (def.name || '').toLowerCase();
+  const own = pw?.combos && Object.values(pw.combos).some((c) => c?.pattern?.toLowerCase().startsWith(name));
+  const rule = own ? `${pw.name}: ${pw.text}` : def.rules || '';
+  toast(`Your ${cname(d.u)} makes no set with the cards there.${rule ? ` ${rule}` : ''}`, 'warn', 6000);
 }
 
 function dragCancel() { stopDrag(); }
