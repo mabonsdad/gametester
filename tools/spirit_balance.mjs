@@ -14,6 +14,7 @@
 // --start deck: spirits' starting cards come from the deck (the old rule)
 //   instead of being extra cards.
 // --power id.key=JSON;id.key=JSON: change a spirit (e.g. panic.start=["defender"]).
+// --only moon,trust,fortune,hunger: use only these spirits.
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, bold,
@@ -37,6 +38,7 @@ const spiritsOff = flag('--spirits') === 'off';
 const nPlayers = Number(flag('--players')) || 4;
 const removeArg = flag('--remove');
 const startFrom = flag('--start');
+const only = (flag('--only') || '').split(',').filter(Boolean);
 const powerEdits = (flag('--power') || '').split(';').filter(Boolean).map((kv) => { const i = kv.indexOf('='); return [kv.slice(0, i), JSON.parse(kv.slice(i + 1))]; });
 const extra = Object.fromEntries((flag('--add') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const variants = Object.fromEntries((flag('--variants') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
@@ -62,6 +64,11 @@ if (mergeAt >= 0) {
   if (removeArg) {
     p.automation.sets.removeFor = { ...(p.automation.sets.removeFor || {}) };
     p.automation.sets.removeFor[nPlayers] = removeArg === 'none' ? {} : Object.fromEntries(removeArg.split(',').map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
+  }
+  if (only.length) {
+    const list = p.automation.sets.powers.list;
+    for (const id of only) if (!list.some((x) => x.id === id)) throw new Error(`no spirit "${id}"`);
+    p.automation.sets.powers.list = list.filter((x) => only.includes(x.id));
   }
   if (startFrom === 'deck') p.automation.sets.powers.startExtra = false;
   for (const [path, value] of powerEdits) {

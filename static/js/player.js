@@ -21,8 +21,9 @@ import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
 import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
-import { markTourSeen, setsTourPages, showTour, tourKey, tourSeen } from './tour.js';
+import { markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
+import { SPIRIT_TIERS, lockNote, markNewsShown, openSpirits, pendingNews, readProgress, recordResult, usesTiers } from './progress.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -196,6 +197,43 @@ function message(title, body) {
 }
 
 // ================================================================ welcome & options
+const COMMON_NOTE = 'You play as a common spirit, until you have proven yourself worthy by winning twice.';
+function winsSoFar() {
+  const need = SPIRIT_TIERS[0].commonWins;
+  const n = Math.min(readProgress(base.id).common, need);
+  return `${n} of ${need} wins so far`;
+}
+
+// A finished game counts towards the spirits (progress.js); newly earned ones
+// are announced with a page of their cards and powers.
+function countResult(iWon) {
+  const spirits = isSets(base) ? setsCfg(base).powers?.list || [] : [];
+  if (!spirits.length || !st) return;
+  const key = `${room?.code || session?.id || 'local'}:${st.seed ?? ''}:${st.turn?.number ?? ''}`;
+  const news = recordResult(base.id, spirits, { won: iWon, spirit: st.powers?.[HUMAN], gameKey: key });
+  if (news.length) setTimeout(() => announceSpirits(news[0]), iWon ? 1600 : 400);
+}
+
+function announceSpirits(tier) {
+  const spirits = setsCfg(base).powers?.list || [];
+  const t = SPIRIT_TIERS[tier];
+  if (!t || document.querySelector('.pv-tour')) return;
+  const list = t.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
+  const name = (x) => x.name.replace(/ Spirit$/, '');
+  const and = (xs) => xs.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const intro = tier === 0
+    ? 'You have proven yourself worthy: two wins as a common spirit. You can now play as a spirit, each with a power that bends the rules for its own sets.'
+    : `You have won as ${and(SPIRIT_TIERS[0].spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}. ${list.length === 3 ? 'Three' : list.length} more spirits join them.`;
+  tele('spiritsUnlocked', { tier, spirits: list.map((x) => x.id) });
+  showTour({
+    label: 'New spirits',
+    pages: [spiritUnlockPage(base, list, { title: tier === 0 ? 'You can now play as a Spirit' : `New spirits: ${and(list.map(name))}`, intro })],
+    finish: 'Choose my spirit',
+    tele,
+    onClose: () => markNewsShown(base.id, tier),
+  });
+}
+
 function welcome() {
   const p = prefs();
   const minP = Math.max(2, base.players.min || 2);
@@ -207,7 +245,10 @@ function welcome() {
   // A seat given to a friend makes it an online game: starting it opens a
   // waiting room with a code to share.
   const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs)) && (!t.online || canOnline);
-  const spiritOk = (id) => id === 'none' || id === 'random' || spirits.some((x) => x.id === id);
+  // Spirits are earned (see progress.js): until then a seat is a common spirit.
+  const unlocked = openSpirits(base.id, spirits);
+  const tiered = usesTiers(spirits) && unlocked.size < spirits.length;
+  const spiritOk = (id) => id === 'none' || (id === 'random' && unlocked.size > 0) || (unlocked.has(id) && spirits.some((x) => x.id === id));
   // The seats: who sits where (and with which spirit), from the last game if it still fits.
   const saved = choices?.seats || p.seats;
   const seats = Array.from({ length: maxP }, (_, i) => {
@@ -312,22 +353,29 @@ function welcome() {
             kinds.map((x) => h('button', {
               type: 'button', role: 'option', 'aria-selected': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', onclick: pickWho(x.id),
             }, h('span', { class: 'pv-spirit-icon' }, x.icon), h('span', {}, h('b', {}, x.label), h('small', {}, x.note.replace(/^[^:]*: /, '')))))) : null,
-          spirits.length ? h('button', {
+          spirits.length && !unlocked.size ? h('button', {
+            type: 'button', class: 'pv-spirit-btn locked', disabled: true, 'aria-disabled': 'true', title: COMMON_NOTE,
+          }, spiritIcon(null), h('span', {}, 'Common spirit'), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '🔒')) : null,
+          spirits.length && unlocked.size ? h('button', {
             type: 'button', class: `pv-spirit-btn ${isOpen(i, 'spirit') ? 'open' : ''} ${seat.spirit && seat.spirit !== 'none' ? 'set' : ''}`, 'aria-expanded': String(isOpen(i, 'spirit')),
             title: seat.spirit && seat.spirit !== 'none' && seat.spirit !== 'random' ? spirits.find((x) => x.id === seat.spirit)?.text : 'Choose a spirit power',
             onclick: toggle('spirit'),
           }, spiritIcon(sIcon), h('span', {}, sName), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')) : null,
           spirits.length && isOpen(i, 'spirit') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
             h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: pickSpirit('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
-            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, 'A different one for each seat'))),
-            spirits.map((sp) => {
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, tiered ? 'A different one of yours for each seat' : 'A different one for each seat'))),
+            // The ones you can play first, then those still to earn.
+            [...spirits.filter((sp) => unlocked.has(sp.id)), ...spirits.filter((sp) => !unlocked.has(sp.id))].map((sp) => {
               // A spirit not used with this few players (Foresight: 3 or more) can't be picked.
               const few = (Number(sp.minPlayers) || 0) > count() ? `Only with ${sp.minPlayers} or more players.` : '';
+              // Nor one not earned yet.
+              const lock = unlocked.has(sp.id) ? '' : lockNote(base.id, spirits, sp.id) || 'Locked: keep winning to unlock it.';
+              const why = lock || few;
               return h('button', {
-                type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''} ${few ? 'off' : ''}`,
-                title: few || sp.text, disabled: !!few, 'aria-disabled': String(!!few),
+                type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''} ${why ? 'off' : ''} ${lock ? 'locked' : ''}`,
+                title: why || sp.text, disabled: !!why, 'aria-disabled': String(!!why),
                 onclick: pickSpirit(sp.id),
-              }, spiritIcon(sp), h('span', {}, h('b', {}, sp.name.replace(/ Spirit$/, '')), h('small', {}, few || sp.text)));
+              }, spiritIcon(sp), h('span', {}, h('b', {}, `${lock ? '🔒 ' : ''}${sp.name.replace(/ Spirit$/, '')}`), h('small', {}, why || sp.text)));
             })) : null));
     });
     seatBox.replaceChildren(h('div', { class: 'pv-seat-tiles' }, tiles));
@@ -337,13 +385,25 @@ function welcome() {
   const countLabel = h('span', { class: 'pv-players-count' });
   const go = async () => {
     if (startBtn.disabled) return;
+    // Online, while some spirits are locked, a Random seat gets one of the
+    // player's own here (the rooms service would pick from them all; a game
+    // on this device picks from the open ones itself: see start).
+    const resolved = seats.map((x) => ({ ...x }));
+    if (tiered && canOnline && seats.some((x) => x.type === 'open')) {
+      const n = count();
+      for (const seat of resolved) {
+        if (seat.type === 'none' || seat.spirit !== 'random') continue;
+        const free = spirits.filter((sp) => unlocked.has(sp.id) && !resolved.some((y) => y.type !== 'none' && y.spirit === sp.id) && (Number(sp.minPlayers) || 0) <= n);
+        seat.spirit = free.length ? free[Math.floor(Math.random() * free.length)].id : 'none';
+      }
+    }
     choices = {
       name: nameIn.value.trim() || 'You',
-      seats: seats.map((x) => ({ ...x })),
+      seats: resolved,
       picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
       online: online(),
     };
-    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: choices.seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
+    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
     if (!choices.online) return start();
     if (!nameIn.value.trim()) { problem.textContent = 'Type your name, so your friends know who you are.'; nameIn.focus(); return; }
     startBtn.disabled = true;
@@ -367,6 +427,7 @@ function welcome() {
         h('div', { class: 'field' },
           h('div', { class: 'pv-players-head' }, h('span', { class: 'field-label' }, 'Players'), countLabel,
             canOnline ? h('small', { class: 'pv-players-tip' }, 'Choose Friend for anyone playing on their own device.') : null),
+          spirits.length && !unlocked.size && usesTiers(spirits) ? h('p', { class: 'pv-common-note' }, h('span', { 'aria-hidden': 'true' }, '🔒 '), COMMON_NOTE, h('small', {}, ` (${winsSoFar()})`)) : null,
           seatBox,
           teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
         variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
@@ -379,6 +440,9 @@ function welcome() {
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
+  // Spirits earned but not announced yet (e.g. the results were closed at once).
+  const news = spirits.length ? pendingNews(base.id, spirits) : [];
+  if (news.length && !document.querySelector('.pv-tour')) setTimeout(() => announceSpirits(news[0]), 500);
 }
 
 // ================================================================ high scores (per share link)
@@ -864,8 +928,14 @@ function start() {
   // Spirits seat by seat: a chosen one, a random one, or none.
   if (isSets(game) && setsCfg(game).powers?.list?.length) {
     const fixed = {};
+    // Only the spirits this player has earned (progress.js), however the seats were saved.
+    // (A new object: the project's own settings stay as they are.)
+    const all = game.automation.sets.powers.list;
+    const mine = openSpirits(base.id, all);
+    const list = all.filter((x) => mine.has(x.id));
+    live.forEach((x) => { if ((x.spirit !== 'random' && !mine.has(x.spirit)) || (x.spirit === 'random' && !list.length)) x.spirit = 'none'; });
     live.forEach((x, j) => { if (x.spirit !== 'random') fixed[`p${j + 1}`] = x.spirit || 'none'; });
-    game.automation.sets.powers = { ...game.automation.sets.powers, mode: live.some((x) => x.spirit && x.spirit !== 'none') ? 'random' : 'off', fixed };
+    game.automation.sets.powers = { ...game.automation.sets.powers, list, mode: live.some((x) => x.spirit && x.spirit !== 'none') ? 'random' : 'off', fixed };
   }
   try {
     st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true } });
@@ -2414,7 +2484,9 @@ function askAboutLone(action) {
   // is worth offering.
   const safer = (a, b) => a.lone.length < b.lone.length || (a.lone.length === b.lone.length && a.worth < b.worth);
   const richer = (a, b) => a.points > b.points && a.points - b.points > a.worth - b.worth;
-  const sig = (o) => `${o.sets.map((t) => t.cards.slice().sort().join('+')).sort().join('|')}/${o.lone.slice().sort().join('+')}`;
+  // Two groupings that would read the same (the same sets of the same kinds of
+  // card, the same kinds left out) count as one, whichever copies they use.
+  const sig = (o) => `${o.sets.map((t) => `${t.label}:${t.cards.map(cname).sort().join('+')}`).sort().join('|')}/${o.lone.map(cname).sort().join('+')}`;
   const seen = new Set([sig(mine)]);
   const outs = [];
   for (const a of cands) {
@@ -2424,11 +2496,12 @@ function askAboutLone(action) {
     outs.push(o);
   }
   const safe = outs.filter((o) => safer(o, mine)).sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
-  const rich = outs.filter((o) => richer(o, mine) && !safe.slice(0, 1).includes(o)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
-  // The safest grouping and the best-scoring one; or the two safest.
-  const alts = [safe[0], rich[0] || safe[1]].filter(Boolean);
+  const rich = outs.filter((o) => richer(o, mine)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
+  // The safest grouping, and the best-scoring one only when it scores more
+  // than that (otherwise the safest is better on both counts).
+  const alts = [safe[0], rich[0] && (!safe[0] || rich[0].points > safe[0].points) ? rich[0] : null].filter(Boolean);
   if (!alts.length) return false;
-  const title = (o, i) => (safer(o, mine) && o.points >= mine.points ? (alts.length > 1 && i ? 'Another option' : 'Better option') : safer(o, mine) ? 'Fewer cards left out' : 'More points');
+  const title = (o) => (safer(o, mine) && o.points >= mine.points ? 'Better option' : safer(o, mine) ? 'Fewer cards left out' : 'More points');
   const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
   const plural = (n) => (/f$/.test(n) ? `${n.slice(0, -1)}ves` : `${n}s`);
   const names = (us) => {
@@ -2444,7 +2517,7 @@ function askAboutLone(action) {
     h('p', {}, `This is your last action, so your turn ends with ${names(mine.lone)} on ${mine.lone.length === 1 ? 'its' : 'their'} own in your ${zoneWord(zid)}, where another player can take ${mine.lone.length === 1 ? 'it' : 'them'}.`),
     h('div', { class: 'pv-lone-opt mine' }, h('b', {}, 'As you dropped it'), h('span', {}, setsText(mine)), h('small', {}, `${loneText(mine)} · ${mine.points} pts`)),
     alts.slice(0, 2).map((o, i) => h('div', { class: 'pv-lone-opt' },
-      h('b', {}, title(o, i)), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
+      h('b', {}, title(o)), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
       h('button', { class: `btn ${i ? '' : 'primary'}`, onclick: () => { dlg.close(); tele('loneAnswer', { choice: `better${i + 1}` }); go(o); } }, 'Use these sets')))),
   [{ label: 'Keep my sets', onClick: () => { tele('loneAnswer', { choice: 'mine' }); go(mine); } }]);
   return true;
@@ -2915,6 +2988,7 @@ function gameOver() {
   const iWon = winners.some((w) => isMate(w));
   tele('gameEnd', { winners: winners.map((w) => player(st, w)?.name), iWon, turns: st.turn.number, hands: st.handsPlayed });
   save(true);
+  countResult(iWon);
   if (iWon) confetti();
   const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
   const buttons = room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
@@ -3011,7 +3085,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // "&debug=1" in the address exposes the game for automated tests.
-if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
+if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, over: () => gameOver(), legal: () => legalMoves(game, st, HUMAN) };
 
 watchFit(app);
 registerOffline();
