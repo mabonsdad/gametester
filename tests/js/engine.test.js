@@ -1712,3 +1712,56 @@ test('Day sets leave out the card worth least to its owner, spirit bonuses inclu
   assert.equal(setsCompiled(p, st, 'p3.day').worth('sister'), 4, 'Trust: Sisters worth 4');
   assert.equal(setsCompiled(p, st, 'p4.day').worth('defender'), 0, 'a wild card is worth nothing alone');
 });
+
+test('set collection: hand-arranged sets that score nothing give way to a scoring set (Power Spirit Feast)', () => {
+  for (const spirit of ['power', null]) {
+    const base = normalizeProject(werewolfProject());
+    const pick = spirit ? base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Power Spirit/.test(c.label)) : 0;
+    const p = applyVariants(base, { spirits: pick });
+    const st = createGame(p, { players: players4, seed: 5 });
+    if (spirit) st.powers.p1 = spirit;
+    const put = (d, zone) => {
+      const c = Object.values(st.cards).find((x) => x.defId === d && x.zone === 'nightpile')
+        || Object.values(st.cards).find((x) => x.defId === d && /^p[234]\.hand$/.test(x.zone));
+      st.zones[c.zone].cards.splice(st.zones[c.zone].cards.indexOf(c.uid), 1);
+      st.zones[zone].cards.push(c.uid);
+      c.zone = zone;
+      c.faceUp = true;
+      return c.uid;
+    };
+    while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+    // Four Dinners, each made by dropping a Werewolf onto a Villager.
+    const dinners = [0, 1, 2, 3].map(() => [put('werewolf', 'p1.day'), put('villager', 'p1.day')]);
+    apply(p, st, { type: 'arrange', zone: 'p1.day', groups: dinners, actor: 'p1' });
+    apply(p, st, { type: 'move', card: put('cannibal', 'p1.hand'), to: 'day', actor: 'p1' });
+    apply(p, st, { type: 'move', card: put('villager', 'p1.hand'), to: 'day', actor: 'p1' });
+    const t = zoneTricks(p, st, 'p1.day');
+    const labels = t.tricks.map((x) => x.label).sort();
+    // Power Spirit: the Dinners score nothing. Normally a Feast (13) beats four Dinners (12)
+    // by more than the risk to the Werewolves. Either way the Feast is made.
+    assert.deepEqual(labels, ['Feast'], `${spirit}`);
+    assert.deepEqual(t.lone.map((u) => st.cards[u].defId), ['werewolf', 'werewolf', 'werewolf', 'werewolf']);
+  }
+});
+
+test('set collection: hand-arranged sets stay when a regroup scores less', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 5 });
+  const put = (d, zone) => {
+    const c = Object.values(st.cards).find((x) => x.defId === d && x.zone === 'nightpile')
+      || Object.values(st.cards).find((x) => x.defId === d && /^p[234]\.hand$/.test(x.zone));
+    st.zones[c.zone].cards.splice(st.zones[c.zone].cards.indexOf(c.uid), 1);
+    st.zones[zone].cards.push(c.uid);
+    c.zone = zone;
+    c.faceUp = true;
+    return c.uid;
+  };
+  while (activePlayer(st).id !== 'p1') apply(p, st, { type: 'endTurn', actor: activePlayer(st).id });
+  const dinners = [0, 1, 2, 3].map(() => [put('werewolf', 'p1.day'), put('villager', 'p1.day')]);
+  apply(p, st, { type: 'arrange', zone: 'p1.day', groups: dinners, actor: 'p1' });
+  // Four Villagers would make an Execution (4) by breaking all four Dinners (12): no.
+  apply(p, st, { type: 'move', card: put('cannibal', 'p1.hand'), to: 'day', actor: 'p1' });
+  const t = zoneTricks(p, st, 'p1.day');
+  assert.deepEqual(t.tricks.map((x) => x.label), ['Dinner', 'Dinner', 'Dinner', 'Dinner']);
+  assert.ok(t.tricks.every((x) => x.pinned));
+});

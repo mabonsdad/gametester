@@ -1428,7 +1428,11 @@ function groupPick(project, st, zid, ids, final) {
 // Sets you arranged yourself (dropping a card onto another) stay as they are,
 // unless grouping all the cards again is better: no more lone cards and no
 // fewer points, and one of them better (e.g. your Magic, then a Seer and an
-// Alpha Wolf join its Witch and Werewolf in a Vision). At the end: more points.
+// Alpha Wolf join its Witch and Werewolf in a Vision); or more points, by
+// more than the extra risk of its lone cards being taken, the same test
+// autoGroup makes (a Power Spirit's four Dinners score nothing, so a Cannibal
+// and a Villager take their Villagers for a Feast and leave the Werewolves
+// out). At the end: more points.
 // add: a card type about to join the zone.
 function pinsInTheWay(project, st, zid, final = false, add = null) {
   const pins = zoneStacks(project, st, zid);
@@ -1444,7 +1448,11 @@ function pinsInTheWay(project, st, zid, final = false, add = null) {
   const curPts = pins.reduce((a, g) => a + g.points, 0) + cur.total;
   if (final) return alt.total > curPts;
   // Either the grouping the cards would get, or the one with the fewest lone cards.
-  return [alt, bestTricks(setsC(project, st, zid), all, 'cover')].some((b) => used(b) >= curUsed && b.total >= curPts && (used(b) > curUsed || b.total > curPts));
+  if ([alt, bestTricks(setsC(project, st, zid), all, 'cover')].some((b) => used(b) >= curUsed && b.total >= curPts && (used(b) > curUsed || b.total > curPts))) return true;
+  if (alt.total <= curPts) return false;
+  const s = scoreZones(project).find((z) => z.zone === st.zones[zid].defId);
+  const m = s ? mult(s) : 1;
+  return alt.total * m - stealRisk(project, st, zid, alt.loose) > curPts * m - stealRisk(project, st, zid, cur.loose);
 }
 
 // What a zone would hold with these groups arranged by hand and the rest of
