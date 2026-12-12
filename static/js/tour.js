@@ -273,7 +273,6 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const C = setsCompiled(project, null, null);
   const face = (id, extra = '') => (byId[id] ? cardFace(byId[id], { extraClass: `pv-tour-card ${extra}` }) : null);
   const backCard = (extra = '') => cardBack(project, { extraClass: `pv-tour-card ${extra}` });
-  const spiritFace = (pw) => { const d = spiritDef(project, pw); return d ? cardFace(d, { extraClass: 'pv-tour-card' }) : null; };
   const zl = (id) => {
     const def = zoneDef(project, id);
     if (!def) return '';
@@ -990,21 +989,27 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     ],
   });
 
-  // 7. Spirits.
-  const spirits = S.powers?.list || [];
-  if (spirits.length) {
-    pages.push({
-      id: 'spirits',
-      title: 'Bonus: the spirits',
-      art: spiritCarousel(spirits, spiritFace),
-      text: [
-        P('Once all the players know the basic game play, you can spice up the game by randomly (or through negotiation) giving each player a specific ', B('Spirit'), ' to play, each with a power that bends the rules for their own sets.'),
-        h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),
-        P(inGame ? 'Tap a spirit by a player\'s name during the game to see it again.' : 'Choose a spirit for each seat on the next screen, pick Random, or play without.'),
-      ],
-    });
-  }
+  // (The spirits have no page here: they are earned by winning, and each new
+  // one is announced with spiritUnlockPage.)
   return pages;
+}
+
+// The page that announces newly earned spirits: their cards in a carousel,
+// and what each one does.
+export function spiritUnlockPage(project, spirits, { title, intro }) {
+  const spiritFace = (pw) => { const d = spiritDef(project, pw); return d ? cardFace(d, { extraClass: 'pv-tour-card' }) : null; };
+  const P = (...kids) => h('p', {}, ...kids);
+  const B = (t) => h('b', {}, t);
+  return {
+    id: 'spirits',
+    title,
+    art: spiritCarousel(spirits, spiritFace),
+    text: [
+      P(intro),
+      h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),
+      P('Choose a spirit for each seat on the setup screen, or pick Random. Tap a spirit by a player\'s name during the game to see it again.'),
+    ],
+  };
 }
 
 // The spirit cards in a line, one brought up big in the middle (its

@@ -30,6 +30,7 @@ const SHELL = [
   'js/tour.js',
   'js/turns.js',
   'js/ui.js',
+  'js/progress.js',
   'js/version.js',
   'img/app/icon-180.png',
   'img/app/icon-192.png',

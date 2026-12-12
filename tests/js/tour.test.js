@@ -19,13 +19,14 @@ globalThis.document = { createElement: () => new FakeNode(), createTextNode: (t)
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
 
-const { markTourSeen, setsTourPages, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
 const words = (page) => [page.title, ...[page.text].flat(Infinity).filter(Boolean).map((x) => x.textContent)].join(' ').replace(/\s+/g, ' ');
 const ww = () => normalizeProject(werewolfProject());
 
 test('Werewolves: Spirits gets every page, in order, with its own numbers', () => {
   const pages = setsTourPages(ww(), { highScores: true });
-  assert.deepEqual(pages.map((x) => x.id), ['intro', 'sets', 'ramp', 'zones', 'actions', 'limit', 'end', 'spirits']);
+  // (No spirits page: spirits are earned, and announced with spiritUnlockPage.)
+  assert.deepEqual(pages.map((x) => x.id), ['intro', 'sets', 'ramp', 'zones', 'actions', 'limit', 'end']);
   const by = Object.fromEntries(pages.map((x) => [x.id, words(x)]));
   assert.match(by.intro, /Varkolak Mountains/);
   assert.match(by.sets, /Dinner is Werewolf \+ Villager \(3 points\)/);
@@ -50,8 +51,12 @@ test('Werewolves: Spirits gets every page, in order, with its own numbers', () =
   assert.match(by.end, /Day sets score ×2\. Night sets score ×1\. Lone cards score nothing/);
   assert.doesNotMatch(by.end, /sets sets/);
   assert.match(by.end, /The best scores go on the high score table/);
-  assert.match(by.spirits, /Power Spirit/);
-  assert.match(by.spirits, /^Bonus: the spirits Once all the players know the basic game play/);
+  const p = ww();
+  const four = p.automation.sets.powers.list.filter((x) => ['moon', 'trust', 'fortune', 'hunger'].includes(x.id));
+  const news = words(spiritUnlockPage(p, four, { title: 'You can now play as a Spirit', intro: 'You have proven yourself worthy.' }));
+  assert.match(news, /^You can now play as a Spirit You have proven yourself worthy\./);
+  assert.match(news, /Wolf Spirit: .*Hunger Spirit: /);
+  assert.doesNotMatch(news, /Power Spirit/);
   assert.ok(pages.every((x) => x.art || x.scene), 'every set-game page has a picture');
 });
 

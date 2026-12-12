@@ -1219,3 +1219,12 @@ body.pv-dragging .pv-peek { transform: none !important; }
 @keyframes pv-moon-glow { 50% { box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 26px rgba(242,193,78,.6); } }
 @media (prefers-reduced-motion: reduce) { .pv-alert.pv-last.final { animation: none; } }
 .toast.moon { background: linear-gradient(170deg, #1e2244, #0c0f22); color: #f5efe0; border: 1px solid rgba(242,193,78,.6); font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.5), 0 0 16px rgba(242,193,78,.25); }
+
+/* ---------- spirits are earned: locked pickers on the setup screen ---------- */
+.pv-common-note { margin: 2px 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; line-height: 1.35;
+  color: #f5efe0; background: linear-gradient(170deg, rgba(30,34,68,.92), rgba(12,15,34,.92)); border: 1px solid rgba(242,193,78,.45); }
+.pv-common-note small { color: #f2c14e; white-space: nowrap; }
+.pv-spirit-btn.locked { cursor: not-allowed; opacity: .6; filter: grayscale(.8); }
+.pv-spirit-btn.locked .pv-caret { transform: none; }
+.pv-spirit-menu button.locked { filter: grayscale(.9); opacity: .55; }
+.pv-spirit-menu button.locked small { font-style: italic; }
