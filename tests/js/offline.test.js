@@ -49,3 +49,10 @@ test('A pasted game link, room link or room code is understood', () => {
   assert.equal(parseLink('zz'), null);
   assert.equal(parseLink(''), null);
 });
+
+test('play.html preloads every module and draws its own loading screen', () => {
+  const html = read('play.html');
+  for (const m of modules()) assert.ok(html.includes(`<link rel="modulepreload" href="${m}">`), `${m} is not preloaded in play.html`);
+  assert.match(html, /class="pv-boot"/);
+  assert.match(html, /localStorage\.getItem\('cgtb\.look'\)/);
+});

@@ -105,12 +105,14 @@ async function boot() {
     token = lastLink();
     history.replaceState(null, '', `#s=${token}${hash ? `&${hash}` : ''}`);
   }
-  await api.init();
-  if (code) return openRoom(code);
+  // The server check and the game's rules are fetched at the same time.
+  const ready = api.init();
+  if (code) { await ready; return openRoom(code); }
   try {
     if (token) {
-      await loadSharedGame(token);
+      await loadSharedGame(token, ready);
     } else if (pid) {
+      await ready;
       if (api.needsLogin()) return message('Please log in to the test bench first', h('a', { class: 'btn primary', href: './' }, 'Go to the test bench'));
       base = normalizeProject(await api.getProject(pid));
       const ai = api.serverInfo()?.ai || {};
@@ -125,6 +127,7 @@ async function boot() {
   }
   document.title = base.name;
   theme = applyTheme(base);
+  if (shareInfo) rememberLook(base);
   await loadingTable(myDeck(base));
   welcome();
   if (!tourSeen(tourKeyNow(), base)) openTour(myDeck(base), 'first');
@@ -161,9 +164,13 @@ async function loadingTable(project) {
 }
 
 // A share link's game (also how an online room's players get its rules and pictures).
-async function loadSharedGame(token) {
+async function loadSharedGame(token, ready = null) {
   api.useShare(token);
-  const r = await api.getSharedGame();
+  // Whether the rooms service is there is kept from last time (it seldom
+  // changes) and checked again in the background, so it never holds up the
+  // first screen; with nothing kept, it is asked alongside the game.
+  const roomsNow = isOnline() ? rooms.available().then((on) => { keepRooms(on); return on; }) : Promise.resolve(false);
+  const [r] = await Promise.all([api.getSharedGame(), ready]);
   base = sharedImages(normalizeProject(r.project), token);
   shareInfo = r.share;
   providers = r.share.providers?.length ? r.share.providers : ['random'];
@@ -172,7 +179,21 @@ async function loadSharedGame(token) {
   // first took charge: it fetches them again to keep them.)
   keepForOffline(r.project, [`api/play/${token}`, `api/play/${token}/scores`]);
   sendOfflineGames();
-  roomsOn = isOnline() && await rooms.available();
+  const kept = keptRooms();
+  if (kept === null || !isOnline()) roomsOn = await roomsNow;
+  else roomsOn = kept;
+}
+
+const ROOMS_KEY = 'cgtb.rooms';
+const keptRooms = () => { try { const v = localStorage.getItem(ROOMS_KEY); return v === null ? null : v === '1'; } catch { return null; } };
+const keepRooms = (on) => { try { localStorage.setItem(ROOMS_KEY, on ? '1' : '0'); } catch { /* private window */ } };
+
+// The game's look (theme, card back, name), kept so the next visit's loading
+// screen (play.html) shows it before anything has been fetched.
+function rememberLook(project) {
+  try {
+    localStorage.setItem('cgtb.look', JSON.stringify({ theme: theme?.id || '', name: project.name || '', back: project.cardBack?.image ? absUrl(project.cardBack.image) : '' }));
+  } catch { /* private window */ }
 }
 
 // Join a friend's online game by its room code (a link opens in Safari, not
@@ -500,7 +521,7 @@ function welcome() {
 // ================================================================ high scores (per share link)
 // The link's best scores so far (filled in when they arrive). `mine`: entry
 // ids to pick out (the game just played); `rows`: how many to show at first.
-function highScores({ mine = [], rows = 10, title = 'High scores', token = room?.shareToken || api.shareToken(), retry = false } = {}) {
+function highScores({ mine = [], rows = 10, title = 'High scores', token = room?.shareToken || api.shareToken(), retry = false, onMine = null } = {}) {
   const body = h('div', { class: 'pv-hs-body' }, h('p', { class: 'muted small' }, 'Loading…'));
   const box = h('details', { class: 'pv-hs', open: true }, h('summary', {}, `🏆 ${title}`), body);
   let shown = rows;
@@ -533,7 +554,10 @@ function highScores({ mine = [], rows = 10, title = 'High scores', token = room?
       const r = await api.playScores(token);
       // The game just finished may take a moment to arrive.
       if (tries > 0 && mine.length && !mine.every((id) => r.entries.some((e) => e.id === id))) { setTimeout(() => load(tries - 1), 1500); return; }
-      fill(r.entries || []);
+      const entries = r.entries || [];
+      fill(entries);
+      const e = onMine && entries.find((x) => mine.includes(x.id));
+      if (e) onMine({ rank: 1 + entries.indexOf(e), of: entries.length, score: e.score, entries, entry: e });
     } catch (e) {
       body.replaceChildren(h('p', { class: 'muted small' }, `High scores are not available: ${e.message}`));
     }
@@ -3058,7 +3082,8 @@ function gameOver() {
     document.getElementById('toasts')?.replaceChildren(); // the last turn's news would cover the results
     const dlg = modal(iWon ? 'You win!' : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'win' : 'wins'}!`, setsResults(winners, iWon, names), buttons);
     dlg.el.classList.add('pv-modal', 'pv-results-modal');
-    addHighScores(dlg);
+    const before = personalBest(dlg, setsBreakdown(game, st, HUMAN).total);
+    addHighScores(dlg, before);
     return;
   }
   const dlg = modal(iWon ? '🏆 You win!' : 'Game over', h('div', { class: 'stack pv-results' },
@@ -3072,12 +3097,54 @@ function gameOver() {
   addHighScores(dlg);
 }
 
+// A line at the top of the results (the high score table is further down,
+// out of sight on a tablet until you scroll).
+function resultNotice(dlg, kind, text) {
+  const body = dlg.el.querySelector('.modal-body');
+  if (!body) return;
+  let box = body.querySelector('.pv-res-notices');
+  if (!box) {
+    box = h('div', { class: 'pv-res-notices', role: 'status' });
+    const hero = body.querySelector('.pv-res-hero');
+    if (hero) hero.after(box); else body.prepend(box);
+  }
+  box.querySelector(`[data-kind="${kind}"]`)?.remove();
+  box.append(h('p', { class: `pv-res-notice ${kind}`, 'data-kind': kind }, text));
+}
+
+// This player's best score in this game on this device (by name): a new best
+// is announced on the results. Kept as { [gameId]: { [name]: points } }.
+const BEST_KEY = 'cgtb.best';
+function personalBest(dlg, points) {
+  if (!Number.isFinite(points)) return;
+  const name = player(st, HUMAN)?.name || 'You';
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(BEST_KEY) || '{}') || {}; } catch { /* none kept */ }
+  const mine = all[game.id] || {};
+  const before = mine[name];
+  if (before === undefined || points > before) {
+    try { localStorage.setItem(BEST_KEY, JSON.stringify({ ...all, [game.id]: { ...mine, [name]: points } })); } catch { /* private window */ }
+  }
+  if (before !== undefined && points > before) bestNotice(dlg, points, before);
+  return before;
+}
+const bestNotice = (dlg, points, before) => resultNotice(dlg, 'best', `🎉 A new personal best: ${points} points, beating your best of ${before}.`);
+
 // After a game through a share link: where it puts you on the link's high scores.
-function addHighScores(dlg) {
+// `before`: this player's best kept on this device (none yet: their earlier
+// scores on the link, by name, stand in).
+function addHighScores(dlg, before) {
   if (!shareInfo && !room?.shareToken) return;
   const sid = room ? `v_room_${room.code}` : session?.id;
   if (!sid) return;
-  dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: 'High scores on this link', retry: true }));
+  const onMine = ({ rank, of, score, entries, entry }) => {
+    if (rank === 1 && of > 1) resultNotice(dlg, 'top', `🏆 A new high score on this link: ${score} points, the best of ${of} games!`);
+    if (before === undefined) {
+      const earlier = entries.filter((x) => x !== entry && x.name === entry.name).map((x) => x.score);
+      if (earlier.length && score > Math.max(...earlier)) bestNotice(dlg, score, Math.max(...earlier));
+    }
+  };
+  dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: 'High scores on this link', retry: true, onMine }));
 }
 
 // Set collection results: the winner (in their spirit's colours and picture),

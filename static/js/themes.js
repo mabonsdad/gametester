@@ -35,8 +35,11 @@ export const themeOf = (project) => THEMES[project?.theme] ? { id: project.theme
 // Load the theme's stylesheet and mark the page with it.
 export function applyTheme(project) {
   const t = themeOf(project);
-  document.body.classList.forEach((c) => { if (c.startsWith('theme-')) document.body.classList.remove(c); });
-  document.getElementById('pv-theme-css')?.remove();
+  document.body.classList.forEach((c) => { if (c.startsWith('theme-') && c !== `theme-${t.id}`) document.body.classList.remove(c); });
+  const kept = document.getElementById('pv-theme-css');
+  // (Already there from the loading screen: kept, so the background stays.)
+  if (t.id && kept?.getAttribute('href') === `css/themes/${t.id}.css`) return t;
+  kept?.remove();
   if (t.id) {
     document.body.classList.add(`theme-${t.id}`);
     const link = document.createElement('link');
