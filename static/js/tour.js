@@ -270,6 +270,8 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const t = themeOf(project);
   const r = project.rules || {};
   const byId = Object.fromEntries(project.cards.map((c) => [c.id, c]));
+  // The cards in this player's deck (some are left out until earned: progress.js).
+  const deck = project.cards.filter((c) => !(project.leftOut || []).includes(c.id));
   const C = setsCompiled(project, null, null);
   const face = (id, extra = '') => (byId[id] ? cardFace(byId[id], { extraClass: `pv-tour-card ${extra}` }) : null);
   const backCard = (extra = '') => cardBack(project, { extraClass: `pv-tour-card ${extra}` });
@@ -321,11 +323,11 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const [small, big] = pair || [null, null];
   const added = small && big ? big.ids.filter((id, k) => big.ids.slice(0, k + 1).filter((x) => x === id).length > small.ids.filter((x) => x === id).length) : [];
   const inSet = new Set([...(big?.ids || []), ...(small?.ids || [])]);
-  const lone = project.cards.find((c) => !inSet.has(c.id) && c.image) || project.cards.find((c) => !inSet.has(c.id));
+  const lone = deck.find((c) => !inSet.has(c.id) && c.image) || deck.find((c) => !inSet.has(c.id));
   const val = (id) => (C.wild.has(id) ? null : Number(C.values[id]) || 0);
   const variety = (k) => {
-    const pics = project.cards.filter((c) => c.image);
-    const list = pics.length >= 3 ? pics : project.cards;
+    const pics = deck.filter((c) => c.image);
+    const list = pics.length >= 3 ? pics : deck;
     return Array.from({ length: k }, (_, j) => list[(j * 3 + 1) % list.length]?.id);
   };
 
@@ -1008,6 +1010,48 @@ export function spiritUnlockPage(project, spirits, { title, intro }) {
       P(intro),
       h('ul', { class: 'pv-tour-spirit-list' }, spirits.map((pw) => h('li', {}, B(`${pw.name}: `), pw.text))),
       P('Choose a spirit for each seat on the setup screen, or pick Random. Tap a spirit by a player\'s name during the game to see it again.'),
+    ],
+  };
+}
+
+// A card that has just joined this player's deck (progress.js): the card,
+// big, over a set it makes, with its value and sets in words.
+export function cardUnlockPage(project, card, { title, intro }) {
+  const C = setsCompiled(project, null, null);
+  const out = new Set((project.leftOut || []).filter((id) => id !== card.id));
+  const byId = Object.fromEntries(project.cards.map((c) => [c.id, c]));
+  const P = (...kids) => h('p', {}, ...kids);
+  const B = (t) => h('b', {}, t);
+  // The sets it is in, each spelled out with cards this player has.
+  const sets = C.combos.filter((cb) => cb.slots.some((sl) => sl.ids?.has(card.id))).map((cb) => {
+    const ids = [];
+    for (const sl of cb.slots) {
+      const k = sl.min ?? sl.count ?? 1;
+      const pick = sl.ids?.has(card.id) && !ids.includes(card.id) ? card.id
+        : [...(sl.ids || project.cards.map((c) => c.id))].find((id) => id !== card.id && !out.has(id) && byId[id]);
+      if (!pick) return null;
+      ids.push(...Array(k).fill(pick));
+    }
+    return { cb, ids, pts: cb.scoreless ? 0 : C.pointsOf(cb, ids) };
+  }).filter(Boolean);
+  const ex = sets.find((x) => x.ids.length <= 4) || sets[0];
+  const face = (id, extra) => cardFace(byId[id], { extraClass: `pv-tour-card ${extra}` });
+  const value = C.wild.has(card.id) ? 'wild: worth as much as the best other card in its set' : `worth ${C.values[card.id] ?? 0}`;
+  return {
+    id: `card-${card.id}`,
+    title,
+    art: h('div', { class: 'pv-tour-newcard' },
+      face(card.id, 'big'),
+      ex ? h('div', { class: 'pv-tour-newset' }, h('div', { class: 'pv-tour-newset-cards' }, ex.ids.map((id) => face(id, 'small'))),
+        h('small', {}, `${ex.cb.label}${ex.pts ? `: ${ex.pts} points` : ''}`)) : null),
+    text: [
+      P(intro),
+      P(B(`${card.name}: `), value, '.'),
+      sets.length ? h('ul', { class: 'pv-tour-spirit-list' }, sets.map((x) => h('li', {}, B(`${x.cb.label}: `),
+        x.ids.map((id) => byId[id].name).reduce((a, n) => { const last = a[a.length - 1]; if (last && last.n === n) last.k += 1; else a.push({ n, k: 1 }); return a; }, [])
+          .map(({ n, k }) => (k > 1 ? `${k} × ${n}` : n)).join(' + ')))) : null,
+      card.rules ? P(h('small', {}, card.rules)) : null,
+      P('It is in every game you set up from now on. Every set and its points is in ', B('📜 Sets & scores'), ' during the game.'),
     ],
   };
 }

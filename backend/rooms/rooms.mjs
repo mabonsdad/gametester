@@ -14,6 +14,7 @@ import {
   activePlayer, apply, checkAction, clone, createGame, isSets, isVisibleTo, legalMoves, setsBotTurn, setsCfg,
 } from '../../static/js/engine.js';
 import { applyVariants, normalizeProject } from '../../static/js/model.js';
+import { withoutCards } from '../../static/js/progress.js';
 import { randomBot } from '../../static/js/ai.js';
 import { finishTurn } from '../../static/js/turns.js';
 import { themeOf } from '../../static/js/themes.js';
@@ -254,7 +255,7 @@ const newSecret = () => randomBytes(18).toString('base64url');
 
 // The host creates a room from a share link: seats like the player view's
 // (one 'human' = the host; 'open' = for a person to join; bots; 'none').
-export async function createRoom(ctx, { shareToken, name, seats, picks } = {}) {
+export async function createRoom(ctx, { shareToken, name, seats, picks, leaveOut } = {}) {
   const share = await loadShare(ctx, shareToken);
   const project = await loadProject(ctx, share.projectId);
   checkSeats(project, seats);
@@ -274,6 +275,8 @@ export async function createRoom(ctx, { shareToken, name, seats, picks } = {}) {
     minPlayers: Math.max(2, project.players?.min || 2),
     maxPlayers: Math.min(MAX_SEATS, project.players?.max || MAX_SEATS),
     picks: picks && typeof picks === 'object' ? picks : {},
+    // Cards the host has not earned yet (static/js/progress.js): left out of the deck.
+    leaveOut: Array.isArray(leaveOut) ? [...new Set(leaveOut.filter((id) => typeof id === 'string' && project.cards.some((c) => c.id === id)))] : [],
     seats: seats.map((s) => ({ type: s.type, spirit: s.spirit || 'none' })),
     state: null,
   };
@@ -373,7 +376,7 @@ export async function start(ctx, code, { secret } = {}) {
     if (room.seats.some((s) => s.type === 'open')) throw new RoomError('Some seats are still open: wait for players, or give the seats to bots');
     const notReady = room.seats.filter((s) => s.type === 'human' && !s.ready).map((s) => s.name);
     if (notReady.length) throw new RoomError(`Waiting for ${notReady.join(' and ')} to be ready`);
-    const game = applyVariants(project, room.picks || {});
+    const game = withoutCards(applyVariants(project, room.picks || {}), room.leaveOut || []);
     checkSeats(game, room.seats);
     const names = themeOf(game).opponents;
     const live = room.seats.map((s, seat) => ({ s, seat })).filter((x) => playing(x.s));

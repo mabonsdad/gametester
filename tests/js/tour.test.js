@@ -19,7 +19,8 @@ globalThis.document = { createElement: () => new FakeNode(), createTextNode: (t)
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
 
-const { markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { cardUnlockPage, markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { withoutCards } = await import('../../static/js/progress.js');
 const words = (page) => [page.title, ...[page.text].flat(Infinity).filter(Boolean).map((x) => x.textContent)].join(' ').replace(/\s+/g, ' ');
 const ww = () => normalizeProject(werewolfProject());
 
@@ -91,4 +92,17 @@ test('the tour is remembered per link, until the project asks for it again', () 
   assert.equal(tourKey(p, null), `p:${p.id}`, 'opened from the test bench: per project');
   p.rules.tourVersion = 2;
   assert.equal(tourSeen(a, p), false, 'a new tour version shows it again');
+});
+
+test('a new card gets a page with its value and sets; left-out cards stay out of the pages', () => {
+  const deck = withoutCards(ww(), ['cannibal', 'sister', 'hunter']);
+  const def = deck.cards.find((c) => c.id === 'defender');
+  const page = words(cardUnlockPage(deck, def, { title: 'New card: the Defender', intro: '2 wins! The Defender joins the deck.' }));
+  assert.match(page, /^New card: the Defender 2 wins!/);
+  assert.match(page, /Defender: wild/);
+  assert.match(page, /Defend: Defender \+ Villager/);
+  const can = cardUnlockPage(withoutCards(ww(), ['sister', 'hunter']), ww().cards.find((c) => c.id === 'cannibal'), { title: 'x', intro: 'y' });
+  assert.match(words(can), /Cannibal: worth 8\. Feast: Cannibal \+ 5 × Villager/);
+  const pics = (pg) => [...(pg.art?.querySelectorAll?.('[data-card], .card') || [])].length;
+  assert.ok(pics(can) >= 2, 'the card and a set it makes');
 });

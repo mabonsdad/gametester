@@ -1228,3 +1228,12 @@ body.pv-dragging .pv-peek { transform: none !important; }
 .pv-spirit-btn.locked .pv-caret { transform: none; }
 .pv-spirit-menu button.locked { filter: grayscale(.9); opacity: .55; }
 .pv-spirit-menu button.locked small { font-style: italic; }
+
+/* A card that has just joined the deck (tour.js cardUnlockPage). */
+.pv-tour-newcard { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pv-tour-newcard .pv-tour-card.big { --cw: 128px; }
+.pv-tour-newset { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pv-tour-newset-cards { display: flex; --cw: 44px; }
+.pv-tour-newset-cards .pv-tour-card + .pv-tour-card { margin-left: -10px; }
+.pv-tour-newset small { font-size: 13px; opacity: .9; }
+.pv-tour-page.in .pv-tour-newcard .big { animation: pv-tour-deal .55s cubic-bezier(.3,.7,.3,1) both; }
