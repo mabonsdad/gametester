@@ -7,14 +7,14 @@
   --cw: 88px;
   background: radial-gradient(ellipse at 50% 30%, var(--pv-felt) 0%, var(--pv-felt-2) 75%);
   color: var(--pv-ink);
-  min-height: 100vh;
+  min-height: calc(100 * var(--vh));
 }
 html.pv-html { background: #143f30; }
 .pv-body main { display: block; }
 .pv-loading { padding: 40px; text-align: center; color: var(--pv-ink); }
 
 /* ---------- welcome */
-.pv-welcome { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.pv-welcome { min-height: calc(100 * var(--vh)); display: grid; place-items: center; padding: 24px 16px; }
 .pv-panel { background: var(--pv-panel); color: #1f2328; border-radius: 16px; padding: 24px; width: min(640px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 14px; }
 .pv-title { display: flex; gap: 14px; align-items: center; }
 .pv-title h1 { margin: 0; }
@@ -39,7 +39,7 @@ html.pv-html { background: #143f30; }
 /* The game area takes the full width; the history list (.pv-feed) is a panel
    the player opens: a column beside the game on wide screens, a drawer
    over it on narrower ones. */
-.pv { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.pv { min-height: calc(100 * var(--vh)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
 @media (min-width: 1200px) { .pv.feed-open { grid-template-columns: minmax(0, 1fr) 290px; } }
 .pv-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: rgba(0,0,0,.28); flex-wrap: wrap; }
 .pv-top-title { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
@@ -140,7 +140,7 @@ html.pv-html { background: #143f30; }
 @keyframes pv-shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 
 /* ---------- feed */
-.pv-feed { background: rgba(0,0,0,.25); padding: 12px; overflow: auto; max-height: 100vh; position: sticky; top: 0; align-self: start; }
+.pv-feed { background: rgba(0,0,0,.25); padding: 12px; overflow: auto; max-height: calc(100 * var(--vh)); position: sticky; top: 0; align-self: start; }
 .pv-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .pv-feed h3 { margin: 0; font-size: 14px; color: #cfe3d8; }
 .pv-feed-head .icon-btn { color: inherit; }
@@ -168,7 +168,7 @@ html.pv-html { background: #143f30; }
 .toast.win { background: #f2c14e; color: #2b2100; font-weight: 700; }
 .pv-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 80; overflow: hidden; }
 .pv-confetti i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: pv-fall 3.2s ease-in forwards; }
-@keyframes pv-fall { to { transform: translate(var(--x), 105vh) rotate(720deg); } }
+@keyframes pv-fall { to { transform: translate(var(--x), calc(105 * var(--vh))) rotate(720deg); } }
 
 @media (max-width: 900px) {
   .pv-body { --cw: 62px; }
@@ -180,7 +180,7 @@ html.pv-html { background: #143f30; }
   .pv-panel, .pv-banner { --pv-panel: #f4f3ef; }
 }
 
-.pv-rules.brief { max-height: 38vh; overflow: auto; padding-right: 6px; }
+.pv-rules.brief { max-height: calc(38 * var(--vh)); overflow: auto; padding-right: 6px; }
 .pv-exact { margin-top: 10px; font-size: 13px; }
 .pv-exact summary { cursor: pointer; color: #5a6169; }
 
@@ -220,7 +220,7 @@ html.pv-html { background: #143f30; }
 
 /* ---------- cheat sheet (set collection) */
 .pv-tagline { margin: 6px 0 0; font-style: italic; }
-.pv-cheat { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 90px); overflow: auto;
+.pv-cheat { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(560px, calc(100vw - 32px)); max-height: calc(calc(100 * var(--vh)) - 90px); overflow: auto;
   background: var(--pv-panel); color: #1f2328; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.45); padding: 12px 14px; animation: pv-in .2s ease-out; }
 .pv-cheat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 15px; }
 .pv-cheat-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -240,7 +240,7 @@ html.pv-html { background: #143f30; }
 .pv-cs-notes { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: #3d4148; }
 .pv-cs-notes li { margin: 2px 0; }
 @media (max-width: 900px) {
-  .pv-cheat { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 70vh; padding: 10px; }
+  .pv-cheat { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(70 * var(--vh)); padding: 10px; }
   .pv-cheat-table { font-size: 12px; }
   .pv-cheat-table th, .pv-cheat-table td { padding: 4px 3px; }
   .pv-cheat-table th.num { white-space: normal; }
@@ -471,27 +471,27 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-no-top .pv-table { flex: none; }
 .pv-no-top .pv-main { justify-content: space-between; }
 @media (min-width: 900px) {
-  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 6.6vh, 84px); width: auto; aspect-ratio: .76; }
-  .pv-body .pv-no-top { --cw: clamp(70px, 10vh, 118px); }
-  .pv-no-top .pv-hand { --cw: clamp(96px, 14vh, 150px); }
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, calc(6.6 * var(--vh)), 84px); width: auto; aspect-ratio: .76; }
+  .pv-body .pv-no-top { --cw: clamp(70px, calc(10 * var(--vh)), 118px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, calc(14 * var(--vh)), 150px); }
 }
 /* iPad upright and other mid-width screens: larger than phones */
 @media (min-width: 700px) and (max-width: 899px) {
   .pv-body .pv-no-top { --cw: 76px; }
   .pv-no-top .pv-hand { --cw: 104px; justify-content: center; }
-  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(36px, 4.4vh, 60px); width: auto; aspect-ratio: .76; }
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(36px, calc(4.4 * var(--vh)), 60px); width: auto; aspect-ratio: .76; }
   .pv-no-top .pv-opp { flex: 1 1 220px; }
 }
 @media (min-width: 900px) {
-  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 8vh, 90px); }
-  .pv-body .pv-no-top { --cw: clamp(70px, 12vh, 124px); }
-  .pv-no-top .pv-hand { --cw: clamp(96px, 16vh, 160px); }
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, calc(8 * var(--vh)), 90px); }
+  .pv-body .pv-no-top { --cw: clamp(70px, calc(12 * var(--vh)), 124px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, calc(16 * var(--vh)), 160px); }
 }
 @media (min-width: 900px) {
-  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, 6.8vh, 76px); }
+  .pv-no-top.pv .pv-opp .pv-sets.compact .pv-chipcard.thumb { height: clamp(40px, calc(6.8 * var(--vh)), 76px); }
   .pv-no-top .pv-opp .pv-sets.compact { gap: 6px; }
-  .pv-body .pv-no-top { --cw: clamp(70px, 11.5vh, 124px); }
-  .pv-no-top .pv-hand { --cw: clamp(96px, 14vh, 150px); }
+  .pv-body .pv-no-top { --cw: clamp(70px, calc(11.5 * var(--vh)), 124px); }
+  .pv-no-top .pv-hand { --cw: clamp(96px, calc(14 * var(--vh)), 150px); }
   .pv-no-top .pv-hand:not(.many) .pv-card + .pv-card { margin-left: calc(var(--cw) * clamp(-0.6, 0.45 - var(--n, 4) * 0.13, -0.06)); }
 }
 
@@ -801,7 +801,7 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 
 /* ---------- quick rules (set games): actions by type, then scoring ---------- */
 .pv-qr { font-size: 14px; }
-.pv-qr.brief { max-height: 46vh; overflow: auto; padding-right: 6px; }
+.pv-qr.brief { max-height: calc(46 * var(--vh)); overflow: auto; padding-right: 6px; }
 .pv-qr-lead { margin: 0 0 6px; line-height: 1.45; }
 .pv-qr-sec { margin-top: 12px; }
 .pv-qr-sec > h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #7a5a33; border-bottom: 1px solid rgba(0,0,0,.12); padding-bottom: 3px; }
@@ -820,10 +820,10 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-qr-full, .pv-qr-more { margin-top: 12px; }
 .pv-qr-full > summary, .pv-qr-more > summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
 .pv-qr-full .pv-rules { margin-top: 4px; }
-.pv-rules-body { padding: 4px 18px 14px; max-height: calc(100vh - 260px); overflow: auto; }
+.pv-rules-body { padding: 4px 18px 14px; max-height: calc(calc(100 * var(--vh)) - 260px); overflow: auto; }
 .pv-rules-modal .modal { width: min(720px, calc(100vw - 24px)); }
 @media (max-width: 520px) {
-  .pv-rules-body { padding: 2px 12px 12px; max-height: calc(100vh - 220px); }
+  .pv-rules-body { padding: 2px 12px 12px; max-height: calc(calc(100 * var(--vh)) - 220px); }
   .pv-qr-acts { grid-template-columns: 1fr; }
 }
 .pv-me-face .pv-chipcard { width: 26px; height: 35px; }
@@ -1140,3 +1140,37 @@ body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
   .pv-move-head { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .pv-move { animation: none; } }
+
+/* ---------- full screen: tablets, and the Home Screen app (no browser bar) */
+/* vh above is the height you can see: Safari's own vh is the height with its
+   bars hidden, which pushed the bottom of the table off the screen. */
+:root { --vh: 1vh; }
+@supports (height: 1dvh) { :root { --vh: 1dvh; } }
+html.pv-html, .pv-body { overscroll-behavior: none; }
+.pv-body { -webkit-tap-highlight-color: transparent; }
+/* The Home Screen app runs under the status bar (and a notch or rounded corners). */
+.pv-welcome { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.pv-burger { top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
+.pv-burger-menu { top: calc(58px + env(safe-area-inset-top)); }
+.pv-move { top: calc(72px + env(safe-area-inset-top)); }
+/* The game on a tablet or larger screen fits the screen exactly: no page
+   scrolling, no bounce, no pinch or double-tap zoom on the table. As the table
+   fills up, it is drawn a little smaller (--fit, set in player.js) rather than
+   running off the bottom. */
+body.pv-fit { overflow: hidden; position: fixed; inset: 0; }
+body.pv-fit .pv { position: fixed; top: 0; left: 0; min-height: 0;
+  width: calc(100vw / var(--fit, 1)); height: calc(100 * var(--vh) / var(--fit, 1));
+  transform: scale(var(--fit, 1)); transform-origin: 0 0; overflow: hidden auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: pan-x pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+body.pv-fit .pv-feed { max-height: calc(100 * var(--vh) / var(--fit, 1)); }
+@media (max-width: 700px) { .pv-move { top: calc(56px + env(safe-area-inset-top)); } }
+/* ---------- joining by code, pasting a link, offline */
+.pv-paste-row { display: flex; gap: 8px; align-items: center; }
+.pv-paste-row input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; }
+.pv-paste-link { width: 100%; }
+.pv-join-code { text-transform: uppercase; letter-spacing: .06em; max-width: 180px; }
+.pv-join-box summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.pv-join-box .pv-paste-row { margin-top: 8px; }
+.pv-offline-note { margin: 0; padding: 8px 12px; border-radius: 10px; background: #eef1f8; color: #283048; font-size: 14px; }
+.pv-body .reload-bar { padding-top: max(8px, env(safe-area-inset-top)); }
