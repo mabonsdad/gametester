@@ -145,6 +145,7 @@ def main():
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
     mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     start_rooms(args.port + 1)
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Card Game Test Bench on http://{args.host}:{args.port}  (data: {storage.store.describe()})")

@@ -22,6 +22,7 @@ import { applyTheme, themeOf } from './themes.js';
 import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
 import { markTourSeen, setsTourPages, showTour, tourKey, tourSeen } from './tour.js';
+import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -95,9 +96,14 @@ const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? 'face
 // ================================================================ boot
 async function boot() {
   const hash = location.hash.replace(/^#/, '');
-  const token = (hash.match(/(?:^|&)s=([\w-]+)/) || [])[1];
+  let token = (hash.match(/(?:^|&)s=([\w-]+)/) || [])[1];
   const pid = (hash.match(/(?:^|&)p=([\w-]+)/) || [])[1];
   const code = (hash.match(/(?:^|&)room=([A-Z]{2,5}-\d{4})/) || [])[1];
+  // Opened with no link (the Home Screen app can lose it): the last game link.
+  if (!token && !pid && !code && lastLink()) {
+    token = lastLink();
+    history.replaceState(null, '', `#s=${token}${hash ? `&${hash}` : ''}`);
+  }
   await api.init();
   if (code) return openRoom(code);
   try {
@@ -109,10 +115,12 @@ async function boot() {
       const ai = api.serverInfo()?.ai || {};
       providers = ['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean);
     } else {
-      return message('No game selected', h('p', {}, 'Open this page from a project in the test bench, or from a share link.'));
+      return message('No game selected', h('div', {}, h('p', {}, 'Open this page from a game link (or a project in the test bench), or paste a game link or room code here.'), pasteLink()));
     }
   } catch (e) {
-    return message('This game is not available', h('p', {}, e.message));
+    return message('This game is not available', h('div', {},
+      h('p', {}, isOnline() ? e.message : 'You are offline, and this game has not been opened on this device before. Open it once while online and it will work offline after that.'),
+      pasteLink()));
   }
   document.title = base.name;
   theme = applyTheme(base);
@@ -127,8 +135,53 @@ async function loadSharedGame(token) {
   base = sharedImages(normalizeProject(r.project), token);
   shareInfo = r.share;
   providers = r.share.providers?.length ? r.share.providers : ['random'];
-  roomsOn = await rooms.available();
+  rememberLink(token);
+  // (The game's rules and high scores were fetched before the service worker
+  // first took charge: it fetches them again to keep them.)
+  keepForOffline(r.project, [`api/play/${token}`, `api/play/${token}/scores`]);
+  sendOfflineGames();
+  roomsOn = isOnline() && await rooms.available();
 }
+
+// Join a friend's online game by its room code (a link opens in Safari, not
+// in the Home Screen app).
+function joinByCode() {
+  const input = h('input', { type: 'text', class: 'pv-join-code', placeholder: 'ABCD-1234', maxlength: 12, 'aria-label': 'Room code', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false' });
+  const note = h('small', { class: 'pv-seat-problem', role: 'status' });
+  const go = () => {
+    const l = parseLink(input.value);
+    if (!l?.room) { note.textContent = 'Type the room code your friend sent, like ABCD-1234.'; return; }
+    location.hash = `room=${l.room}`;
+    location.reload();
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return h('details', { class: 'pv-join-box' }, h('summary', {}, '👥 Join a friend\'s game'),
+    h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn', onclick: go }, 'Join')), note);
+}
+
+// A box to paste a game link or room code into (the Home Screen app has no
+// address bar).
+function pasteLink() {
+  const input = h('input', { type: 'text', class: 'pv-paste-link', placeholder: 'Game link or room code', 'aria-label': 'Game link or room code', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const note = h('p', { class: 'pv-seat-problem', role: 'status' });
+  const go = () => {
+    const l = parseLink(input.value);
+    if (!l) { note.textContent = 'That does not look like a game link or a room code (like ABCD-1234).'; return; }
+    location.hash = l.room ? `room=${l.room}` : `s=${l.token}`;
+    location.reload();
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return h('div', { class: 'pv-paste' }, h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn primary', onclick: go }, 'Open')), note);
+}
+
+// Games saved while offline go to the server once it can be reached.
+async function sendOfflineGames() {
+  const token = api.shareToken();
+  if (!token || !base) return;
+  const n = await flushSaves(token, (s) => api.saveSession(base.id, s));
+  if (n) saveFailed = false;
+}
+window.addEventListener('online', () => sendOfflineGames());
 
 // Card images come through the link's own media route.
 function sharedImages(project, token) {
@@ -319,7 +372,9 @@ function welcome() {
         variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
           h('div', { class: 'pv-form' }, variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)))) : null,
         problem,
-        h('div', { class: 'pv-start-row' }, startBtn, startNote)),
+        h('div', { class: 'pv-start-row' }, startBtn, startNote),
+        shareInfo && !isOnline() ? h('p', { class: 'pv-offline-note' }, '📴 You are offline. Play against the bots: your games are saved when you are back online.') : null,
+        canOnline ? joinByCode() : null),
       shareInfo ? highScores() : null,
       shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
   drawSeats();
@@ -858,8 +913,15 @@ function save(now = false) {
     session.state = st;
     // A finished game through a share link: its people's scores go on the link's high score table.
     if (shareInfo && st?.status === 'ended') session.scores = scoreEntries(game, st, { sid: session.id, via: 'solo' });
-    try { await api.saveSession(base.id, session); } catch (e) {
-      if (!saveFailed) toast(`Could not save this game: ${e.message}`, 'warn', 6000);
+    try {
+      await api.saveSession(base.id, session);
+      if (shareInfo) dropQueued(api.shareToken(), session.id);
+    } catch (e) {
+      // Offline (or the server out of reach): kept on this device and sent later.
+      const kept = shareInfo && (!isOnline() || e instanceof TypeError) && queueSave(api.shareToken(), { ...session, updated: Date.now() });
+      if (kept) {
+        if (!saveFailed) toast('Offline: this game is kept on this device and saved when you are back online.', 'info', 5000);
+      } else if (!saveFailed) toast(`Could not save this game: ${e.message}`, 'warn', 6000);
       saveFailed = true;
     }
   };
@@ -2810,5 +2872,7 @@ document.addEventListener('keydown', (e) => {
 // "&debug=1" in the address exposes the game for automated tests.
 if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, legal: () => legalMoves(game, st, HUMAN) };
 
+watchFit(app);
+registerOffline();
 boot();
 watchVersion(() => showReloadBar('A new version of this game has been published - reload to use it.'));
