@@ -103,6 +103,5 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   assert.match(page, /Defend: Defender \+ Villager/);
   const can = cardUnlockPage(withoutCards(ww(), ['sister', 'hunter']), ww().cards.find((c) => c.id === 'cannibal'), { title: 'x', intro: 'y' });
   assert.match(words(can), /Cannibal: worth 8\. Feast: Cannibal \+ 5 × Villager/);
-  const pics = (pg) => [...(pg.art?.querySelectorAll?.('[data-card], .card') || [])].length;
-  assert.ok(pics(can) >= 2, 'the card and a set it makes');
+  assert.equal(can.art.children.filter(Boolean).length, 2, 'the card, and a set it makes');
 });

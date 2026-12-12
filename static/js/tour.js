@@ -1046,7 +1046,7 @@ export function cardUnlockPage(project, card, { title, intro }) {
         h('small', {}, `${ex.cb.label}${ex.pts ? `: ${ex.pts} points` : ''}`)) : null),
     text: [
       P(intro),
-      P(B(`${card.name}: `), value, '.'),
+      P(B(`${card.name}: `), `${value}.`),
       sets.length ? h('ul', { class: 'pv-tour-spirit-list' }, sets.map((x) => h('li', {}, B(`${x.cb.label}: `),
         x.ids.map((id) => byId[id].name).reduce((a, n) => { const last = a[a.length - 1]; if (last && last.n === n) last.k += 1; else a.push({ n, k: 1 }); return a; }, [])
           .map(({ n, k }) => (k > 1 ? `${k} × ${n}` : n)).join(' + ')))) : null,
