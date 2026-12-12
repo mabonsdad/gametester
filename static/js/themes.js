@@ -17,7 +17,7 @@ export const THEMES = {
   werewolf: {
     label: 'Werewolf village (moonlit night)',
     logo: '🐺',
-    opponents: [['Old Mara', '🧓'], ['Tobin', '🧔'], ['Elsie', '👩‍🌾'], ['Constable Vey', '💂'], ['Brother Ash', '🧙‍♂️']],
+    opponents: [['Charlie', '🧓'], ['Artemis', '🧔'], ['Sabrina', '👩‍🌾'], ['Constable Vey', '💂'], ['Brother Ash', '🧙‍♂️']],
     feedTitle: 'Village chronicle',
     feedShort: 'Chronicle',
     start: 'Enter the village 🌕',
