@@ -954,14 +954,15 @@ function catchUp(from, quiet = false) {
     else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 You completed ${player(st, e.data.victim).name}'s ${e.data.combo} and took it!${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
     else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${player(st, e.actor).name} completed your ${e.data.combo} and took it!`, 'warn', 4000);
     else if (!quiet && e.type === 'play' && e.actor === HUMAN && e.data?.gain > 0) toast(e.data.combo ? `🎉 ${e.data.combo} complete! +${e.data.gain}` : `🎉 Your sets improved: +${e.data.gain}`, 'win', 3000);
-    else if (!quiet && e.type === 'final') toast(`🌕 ${e.text}`, 'info', 7000);
+    else if (!quiet && e.type === 'final') toast(`🌕 ${e.text}`, 'moon', 7000);
   }
   if (!quiet) celebrate();
   // A turn another player has just finished pops up (a bot's turn in a local
   // game waits for it in advance()).
   if (!quiet && !(running && !room)) {
     const done = touched.filter((pid) => pid !== HUMAN && (st.status !== 'playing' || activePlayer(st).id !== pid));
-    if (done.length) flashMove(done.at(-1));
+    if (done.length && flashOnPanels()) done.forEach((pid) => flashMove(pid));
+    else if (done.length) flashMove(done.at(-1));
   }
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1030,11 +1031,11 @@ function closeMove() {
   document.removeEventListener('pointerdown', outsideMove, true);
 }
 function outsideMove(e) { if (moveBox && !moveBox.contains(e.target)) closeMove(); }
-function showMove(pid, { ms = 0 } = {}) {
-  closeMove();
+// What a player did on their last turn: each action with its cards, and how
+// Day points changed.
+function moveParts(pid) {
   const p = player(st, pid);
   const m = moves[pid];
-  if (!p) return;
   const pw = playerPower(game, st, pid);
   const dz = setsCfg(game).zones.find((z) => !z.secret);
   const dayName = dz ? [theme?.symbols?.[dz.zone], zoneDef(game, dz.zone)?.name.replace(/ sets$/i, '')].filter(Boolean).join(' ') : 'Day';
@@ -1045,6 +1046,17 @@ function showMove(pid, { ms = 0 } = {}) {
     return h('span', { class: `pv-move-pts ${d > 0 ? 'up' : d < 0 ? 'down' : ''}` },
       `${who ? `${who} ` : ''}${dayName} `, d ? [`${v.was} → ${v.now}`, h('b', {}, d > 0 ? ` +${d}` : ` ${d}`)] : `${v.now} pts, no change`);
   })) : null;
+  const steps = m?.steps.length ? h('ol', { class: 'pv-move-steps' }, m.steps.map((x) => h('li', {},
+    x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 38 }) : cardBack(game, { size: 38 }); })) : null,
+    h('span', { class: 'pv-move-text' }, x.text))))
+    : h('p', { class: 'pv-move-none' }, 'No moves yet this game.');
+  return { p, m, pw, dayRow, steps };
+}
+
+function showMove(pid, { ms = 0 } = {}) {
+  closeMove();
+  if (!player(st, pid)) return;
+  const { p, m, pw, dayRow, steps } = moveParts(pid);
   moveBox = h('div', { class: 'pv-move', role: 'status', 'aria-live': 'polite', onclick: () => closeMove() },
     // Compact, so it hides little of the table: one header line (who, spirit,
     // round, the Day change), then one row per action, its cards beside the text.
@@ -1053,17 +1065,51 @@ function showMove(pid, { ms = 0 } = {}) {
       h('div', { class: 'pv-move-who' }, h('b', {}, p.name), h('small', {}, [pw?.name, `round ${Math.ceil((m?.turn || 0) / st.players.length) || 1}`].filter(Boolean).join(' · '))),
       dayRow,
       h('button', { class: 'pv-move-x', 'aria-label': 'Close', onclick: () => closeMove() }, '✕')),
-    m?.steps.length ? h('ol', { class: 'pv-move-steps' }, m.steps.map((x) => h('li', {},
-      x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 38 }) : cardBack(game, { size: 38 }); })) : null,
-      h('span', { class: 'pv-move-text' }, x.text))))
-      : h('p', { class: 'pv-move-none' }, 'No moves yet this game.'));
+    steps);
   document.body.append(moveBox);
   setTimeout(() => document.addEventListener('pointerdown', outsideMove, true));
   if (ms) moveTimer = setTimeout(closeMove, ms);
 }
-// After a bot's (or another person's) turn: shown for a moment.
+// After a bot's (or another person's) turn: shown for a moment. On a tablet or
+// larger screen it lies over that player's own Day and Night sets, so the next
+// player need not wait for it: each player's shows in their own panel, several
+// at once. On a phone it pops up in the middle and play waits for it.
 const FLASH_MS = 2400;
-function flashMove(pid) { if (moves[pid]?.steps.length) showMove(pid, { ms: FLASH_MS * Math.max(SPEED, 0.3) }); }
+const flashOnPanels = () => window.innerWidth >= 700;
+const oppFlash = {}; // pid -> { at, until }
+let flashTimer = 0;
+function flashMove(pid, ms = FLASH_MS * Math.max(SPEED, 0.3)) {
+  if (!moves[pid]?.steps.length) return;
+  if (!flashOnPanels()) return showMove(pid, { ms });
+  const now = Date.now();
+  oppFlash[pid] = { at: now, until: now + ms };
+  closeMove();
+  render();
+  scheduleFlashes();
+}
+// Redraw as each one starts to fade, and when it has gone.
+function scheduleFlashes() {
+  clearTimeout(flashTimer);
+  const now = Date.now();
+  const next = Object.values(oppFlash).flatMap((f) => [f.until - 350, f.until]).filter((t) => t > now).sort((a, b) => a - b)[0];
+  for (const [pid, f] of Object.entries(oppFlash)) if (f.until <= now) delete oppFlash[pid];
+  if (next) flashTimer = setTimeout(() => { scheduleFlashes(); render(); }, next - now + 10);
+}
+function dropFlash(pid) { delete oppFlash[pid]; scheduleFlashes(); render(); }
+
+// Over an opponent's sets: their last turn (tap it to put it away).
+function panelMove(pid) {
+  const f = oppFlash[pid];
+  const now = Date.now();
+  if (!f || f.until <= now || !moves[pid]) return null;
+  const { m, dayRow, steps } = moveParts(pid);
+  const round = Math.ceil((m?.turn || 0) / st.players.length) || 1;
+  return h('div', {
+    class: `pv-opp-move ${now - f.at < 300 ? 'fresh' : ''} ${f.until - now <= 360 ? 'leaving' : ''}`,
+    role: 'status', 'aria-live': 'polite', title: 'Tap to put away',
+    onclick: (e) => { e.stopPropagation(); dropFlash(pid); },
+  }, h('div', { class: 'pv-opp-move-head' }, h('small', {}, `Their turn · round ${round}`), dayRow), steps);
+}
 
 // "their Day sets" -> "their ☀️": the theme's symbols for zones, to keep messages short.
 function symbolize(text) {
@@ -1139,7 +1185,8 @@ async function advance() {
       // Set games: what they did pops up, and the next player waits for it.
       if (isSets(game) && moves[p.id]?.turn === turnNo && moves[p.id].steps.length) {
         flashMove(p.id);
-        await wait(FLASH_MS);
+        // (On a phone it covers the table, so the next player waits for it.)
+        if (!flashOnPanels()) await wait(FLASH_MS);
       }
       if (st.catchable?.pid === HUMAN) await aiMayCatchHuman();
       await wait(250);
@@ -1451,7 +1498,7 @@ function opponent(p, winners) {
     : sets ? (usesHoods(game) ? h('span', { class: 'pv-opp-face' }, hoodChip(game, p.seat)) : null) : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
   const said = bubbles[p.id] || '';
   const last = sets ? { role: 'button', tabindex: '0', title: `${p.name}'s last turn`, 'aria-label': `Show ${p.name}'s last turn`,
-    onclick: () => showMove(p.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showMove(p.id); } } } : {};
+    onclick: () => lastMove(p.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); lastMove(p.id); } } } : {};
   return h('div', { class: `pv-opp ${active ? 'turn' : ''} ${thinking === p.id ? 'thinking' : ''} ${partner ? 'partner' : ''}` },
     h('div', { class: `pv-opp-head ${sets ? 'pv-opp-last' : ''}`, ...last },
       face,
@@ -1471,7 +1518,13 @@ function opponent(p, winners) {
     sets ? null : h('div', { class: `pv-opp-said ${said ? '' : 'empty'}`, title: said, 'aria-live': 'polite' },
       thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : said.split(/(\+\d+)/).map((x, i) => (i % 2 ? h('b', { class: 'pv-gain' }, x) : x))),
     chips.length ? h('div', { class: 'pv-chips' }, chips) : null,
-    isSets(game) && st.hand ? oppSets(p) : null);
+    isSets(game) && st.hand ? h('div', { class: 'pv-opp-body' }, oppSets(p), panelMove(p.id)) : null);
+}
+// Their last turn, on request: over their sets (a while longer), or popped up.
+function lastMove(pid) {
+  if (!flashOnPanels() || !moves[pid]?.steps.length) return showMove(pid);
+  if (oppFlash[pid]) return dropFlash(pid);
+  flashMove(pid, 6000);
 }
 
 // ---------------------------------------------------------------- set collection
@@ -1848,7 +1901,9 @@ function zoneView(zid) {
   const label = isSets(game) && (drawPile || market || discard) ? null : h('div', { class: 'pv-zone-label' }, z.name, def.layout === 'stack' ? h('span', { class: 'pv-count' }, z.cards.length) : null);
   const extra = isShedding(game) && H && zid === automation(game).shedding.discardZone && H.colour
     ? h('div', { class: 'colour-chip', style: { background: colourHex(H.colour) } }, `Colour: ${H.colour}`) : null;
-  return h('div', { class: `pv-zone pv-zone-def-${z.defId} layout-${def.layout || 'spread'} ${trickZone ? 'trick' : ''} ${role}`, dataset: { zone: zid } },
+  // While others play, the cards to draw from are dimmed (and can't be dragged).
+  const waiting = (drawPile || market) && isSets(game) && st.status === 'playing' && !myTurn();
+  return h('div', { class: `pv-zone pv-zone-def-${z.defId} layout-${def.layout || 'spread'} ${trickZone ? 'trick' : ''} ${role} ${waiting ? 'pv-wait' : ''}`, dataset: { zone: zid }, title: waiting ? 'Wait for your turn to take a card' : undefined },
     label,
     h('div', { class: 'pv-zone-cards' }, body), extra);
 }
@@ -1971,7 +2026,7 @@ function myArea() {
       mySets(),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
-        myTurn() && lm?.lastTurn && !lm.discarding ? h('div', { class: 'pv-alert pv-last' }, h('b', {}, '🌕 Your last turn!'), ' The deck is empty - after this, the Night sets are revealed.') : null,
+        myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', 'Your last turn!', 'The deck is empty. After this turn, the Night sets are revealed.') : null,
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null,
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
@@ -2074,9 +2129,16 @@ function discardHelp(n, lm) {
 function lastTurnWarning(risk) {
   const cards = `${risk.left} card${risk.left === 1 ? '' : 's'}`;
   const when = setsCfg(game).endWhenEmpty === 'now' ? 'the game ends as soon as it runs out' : 'when it runs out, the game ends at the end of this round';
-  return h('div', { class: `pv-alert pv-last pv-risk ${risk.level}` },
-    h('b', {}, risk.level === 'likely' ? '🌖 Probably your last turn!' : '🌗 This could be your last turn.'),
-    ` Only ${cards} left in the deck, and ${when}.`);
+  return risk.level === 'likely'
+    ? lastTurnNote('likely', '🌖', 'Probably your last turn', `Only ${cards} left in the deck, and ${when}.`)
+    : lastTurnNote('possible', '🌗', 'This could be your last turn', `Only ${cards} left in the deck, and ${when}.`);
+}
+
+// The end-of-game notes: a moon, a heading and a line of detail.
+function lastTurnNote(level, moon, title, detail) {
+  return h('div', { class: `pv-alert pv-last ${level}`, role: 'status' },
+    h('span', { class: 'pv-last-moon', 'aria-hidden': 'true' }, moon),
+    h('span', { class: 'pv-last-text' }, h('b', {}, title), h('span', {}, detail)));
 }
 
 // Below the hand: whose turn it is; on your turn, the actions left, what you
@@ -2594,6 +2656,7 @@ function dragMove(e) {
   }
   if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
   drag.moved = true;
+  clearPeek();
   const r = drag.el.getBoundingClientRect();
   drag.ghost = drag.el.cloneNode(true);
   drag.ghost.classList.add('pv-ghost');
@@ -2638,6 +2701,56 @@ function dragFrame() {
   showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${over.option.label}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
   drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
 }
+
+// ---------------------------------------------------------------- peeking at your sets
+// With a mouse, the card under the pointer in one of your own sets comes to the
+// top, larger, so a card in a stack can be read. It lets the pointer through,
+// so moving down a stack shows each card in turn; it stays on the screen.
+// Not while dragging (the sets spread out for a drop then).
+const PEEK = 1.7;
+let peekEl = null;
+let peekRect = null; // where the peeked card sits in its stack
+function clearPeek() {
+  if (!peekEl) return;
+  peekEl.classList.remove('pv-peek');
+  peekEl.style.removeProperty('--peek-t');
+  peekEl = null;
+  peekRect = null;
+}
+// The card whose visible part is under the point: in a stack, later cards lie
+// over earlier ones. (The peeked card lets the pointer through, so this goes
+// by where each card sits, not by what the pointer hits.)
+function stackCardAt(x, y) {
+  const under = document.elementsFromPoint(x, y);
+  const box = under.map((el) => el.closest?.('.pv-me .pv-my-zone .pv-tg-cards')).find(Boolean);
+  if (!box || box.closest('.pv-spread')) return null;
+  const inside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const cards = [...box.children].filter((c) => c.classList.contains('card'));
+  for (let i = cards.length - 1; i >= 0; i--) if (inside(cards[i] === peekEl ? peekRect : cards[i].getBoundingClientRect())) return cards[i];
+  return null;
+}
+function peekAt(e) {
+  if (e.pointerType !== 'mouse' || drag || !st || document.body.classList.contains('pv-dragging')) return clearPeek();
+  if (peekEl && !peekEl.isConnected) { peekEl = null; peekRect = null; }
+  const card = stackCardAt(e.clientX, e.clientY);
+  if (card === peekEl) return;
+  clearPeek();
+  if (!card) return;
+  const r = card.getBoundingClientRect();
+  peekRect = r;
+  const fit = Number(app.querySelector('.pv')?.style.getPropertyValue('--fit')) || 1;
+  const w = r.width * PEEK;
+  const ht = r.height * PEEK;
+  // Centred over the card, its top a little above the card's; kept on screen.
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  const top = Math.max(8, Math.min(window.innerHeight - ht - 8, r.top - r.height * 0.15));
+  card.style.setProperty('--peek-t', `translate(${(left - r.left) / fit}px, ${(top - r.top) / fit}px) scale(${PEEK})`);
+  card.classList.add('pv-peek');
+  peekEl = card;
+}
+document.addEventListener('pointermove', peekAt, { passive: true });
+document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') clearPeek(); }, true);
+window.addEventListener('blur', clearPeek);
 
 // After a drop the pointer rests on the hand: no card lifts until it moves on.
 function holdHover(x, y) {

@@ -538,7 +538,6 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 /* The last turns, once the deck is empty */
 .pv-whose.last { background: #b3261e; color: #fff; }
 .pv-whose.me.last { background: #f2c14e; color: #2b2100; box-shadow: 0 0 0 2px #b3261e; }
-.pv-alert.pv-last { border-color: #e9c46a; }
 /* The spirit reminder: one column, yours first */
 .pv-spirit-list.one { grid-template-columns: 1fr; }
 .pv-spirit-row.mine { padding: 6px 8px; border-radius: 8px; background: rgba(242,193,78,.14); }
@@ -674,7 +673,6 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-room-code { font-size: 24px; }
   .pv-room-actions .btn { flex: 1; }
 }
-.pv-alert.pv-risk.possible { background: #fff8e6; color: #4a3500; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
 
 /* ---------- opponents: spirit card as the face, their last move inside the panel ---------- */
 .pv-opp-face { flex: none; padding: 0; border: none; background: none; cursor: pointer; border-radius: 6px; line-height: 0; }
@@ -1174,3 +1172,50 @@ body.pv-fit .pv-feed { max-height: calc(100 * var(--vh) / var(--fit, 1)); }
 .pv-join-box .pv-paste-row { margin-top: 8px; }
 .pv-offline-note { margin: 0; padding: 8px 12px; border-radius: 10px; background: #eef1f8; color: #283048; font-size: 14px; }
 .pv-body .reload-bar { padding-top: max(8px, env(safe-area-inset-top)); }
+
+/* ---------- another player's turn, over their own sets (tablets and larger) */
+.pv-opp-body { position: relative; align-self: stretch; display: flex; flex-direction: column; flex: 1; }
+.pv-opp-move { position: absolute; left: -4px; right: -4px; top: -2px; min-height: calc(100% + 4px); z-index: 6; cursor: pointer;
+  display: flex; flex-direction: column; gap: 4px; padding: 6px 9px 7px; border-radius: 12px;
+  background: linear-gradient(170deg, rgba(30,34,68,.97), rgba(12,15,34,.97)); color: #f5efe0;
+  border: 1px solid rgba(242,193,78,.6); box-shadow: 0 10px 26px rgba(0,0,0,.55); }
+.pv-opp-move.fresh { animation: pv-opp-move-in .28s cubic-bezier(.3,.7,.3,1); }
+.pv-opp-move.leaving { animation: pv-opp-move-out .35s ease-in forwards; }
+@keyframes pv-opp-move-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+@keyframes pv-opp-move-out { to { opacity: 0; transform: translateY(-4px); } }
+.pv-opp-move-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.pv-opp-move-head small { opacity: .7; font-size: 11.5px; letter-spacing: .02em; }
+.pv-opp-move .pv-move-day { gap: 3px; }
+.pv-opp-move .pv-move-pts { font-size: 11.5px; padding: 1px 6px; }
+.pv-opp-move .pv-move-steps li { gap: 6px; padding-top: 3px; }
+.pv-opp-move .pv-move-text { font-size: 12.5px; line-height: 1.2; }
+.pv-opp-move .pv-move-cards .card { --cw: 32px !important; }
+/* Out of the way while you drag a card (you may drop it on their sets). */
+body.pv-dragging .pv-opp-move { opacity: 0; pointer-events: none; transition: opacity .15s; }
+@media (prefers-reduced-motion: reduce) { .pv-opp-move.fresh, .pv-opp-move.leaving { animation: none; } }
+
+/* ---------- not your turn: the cards to draw from are dimmed */
+.pv-zone.pv-wait .card, .pv-zone.pv-wait .pv-pile-count { filter: brightness(.62) saturate(.7); transition: filter .35s; }
+.pv-zone.pv-wait .card { cursor: default; }
+
+/* ---------- peeking at a card in your own sets (mouse: see player.js peekAt) */
+.pv-me .pv-my-zone .pv-tg-cards > .card { transition: margin-left .15s ease, margin-top .15s ease, transform .12s ease-out, box-shadow .12s; }
+.pv-me .pv-my-zone .pv-tg-cards > .card.pv-peek { position: relative; z-index: 60; pointer-events: none; transform-origin: 0 0; transform: var(--peek-t);
+  box-shadow: 0 14px 34px rgba(0,0,0,.65), 0 0 0 2px rgba(242,193,78,.7); }
+body.pv-dragging .pv-peek { transform: none !important; }
+
+/* ---------- the last turns: moonlit notes, not warnings ---------- */
+.pv-alert.pv-last { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 10px; border-radius: 12px; font-size: 14px; line-height: 1.3;
+  color: #f5efe0; background: linear-gradient(170deg, rgba(30,34,68,.96), rgba(12,15,34,.96)); border: 1px solid rgba(242,193,78,.55);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 0 3px rgba(242,193,78,.08); }
+.pv-last-moon { flex: none; font-size: 26px; line-height: 1; filter: drop-shadow(0 0 8px rgba(255,228,150,.7)); }
+.pv-last-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pv-last-text b { color: #f2c14e; font-family: Georgia, 'Times New Roman', serif; font-size: 16px; letter-spacing: .02em; }
+.pv-last-text span { opacity: .85; }
+.pv-alert.pv-last.final { border-color: #f2c14e; box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 18px rgba(242,193,78,.35); animation: pv-in .25s ease-out, pv-moon-glow 2.4s ease-in-out .3s infinite; }
+.pv-alert.pv-last.final .pv-last-moon { font-size: 30px; }
+.pv-alert.pv-last.possible { border-color: rgba(242,193,78,.3); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.pv-alert.pv-last.possible b { color: #e8d8a8; }
+@keyframes pv-moon-glow { 50% { box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 26px rgba(242,193,78,.6); } }
+@media (prefers-reduced-motion: reduce) { .pv-alert.pv-last.final { animation: none; } }
+.toast.moon { background: linear-gradient(170deg, #1e2244, #0c0f22); color: #f5efe0; border: 1px solid rgba(242,193,78,.6); font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.5), 0 0 16px rgba(242,193,78,.25); }
