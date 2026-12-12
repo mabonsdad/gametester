@@ -14,13 +14,21 @@ export const UNLOCKS = {
   // Each step opens when its conditions are met (total wins; a win as each of
   // some spirits; more than some number of wins).
   steps: [
-    { id: 'defender', wins: 2, cards: ['defender'] },
+    { id: 'defender', wins: 2, cards: ['defender'], story: 'The Defender stands guard over the good folk of the village by day: lay one with a villager worth protecting.' },
     { id: 'cannibal', wins: 4, cards: ['cannibal'] },
     { id: 'spirits1', wins: 6, spirits: ['moon', 'fortune', 'hunger', 'panic'] },
     { id: 'sister', wins: 8, cards: ['sister'] },
     { id: 'hunter', wins: 10, cards: ['hunter'] },
     { id: 'spirits2', wins: 13, winAsEach: ['moon', 'fortune', 'hunger', 'panic'], spirits: ['courage', 'trust', 'power'] },
   ],
+  // Card art that names cards still to be earned has versions without them
+  // (the first whose cards are all left out is used).
+  art: {
+    defender: [
+      { without: ['sister', 'hunter'], image: 'img/weirdwolves/defender-early.webp' },
+      { without: ['hunter'], image: 'img/weirdwolves/defender-sister.webp' },
+    ],
+  },
 };
 
 const KEY = 'cgtb.progress';
@@ -125,7 +133,13 @@ export function markNewsShown(gameId, stepId) {
 // A copy of the project with these cards left out of the deck (count 0).
 export function withoutCards(project, ids) {
   if (!ids?.length) return project;
-  return { ...project, leftOut: [...ids], cards: project.cards.map((c) => (ids.includes(c.id) ? { ...c, count: 0 } : c)) };
+  // A card whose art names a left-out card swaps to art made without it.
+  const art = (c) => UNLOCKS.art[c.id]?.find((a) => a.without.every((id) => ids.includes(id)));
+  return {
+    ...project,
+    leftOut: [...ids],
+    cards: project.cards.map((c) => (ids.includes(c.id) ? { ...c, count: 0 } : art(c) ? { ...c, image: art(c).image } : c)),
+  };
 }
 
 // The number of wins before the first spirits (for the setup screen's note).
