@@ -18,9 +18,72 @@
   <link rel="icon" type="image/png" sizes="192x192" href="img/app/icon-192.png">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/player.css">
+  <!-- Every module at once, rather than one level of imports at a time. -->
+  <link rel="modulepreload" href="js/player.js">
+  <link rel="modulepreload" href="js/appshell.js">
+  <link rel="modulepreload" href="js/api.js">
+  <link rel="modulepreload" href="js/ai.js">
+  <link rel="modulepreload" href="js/engine.js">
+  <link rel="modulepreload" href="js/expr.js">
+  <link rel="modulepreload" href="js/highscores.js">
+  <link rel="modulepreload" href="js/model.js">
+  <link rel="modulepreload" href="js/roomapi.js">
+  <link rel="modulepreload" href="js/sets.js">
+  <link rel="modulepreload" href="js/themes.js">
+  <link rel="modulepreload" href="js/tour.js">
+  <link rel="modulepreload" href="js/turns.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/progress.js">
+  <link rel="modulepreload" href="js/version.js">
+  <!-- The loading screen, shown before any script or the game has arrived:
+       shuffling cards on the night sky. -->
+  <style>
+    .pv-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
+      background: #0b1026; color: #ece6d6; font-family: Georgia, 'Palatino Linotype', Palatino, serif; text-align: center; padding: 16px; }
+    body[class*="theme-"] .pv-boot { background: transparent; }
+    .pv-boot h1 { margin: 0; font-size: clamp(24px, 6vw, 40px); font-variant: small-caps; letter-spacing: .04em; min-height: 1.2em; }
+    .pv-boot-fan { position: relative; width: 220px; height: 130px; }
+    .pv-boot-card { position: absolute; left: 50%; top: 14px; width: 72px; height: 101px; margin-left: -36px; border-radius: 6px;
+      background: #1f2540 center / cover no-repeat; border: 2px solid #c9a96a; box-shadow: 0 8px 18px rgba(0, 0, 0, .55);
+      animation: pv-boot-shuffle 1.8s ease-in-out infinite; animation-delay: calc(var(--k) * -.36s); }
+    @keyframes pv-boot-shuffle {
+      0%, 100% { transform: translate(-58px, 0) rotate(-12deg); z-index: 1; }
+      25% { transform: translate(0, -16px) rotate(0deg); z-index: 5; }
+      50% { transform: translate(58px, 0) rotate(12deg); z-index: 3; }
+      75% { transform: translate(0, 10px) rotate(0deg); z-index: 0; }
+    }
+    .pv-boot p { margin: 0; font-size: 15px; opacity: .8; }
+    @media (prefers-reduced-motion: reduce) { .pv-boot-card { animation: none; transform: rotate(calc((var(--k) - 2) * 8deg)); } }
+  </style>
 </head>
 <body class="pv-body">
-  <main id="app"><div class="pv-load"><p class="pv-load-label">Loading…</p></div></main>
+  <main id="app"><div class="pv-boot" aria-busy="true">
+    <h1></h1>
+    <div class="pv-boot-fan" aria-hidden="true"><i class="pv-boot-card" style="--k:0"></i><i class="pv-boot-card" style="--k:1"></i><i class="pv-boot-card" style="--k:2"></i><i class="pv-boot-card" style="--k:3"></i><i class="pv-boot-card" style="--k:4"></i></div>
+    <p class="pv-load-label">Loading…</p>
+  </div></main>
+  <script>
+    // The last game's look (kept by player.js): its background, name and card
+    // back, so the loading screen is the game's own from the first moment.
+    (function () {
+      try {
+        if (/(^|[#&])p=/.test(location.hash)) return; // a test bench project
+        var look = JSON.parse(localStorage.getItem('cgtb.look') || 'null');
+        if (!look) return;
+        if (/^[\w-]+$/.test(look.theme || '')) {
+          document.body.classList.add('theme-' + look.theme);
+          var css = document.createElement('link');
+          css.id = 'pv-theme-css'; css.rel = 'stylesheet'; css.href = 'css/themes/' + look.theme + '.css';
+          document.head.appendChild(css);
+        }
+        if (look.name) { document.title = look.name; document.querySelector('.pv-boot h1').textContent = look.name; }
+        if (/^https?:[^"()\\]+$/.test(look.back || '')) {
+          var cards = document.querySelectorAll('.pv-boot-card');
+          for (var i = 0; i < cards.length; i++) cards[i].style.backgroundImage = 'url("' + look.back + '")';
+        }
+      } catch (e) { /* nothing kept */ }
+    })();
+  </script>
   <script type="module" src="js/player.js"></script>
 </body>
 </html>

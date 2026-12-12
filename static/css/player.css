@@ -881,6 +881,12 @@ body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
 .pv-hs-table tr.mine td { background: rgba(242,193,78,.28); font-weight: 700; }
 .pv-hs-table tr.pv-hs-gap td { text-align: center; opacity: .5; padding: 0; }
 .pv-hs-you { font-weight: 700; margin: 0 0 6px; }
+/* New bests, at the top of the results. */
+.pv-res-notices { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; }
+.pv-res .pv-res-notices { margin: 14px 16px 0; }
+.pv-res-notice { margin: 0; padding: 10px 14px; border-radius: 12px; font-weight: 700; font-size: 16px; color: #3b2a00;
+  background: linear-gradient(90deg, #ffe08a, #fff1c4); border: 1px solid #e0b84a; box-shadow: 0 2px 8px rgba(120, 80, 0, .18); animation: pv-in .35s ease-out both; }
+.pv-res-notice.top { background: linear-gradient(90deg, #ffd34d, #ffe9a6); }
 .pv-results-modal .pv-hs { margin: 16px 18px 12px; }
 @media (max-width: 600px) {
   .pv-hs-table .pv-hs-vs, .pv-hs-table .pv-hs-when { display: none; }
