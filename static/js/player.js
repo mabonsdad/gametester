@@ -21,9 +21,9 @@ import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeOf } from './themes.js';
 import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
-import { markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
+import { cardUnlockPage, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
-import { SPIRIT_TIERS, lockNote, markNewsShown, openSpirits, pendingNews, readProgress, recordResult, usesTiers } from './progress.js';
+import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -125,8 +125,39 @@ async function boot() {
   }
   document.title = base.name;
   theme = applyTheme(base);
+  await loadingTable(myDeck(base));
   welcome();
-  if (!tourSeen(tourKeyNow(), base)) openTour(base, 'first');
+  if (!tourSeen(tourKeyNow(), base)) openTour(myDeck(base), 'first');
+}
+
+// The first load: each card picture flies onto the table as it arrives, and
+// the setup screen (and the tour) wait until they are all in (or 12 s pass).
+async function loadingTable(project) {
+  const urls = [...new Set([project.cardBack?.image, ...project.cards.filter((c) => !(project.leftOut || []).includes(c.id)).map((c) => c.image)].filter(Boolean))];
+  if (!urls.length) return;
+  const fan = h('div', { class: 'pv-load-fan', style: { '--n': urls.length } });
+  const label = h('p', { class: 'pv-load-label' }, 'Shuffling the cards…');
+  app.replaceChildren(h('div', { class: 'pv-load' }, h('h1', {}, project.name), fan, label));
+  let done = 0;
+  let landed = 0;
+  const one = (url) => new Promise((resolve) => {
+    let img = warm.get(url);
+    if (!img) { img = new Image(); img.src = url; warm.set(url, img); }
+    const fin = (ok) => {
+      done += 1;
+      if (ok) {
+        const k = landed++;
+        fan.append(h('div', { class: 'pv-load-card', style: { '--k': k } }, h('img', { src: img.src, alt: '' })));
+        fan.style.setProperty('--n', landed);
+      }
+      label.textContent = done < urls.length ? `Shuffling the cards… ${done} of ${urls.length}` : 'Ready';
+      resolve();
+    };
+    (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; })).then(() => fin(true), () => fin(false));
+  });
+  await Promise.race([Promise.all(urls.map(one)), new Promise((r) => setTimeout(r, 12000))]);
+  // (Let the last card land.)
+  await new Promise((r) => setTimeout(r, matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 650));
 }
 
 // A share link's game (also how an online room's players get its rules and pictures).
@@ -197,40 +228,57 @@ function message(title, body) {
 }
 
 // ================================================================ welcome & options
-const COMMON_NOTE = 'You play as a common spirit, until you have proven yourself worthy by winning twice.';
+const COMMON_NOTE = `You play as a common spirit, until you have proven yourself worthy by winning ${SPIRIT_WINS} games.`;
+// "2 wins so far. Next: the Cannibal joins the deck after 4 wins."
 function winsSoFar() {
-  const need = SPIRIT_TIERS[0].commonWins;
-  const n = Math.min(readProgress(base.id).common, need);
-  return `${n} of ${need} wins so far`;
+  const n = totalWins(readProgress(base.id));
+  const next = nextUnlock(base.id, base);
+  return `${n} win${n === 1 ? '' : 's'} so far.${next ? ` Next: ${next}.` : ''}`;
 }
+// This player's deck: the game with the cards they have not earned yet left out.
+const myDeck = (project) => withoutCards(project, heldBack(base.id, base));
 
-// A finished game counts towards the spirits (progress.js); newly earned ones
-// are announced with a page of their cards and powers.
+// A finished game counts towards new cards and spirits (progress.js); each
+// one earned is announced with a page about it.
 function countResult(iWon) {
-  const spirits = isSets(base) ? setsCfg(base).powers?.list || [] : [];
-  if (!spirits.length || !st) return;
+  if (!st || !usesUnlocks(base)) return [];
   const key = `${room?.code || session?.id || 'local'}:${st.seed ?? ''}:${st.turn?.number ?? ''}`;
-  const news = recordResult(base.id, spirits, { won: iWon, spirit: st.powers?.[HUMAN], gameKey: key });
-  if (news.length) setTimeout(() => announceSpirits(news[0]), iWon ? 1600 : 400);
+  const news = recordResult(base.id, base, { won: iWon, spirit: st.powers?.[HUMAN], gameKey: key });
+  if (news.length) setTimeout(() => announceUnlocks(news), iWon ? 1600 : 400);
+  return news;
 }
 
-function announceSpirits(tier) {
+// One page per step earned (normally one; more if some were missed).
+function announceUnlocks(steps) {
+  if (!steps.length || document.querySelector('.pv-tour')) return;
   const spirits = setsCfg(base).powers?.list || [];
-  const t = SPIRIT_TIERS[tier];
-  if (!t || document.querySelector('.pv-tour')) return;
-  const list = t.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
   const name = (x) => x.name.replace(/ Spirit$/, '');
   const and = (xs) => xs.join(', ').replace(/, ([^,]*)$/, ' and $1');
-  const intro = tier === 0
-    ? 'You have proven yourself worthy: two wins as a common spirit. You can now play as a spirit, each with a power that bends the rules for its own sets.'
-    : `You have won as ${and(SPIRIT_TIERS[0].spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}. ${list.length === 3 ? 'Three' : list.length} more spirits join them.`;
-  tele('spiritsUnlocked', { tier, spirits: list.map((x) => x.id) });
+  const n = totalWins(readProgress(base.id));
+  // The deck as it is now (with these cards in), for the pages' examples.
+  const deck = myDeck(base);
+  const pages = steps.flatMap((step) => {
+    if (step.cards) {
+      return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
+        title: `New card: the ${card.name}`,
+        intro: `${step.wins} wins! The ${card.name} joins the deck.`,
+      }));
+    }
+    const list = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
+    const intro = step.winAsEach
+      ? `You have won as ${and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}, and won ${n} games. ${list.length === 3 ? 'Three' : list.length} more spirits join them.`
+      : `You have proven yourself worthy: ${step.wins} wins. You can now play as a spirit, each with a power that bends the rules for its own sets.`;
+    return [spiritUnlockPage(base, list, { title: step.winAsEach ? `New spirits: ${and(list.map(name))}` : 'You can now play as a Spirit', intro })];
+  });
+  if (!pages.length) return;
+  tele('unlocked', { steps: steps.map((x) => x.id) });
+  const spiritNews = steps.some((x) => x.spirits);
   showTour({
-    label: 'New spirits',
-    pages: [spiritUnlockPage(base, list, { title: tier === 0 ? 'You can now play as a Spirit' : `New spirits: ${and(list.map(name))}`, intro })],
-    finish: 'Choose my spirit',
+    label: spiritNews ? 'New spirits' : 'New card',
+    pages,
+    finish: spiritNews ? 'Choose my spirit' : 'Got it',
     tele,
-    onClose: () => markNewsShown(base.id, tier),
+    onClose: () => steps.forEach((x) => markNewsShown(base.id, x.id)),
   });
 }
 
@@ -246,8 +294,8 @@ function welcome() {
   // waiting room with a code to share.
   const typeOk = (t) => t && !t.hidden && (!t.needs || providers.includes(t.needs)) && (!t.online || canOnline);
   // Spirits are earned (see progress.js): until then a seat is a common spirit.
-  const unlocked = openSpirits(base.id, spirits);
-  const tiered = usesTiers(spirits) && unlocked.size < spirits.length;
+  const unlocked = openSpirits(base.id, base);
+  const tiered = usesUnlocks(base) && unlocked.size < spirits.length;
   const spiritOk = (id) => id === 'none' || (id === 'random' && unlocked.size > 0) || (unlocked.has(id) && spirits.some((x) => x.id === id));
   // The seats: who sits where (and with which spirit), from the last game if it still fits.
   const saved = choices?.seats || p.seats;
@@ -326,6 +374,9 @@ function welcome() {
       const kind = SEAT_TYPES.find((x) => x.id === seat.type);
       const pickSpirit = (id) => () => {
         if (id !== 'none' && id !== 'random') seats.forEach((y, j) => { if (j !== i && y.spirit === id) y.spirit = 'random'; }); // one of each spirit
+        // You as a spirit against common spirits is a lopsided game: the others
+        // become Random spirits (they can still be set back by hand).
+        if (seat.type === 'human' && id !== 'none') seats.forEach((y, j) => { if (j !== i && y.spirit === 'none') y.spirit = 'random'; });
         seat.spirit = id;
         open = null;
         drawSeats();
@@ -369,7 +420,7 @@ function welcome() {
               // A spirit not used with this few players (Foresight: 3 or more) can't be picked.
               const few = (Number(sp.minPlayers) || 0) > count() ? `Only with ${sp.minPlayers} or more players.` : '';
               // Nor one not earned yet.
-              const lock = unlocked.has(sp.id) ? '' : lockNote(base.id, spirits, sp.id) || 'Locked: keep winning to unlock it.';
+              const lock = unlocked.has(sp.id) ? '' : lockNote(base.id, base, sp.id) || 'Locked: keep winning to unlock it.';
               const why = lock || few;
               return h('button', {
                 type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''} ${why ? 'off' : ''} ${lock ? 'locked' : ''}`,
@@ -408,7 +459,7 @@ function welcome() {
     if (!nameIn.value.trim()) { problem.textContent = 'Type your name, so your friends know who you are.'; nameIn.focus(); return; }
     startBtn.disabled = true;
     try {
-      const res = await rooms.create({ shareToken: api.shareToken(), name: choices.name, seats: choices.seats.map(({ type, spirit }) => ({ type, spirit })), picks: choices.picks });
+      const res = await rooms.create({ shareToken: api.shareToken(), name: choices.name, seats: choices.seats.map(({ type, spirit }) => ({ type, spirit })), picks: choices.picks, leaveOut: heldBack(base.id, base) });
       roomSeat.set(res.code, { secret: res.secret, seat: res.seat });
       room = { code: res.code, secret: res.secret, seat: res.seat, version: 0 };
       roomHash(res.code);
@@ -422,12 +473,12 @@ function welcome() {
     h('div', { class: 'pv-panel wide pv-setup' },
       h('div', { class: 'pv-setup-head' },
         h('h1', {}, base.name),
-        h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'welcome') }, '? How to play')),
+        h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(myDeck(base), 'welcome') }, '? How to play')),
       h('div', { class: 'pv-form' },
         h('div', { class: 'field' },
           h('div', { class: 'pv-players-head' }, h('span', { class: 'field-label' }, 'Players'), countLabel,
             canOnline ? h('small', { class: 'pv-players-tip' }, 'Choose Friend for anyone playing on their own device.') : null),
-          spirits.length && !unlocked.size && usesTiers(spirits) ? h('p', { class: 'pv-common-note' }, h('span', { 'aria-hidden': 'true' }, '🔒 '), COMMON_NOTE, h('small', {}, ` (${winsSoFar()})`)) : null,
+          usesUnlocks(base) && heldBack(base.id, base).length + (spirits.length - unlocked.size) > 0 ? h('p', { class: 'pv-common-note' }, h('span', { 'aria-hidden': 'true' }, '🔒 '), unlocked.size ? '' : `${COMMON_NOTE} `, h('small', {}, winsSoFar())) : null,
           seatBox,
           teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
         variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
@@ -441,8 +492,8 @@ function welcome() {
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
   // Spirits earned but not announced yet (e.g. the results were closed at once).
-  const news = spirits.length ? pendingNews(base.id, spirits) : [];
-  if (news.length && !document.querySelector('.pv-tour')) setTimeout(() => announceSpirits(news[0]), 500);
+  const news = pendingNews(base.id, base);
+  if (news.length && !document.querySelector('.pv-tour')) setTimeout(() => announceUnlocks(news), 500);
 }
 
 // ================================================================ high scores (per share link)
@@ -898,7 +949,8 @@ function warmImages(project) {
 }
 
 function start() {
-  game = applyVariants(base, choices.picks);
+  // The cards this player has earned so far (progress.js).
+  game = myDeck(applyVariants(base, choices.picks));
   warmImages(game);
   // The seats in order, empty ones left out: player 1, 2, ... (you can be any of them).
   const live = choices.seats.filter((x) => x.type !== 'none').map((x) => ({ ...x }));
@@ -931,7 +983,7 @@ function start() {
     // Only the spirits this player has earned (progress.js), however the seats were saved.
     // (A new object: the project's own settings stay as they are.)
     const all = game.automation.sets.powers.list;
-    const mine = openSpirits(base.id, all);
+    const mine = openSpirits(base.id, base);
     const list = all.filter((x) => mine.has(x.id));
     live.forEach((x) => { if ((x.spirit !== 'random' && !mine.has(x.spirit)) || (x.spirit === 'random' && !list.length)) x.spirit = 'none'; });
     live.forEach((x, j) => { if (x.spirit !== 'random') fixed[`p${j + 1}`] = x.spirit || 'none'; });
@@ -2341,8 +2393,12 @@ function setsGuide(project, C) {
   const S = setsCfg(project);
   const byId = Object.fromEntries(project.cards.map((c) => [c.id, c]));
   const chip = (id) => defChip(byId[id]);
+  // Cards left out of this deck (until earned: progress.js), and the sets that need them.
+  const out = new Set(project.leftOut || []);
+  const cards = project.cards.filter((c) => !out.has(c.id));
+  const possible = (cb) => cb.slots.every((s) => !s.ids || [...s.ids].some((id) => !out.has(id)));
   const slotView = (s) => {
-    const ids = s.ids ? [...s.ids] : null;
+    const ids = s.ids ? [...s.ids].filter((id) => !out.has(id)) : null;
     if (!ids) return h('span', { class: 'pv-cs-slot' }, Array.from({ length: Math.min(s.count, 3) }, () => h('span', { class: 'pv-chipcard any' }, '?')), h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : s.count === 1 ? 'any card' : `any ${s.count}`));
     const one = ids.length === 1 ? chip(ids[0]) : h('span', { class: 'pv-cs-alt' }, ids.map((id, i) => [i ? h('span', { class: 'pv-cs-or' }, 'or') : null, chip(id)]));
     const many = slotRange(s);
@@ -2350,12 +2406,12 @@ function setsGuide(project, C) {
     return h('span', { class: 'pv-cs-slot' }, one, s.count > 1 ? h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : `×${s.count}`) : null);
   };
   const range = (r) => (r[2] ? `${r[0]}+` : r[0] === r[1] ? `${r[0]}` : `${r[0]}-${r[1]}`);
-  const rows = C.combos.map((cb) => ({ cb, r: trickPoints(C, cb, project) }))
+  const rows = C.combos.filter(possible).map((cb) => ({ cb, r: trickPoints(C, cb, project) }))
     .sort((a, b) => (a.r ? a.r[0] : 1e9) - (b.r ? b.r[0] : 1e9) || (a.r ? a.r[1] : 0) - (b.r ? b.r[1] : 0));
-  const wild = project.cards.filter((c) => C.wild.has(c.id));
+  const wild = cards.filter((c) => C.wild.has(c.id));
   return h('div', { class: 'pv-sets-guide' },
     h('div', { class: 'pv-cs-values' }, h('span', { class: 'pv-cs-label' }, S.cardsScore ? 'Card values (every card scores)' : 'Card values'),
-      project.cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('b', {}, C.wild.has(c.id) ? '*' : String(C.values[c.id] ?? 0))))),
+      cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('b', {}, C.wild.has(c.id) ? '*' : String(C.values[c.id] ?? 0))))),
     wild.map((c) => {
       // The sets this wild card can be part of.
       const sets = rows.map((x) => x.cb).filter((cb) => cb.slots.some((sl) => !sl.ids || sl.ids.has(c.id))).map((cb) => cb.label);
@@ -2988,11 +3044,13 @@ function gameOver() {
   const iWon = winners.some((w) => isMate(w));
   tele('gameEnd', { winners: winners.map((w) => player(st, w)?.name), iWon, turns: st.turn.number, hands: st.handsPlayed });
   save(true);
-  countResult(iWon);
+  const news = countResult(iWon);
   if (iWon) confetti();
   const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
+  // New spirits earned: the way to the setup screen to try them, pulsing.
+  const newSpirits = news.some((x) => x.spirits);
   const buttons = room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
-    { label: 'Change options', onClick: () => { st = null; welcome(); } },
+    { label: newSpirits ? 'Try new Spirits' : 'Change options', kind: newSpirits ? 'pv-pulse' : '', onClick: () => { st = null; welcome(); } },
     { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
   ];
   if (isSets(game)) {

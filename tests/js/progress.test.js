@@ -1,45 +1,80 @@
-// Spirit unlocks (static/js/progress.js): common until two wins, then the
-// first four spirits, then the rest once each of those has won.
+// Unlocks (static/js/progress.js): a smaller deck as a common spirit at first;
+// wins add the Defender, the Cannibal, the first spirits, the Sister, the
+// Hunter, then the last spirits once each of the first has won.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 globalThis.location = { hash: '' };
-const { openSpirits, recordResult, pendingNews, markNewsShown, lockNote, readProgress } = await import('../../static/js/progress.js');
+const { openSpirits, recordResult, pendingNews, markNewsShown, lockNote, readProgress, heldBack, nextUnlock, withoutCards, totalWins } = await import('../../static/js/progress.js');
 const { werewolfProject, normalizeProject } = await import('../../static/js/model.js');
-const spirits = normalizeProject(werewolfProject()).automation.sets.powers.list;
+const { createGame } = await import('../../static/js/engine.js');
+const ww = normalizeProject(werewolfProject());
+const win = (spirit, key) => recordResult('g', ww, { won: true, spirit, gameKey: key });
+const ids = (steps) => steps.map((x) => x.id);
 
-test('spirit unlocks: common until two wins, then Wolf, Trust, Foresight and Hunger', () => {
+test('unlocks: the first deck has no Defender, Cannibal, Sister or Hunter, and no spirits', () => {
   store.clear();
-  assert.equal(openSpirits('g', spirits).size, 0);
-  assert.deepEqual(recordResult('g', spirits, { won: true, spirit: undefined, gameKey: 'a' }), []);
-  assert.deepEqual(recordResult('g', spirits, { won: true, spirit: undefined, gameKey: 'a' }), [], 'the same game counts once');
-  assert.equal(readProgress('g').common, 1);
-  recordResult('g', spirits, { won: false, spirit: undefined, gameKey: 'b' });
-  assert.equal(openSpirits('g', spirits).size, 0, 'a loss does not count');
-  assert.deepEqual(recordResult('g', spirits, { won: true, spirit: 'none', gameKey: 'c' }), [0]);
-  assert.deepEqual([...openSpirits('g', spirits)].sort(), ['fortune', 'hunger', 'moon', 'trust']);
-  assert.match(lockNote('g', spirits, 'panic'), /Wolf, Trust, Foresight and Hunger/);
-  markNewsShown('g', 0);
-  assert.deepEqual(pendingNews('g', spirits), []);
+  assert.equal(openSpirits('g', ww).size, 0);
+  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'defender', 'hunter', 'sister']);
+  assert.equal(nextUnlock('g', ww), 'the Defender joins the deck after 2 wins');
+  const deck = withoutCards(ww, heldBack('g', ww));
+  assert.deepEqual(deck.leftOut.sort(), ['cannibal', 'defender', 'hunter', 'sister']);
+  assert.equal(ww.cards.find((c) => c.id === 'sister').count, 6, 'the project itself is unchanged');
+  const st = createGame(deck, { players: [{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }], seed: 3 });
+  const all = Object.values(st.zones).flatMap((z) => z.cards || []).map((c) => c.defId || c.def || c.id);
+  assert.ok(all.length > 50);
+  assert.ok(!all.some((d) => ['defender', 'cannibal', 'sister', 'hunter'].includes(d)), 'none of them dealt');
 });
 
-test('spirit unlocks: a win as each of the first four opens Power, Courage and Panic', () => {
-  for (const [i, id] of ['moon', 'trust', 'fortune'].entries()) recordResult('g', spirits, { won: true, spirit: id, gameKey: `s${i}` });
-  assert.equal(openSpirits('g', spirits).size, 4);
-  assert.match(lockNote('g', spirits, 'power'), /Won as: Wolf, Trust, Foresight/);
-  assert.deepEqual(recordResult('g', spirits, { won: true, spirit: 'hunger', gameKey: 's3' }), [1]);
-  assert.equal(openSpirits('g', spirits).size, spirits.length);
-  assert.equal(openSpirits('other game', spirits).size, 0, 'kept per game');
+test('unlocks: wins add the cards, then the first spirits, one step at a time', () => {
+  store.clear();
+  assert.deepEqual(win(undefined, 'a'), []);
+  assert.deepEqual(win(undefined, 'a'), [], 'the same game counts once');
+  recordResult('g', ww, { won: false, gameKey: 'b' });
+  assert.equal(totalWins(readProgress('g')), 1, 'a loss does not count');
+  assert.deepEqual(ids(win('none', 'c')), ['defender']);
+  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'hunter', 'sister']);
+  markNewsShown('g', 'defender');
+  assert.deepEqual(pendingNews('g', ww), []);
+  win(undefined, 'd');
+  assert.deepEqual(ids(win(undefined, 'e')), ['cannibal']);
+  markNewsShown('g', 'cannibal');
+  assert.match(lockNote('g', ww, 'moon'), /after 6 wins \(4 so far\)/);
+  win(undefined, 'f');
+  assert.deepEqual(ids(win(undefined, 'g')), ['spirits1']);
+  assert.deepEqual([...openSpirits('g', ww)].sort(), ['fortune', 'hunger', 'moon', 'panic']);
+  markNewsShown('g', 'spirits1');
+  win('moon', 'h');
+  assert.deepEqual(ids(win('fortune', 'i')), ['sister']);
+  markNewsShown('g', 'sister');
+  win('moon', 'j');
+  assert.deepEqual(ids(win('moon', 'k')), ['hunter']);
+  markNewsShown('g', 'hunter');
+  assert.deepEqual(heldBack('g', ww), []);
 });
 
-test('spirit unlocks: #spirits=all opens every spirit; games without these spirits are open', () => {
+test('unlocks: Courage, Trust and Power need a win as each first spirit and more than 12 wins', () => {
+  // 10 wins so far, as Wolf and Foresight.
+  win('moon', 'l'); win('moon', 'm');
+  assert.equal(totalWins(readProgress('g')), 12);
+  assert.match(lockNote('g', ww, 'power'), /won as each of Wolf, Foresight, Hunger and Panic.*Won as: Wolf, Foresight/);
+  assert.deepEqual(win('hunger', 'n'), [], '13 wins, but not yet as Panic');
+  assert.deepEqual(ids(win('panic', 'o')), ['spirits2']);
+  assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length);
+  assert.equal(nextUnlock('g', ww), '');
+  assert.equal(openSpirits('other game', ww).size, 0, 'kept per game');
+});
+
+test('unlocks: #spirits=all opens everything; other games have everything open', () => {
   store.clear();
   location.hash = '#s=x&spirits=all';
-  assert.equal(openSpirits('g', spirits).size, spirits.length);
+  assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length);
+  assert.deepEqual(heldBack('g', ww), []);
   location.hash = '';
-  const others = [{ id: 'a' }, { id: 'b' }];
-  assert.equal(openSpirits('g', others).size, 2);
-  assert.deepEqual(recordResult('g', others, { won: true, gameKey: 'x' }), []);
+  const other = { cards: [{ id: 'a' }], automation: { sets: { powers: { list: [{ id: 'x' }, { id: 'y' }] } } } };
+  assert.equal(openSpirits('g', other).size, 2);
+  assert.deepEqual(heldBack('g', other), []);
+  assert.deepEqual(recordResult('g', other, { won: true, gameKey: 'x' }), []);
 });

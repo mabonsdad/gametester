@@ -19,7 +19,8 @@ globalThis.document = { createElement: () => new FakeNode(), createTextNode: (t)
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
 
-const { markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { cardUnlockPage, markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { withoutCards } = await import('../../static/js/progress.js');
 const words = (page) => [page.title, ...[page.text].flat(Infinity).filter(Boolean).map((x) => x.textContent)].join(' ').replace(/\s+/g, ' ');
 const ww = () => normalizeProject(werewolfProject());
 
@@ -29,20 +30,22 @@ test('Werewolves: Spirits gets every page, in order, with its own numbers', () =
   assert.deepEqual(pages.map((x) => x.id), ['intro', 'sets', 'ramp', 'zones', 'actions', 'limit', 'end']);
   const by = Object.fromEntries(pages.map((x) => [x.id, words(x)]));
   assert.match(by.intro, /Varkolak Mountains/);
-  assert.match(by.sets, /Dinner is Werewolf \+ Villager \(3 points\)/);
-  assert.match(by.sets, /becomes Magic \(6\)/);
+  assert.match(by.sets, /the Werewolf's is "Dinner: \+ 1 x Villager" so a Dinner set is a Werewolf laid on top of a Villager \(3 points\)/);
+  assert.match(by.sets, /Add a Witch and it becomes the Witch's power "Magic: \+ 1 x Villager \+ 1 x Werewolf" \(6 points\)/);
   assert.match(by.sets, /a lone card\) scores nothing/);
   assert.doesNotMatch(by.intro, /A few pages on how to play/);
-  assert.match(by.sets, /^How to Play You play as a spirit of chaos/);
+  assert.match(by.sets, /^How to Play Collect cards into sets that represent each role's powers/);
+  assert.match(by.intro, /In this tricksy card game, based on the beloved roles of the social game Werewolves/);
   assert.equal(pages.find((x) => x.id === 'sets').speed, 0.8, 'the sets scene plays at 80% speed');
   assert.match(by.ramp, /^Starting the Game/);
   assert.match(by.ramp, /dealt three cards, and there will be four face-down cards/);
-  assert.match(by.ramp, /player 1 can choose that known card or any of the face-down cards/);
+  assert.match(by.ramp, /Player 1 can choose that known card or any of the face-down cards/);
   assert.match(by.ramp, /no player can pick up from the deck/);
   assert.match(by.ramp, /there are 4 ?\. From then on there are always 4 face-up cards/);
   assert.match(by.actions, /Your turn: 2 actions/);
-  assert.match(by.zones, /score ×2/);
-  assert.match(by.zones, /Pro: double points/);
+  assert.match(by.zones, /^Day, Night and stealing/);
+  assert.match(by.zones, /sets score a ×2 bonus/);
+  assert.match(by.zones, /nobody can steal them, but no bonus/);
   assert.match(by.zones, /take the whole set/);
   assert.match(by.actions, /Pick up.*Play.*Steal/);
   assert.equal(pages.find((x) => x.id === 'actions').interactive, true, 'the actions page has tabs to click');
@@ -91,4 +94,16 @@ test('the tour is remembered per link, until the project asks for it again', () 
   assert.equal(tourKey(p, null), `p:${p.id}`, 'opened from the test bench: per project');
   p.rules.tourVersion = 2;
   assert.equal(tourSeen(a, p), false, 'a new tour version shows it again');
+});
+
+test('a new card gets a page with its value and sets; left-out cards stay out of the pages', () => {
+  const deck = withoutCards(ww(), ['cannibal', 'sister', 'hunter']);
+  const def = deck.cards.find((c) => c.id === 'defender');
+  const page = words(cardUnlockPage(deck, def, { title: 'New card: the Defender', intro: '2 wins! The Defender joins the deck.' }));
+  assert.match(page, /^New card: the Defender 2 wins!/);
+  assert.match(page, /Defender: wild/);
+  assert.match(page, /Defend: Defender \+ Villager/);
+  const can = cardUnlockPage(withoutCards(ww(), ['sister', 'hunter']), ww().cards.find((c) => c.id === 'cannibal'), { title: 'x', intro: 'y' });
+  assert.match(words(can), /Cannibal: worth 8\. Feast: Cannibal \+ 5 × Villager/);
+  assert.equal(can.art.children.filter(Boolean).length, 2, 'the card, and a set it makes');
 });

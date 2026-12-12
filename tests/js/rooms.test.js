@@ -168,3 +168,14 @@ test('rooms: with botGapMs, bots take their turns one at a time, a gap apart', a
   v = await rooms.view(ctx, made.code, { secret: made.secret });
   assert.equal(v.state.turn.number, 4, 'then it is Robin\'s turn again');
 });
+
+test('rooms: cards the host has not earned yet are left out of the deck', async () => {
+  const { ctx } = await setup();
+  const made = await rooms.createRoom(ctx, { shareToken: TOKEN, name: 'Robin', seats: seats('human', 'basic', 'basic'), leaveOut: ['sister', 'hunter', 'nosuchcard', 7] });
+  const first = await rooms.start(ctx, made.code, { secret: made.secret });
+  assert.deepEqual(first.game.leftOut, ['sister', 'hunter'], 'only real card ids are kept');
+  assert.equal(first.game.cards.find((c) => c.id === 'sister').count, 0);
+  const v = await rooms.view(ctx, made.code, { secret: made.secret });
+  const all = Object.values(v.state.cards).map((c) => c.defId).filter(Boolean);
+  assert.ok(all.length >= 4 && !all.some((d) => d === 'sister' || d === 'hunter'), 'none in the cards the host can see');
+});
