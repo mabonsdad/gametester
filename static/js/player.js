@@ -125,8 +125,39 @@ async function boot() {
   }
   document.title = base.name;
   theme = applyTheme(base);
+  await loadingTable(myDeck(base));
   welcome();
   if (!tourSeen(tourKeyNow(), base)) openTour(myDeck(base), 'first');
+}
+
+// The first load: each card picture flies onto the table as it arrives, and
+// the setup screen (and the tour) wait until they are all in (or 12 s pass).
+async function loadingTable(project) {
+  const urls = [...new Set([project.cardBack?.image, ...project.cards.filter((c) => !(project.leftOut || []).includes(c.id)).map((c) => c.image)].filter(Boolean))];
+  if (!urls.length) return;
+  const fan = h('div', { class: 'pv-load-fan', style: { '--n': urls.length } });
+  const label = h('p', { class: 'pv-load-label' }, 'Shuffling the cards…');
+  app.replaceChildren(h('div', { class: 'pv-load' }, h('h1', {}, project.name), fan, label));
+  let done = 0;
+  let landed = 0;
+  const one = (url) => new Promise((resolve) => {
+    let img = warm.get(url);
+    if (!img) { img = new Image(); img.src = url; warm.set(url, img); }
+    const fin = (ok) => {
+      done += 1;
+      if (ok) {
+        const k = landed++;
+        fan.append(h('div', { class: 'pv-load-card', style: { '--k': k } }, h('img', { src: img.src, alt: '' })));
+        fan.style.setProperty('--n', landed);
+      }
+      label.textContent = done < urls.length ? `Shuffling the cards… ${done} of ${urls.length}` : 'Ready';
+      resolve();
+    };
+    (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; })).then(() => fin(true), () => fin(false));
+  });
+  await Promise.race([Promise.all(urls.map(one)), new Promise((r) => setTimeout(r, 12000))]);
+  // (Let the last card land.)
+  await new Promise((r) => setTimeout(r, matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 650));
 }
 
 // A share link's game (also how an online room's players get its rules and pictures).
@@ -210,10 +241,11 @@ const myDeck = (project) => withoutCards(project, heldBack(base.id, base));
 // A finished game counts towards new cards and spirits (progress.js); each
 // one earned is announced with a page about it.
 function countResult(iWon) {
-  if (!st || !usesUnlocks(base)) return;
+  if (!st || !usesUnlocks(base)) return [];
   const key = `${room?.code || session?.id || 'local'}:${st.seed ?? ''}:${st.turn?.number ?? ''}`;
   const news = recordResult(base.id, base, { won: iWon, spirit: st.powers?.[HUMAN], gameKey: key });
   if (news.length) setTimeout(() => announceUnlocks(news), iWon ? 1600 : 400);
+  return news;
 }
 
 // One page per step earned (normally one; more if some were missed).
@@ -342,6 +374,9 @@ function welcome() {
       const kind = SEAT_TYPES.find((x) => x.id === seat.type);
       const pickSpirit = (id) => () => {
         if (id !== 'none' && id !== 'random') seats.forEach((y, j) => { if (j !== i && y.spirit === id) y.spirit = 'random'; }); // one of each spirit
+        // You as a spirit against common spirits is a lopsided game: the others
+        // become Random spirits (they can still be set back by hand).
+        if (seat.type === 'human' && id !== 'none') seats.forEach((y, j) => { if (j !== i && y.spirit === 'none') y.spirit = 'random'; });
         seat.spirit = id;
         open = null;
         drawSeats();
@@ -3009,11 +3044,13 @@ function gameOver() {
   const iWon = winners.some((w) => isMate(w));
   tele('gameEnd', { winners: winners.map((w) => player(st, w)?.name), iWon, turns: st.turn.number, hands: st.handsPlayed });
   save(true);
-  countResult(iWon);
+  const news = countResult(iWon);
   if (iWon) confetti();
   const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
+  // New spirits earned: the way to the setup screen to try them, pulsing.
+  const newSpirits = news.some((x) => x.spirits);
   const buttons = room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
-    { label: 'Change options', onClick: () => { st = null; welcome(); } },
+    { label: newSpirits ? 'Try new Spirits' : 'Change options', kind: newSpirits ? 'pv-pulse' : '', onClick: () => { st = null; welcome(); } },
     { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
   ];
   if (isSets(game)) {

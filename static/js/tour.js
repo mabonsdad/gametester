@@ -280,6 +280,8 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     if (!def) return '';
     return t.symbols?.[id] ? `${t.symbols[id]} ${def.name}` : def.name;
   };
+  // "☀️ Day" (the zone's name without "sets").
+  const zs = (id) => zl(id).replace(/ sets?$/i, '');
   const scoreZones = (S.zones || []).filter((z) => zoneDef(project, z.zone));
   const mult = (id) => Number(scoreZones.find((z) => z.zone === id)?.multiplier) || 1;
   const market = zoneDef(project, S.marketZone)?.name || 'face-up cards';
@@ -341,7 +343,9 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     art: h('div', { class: 'pv-tour-fan' }, backCard('back'), variety(5).map((id, k) => face(id, `f${k}`))),
     text: [
       story ? h('p', { class: 'pv-tour-story' }, story) : null,
-      t.tagline && r.intro?.trim() ? h('p', { class: 'pv-tour-tagline' }, t.tagline) : null,
+      // The game in a line (the theme's premise, else its tagline), in bold.
+      t.premise ? h('p', { class: 'pv-tour-tagline' }, t.premise)
+        : t.tagline && r.intro?.trim() ? h('p', { class: 'pv-tour-tagline' }, t.tagline) : null,
       inGame ? P('Here is how the game works.') : null,
     ],
   });
@@ -364,6 +368,15 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   const keyLastEls = (els, label) => [...els.filter((e) => !isKey(e.dataset.def, label)), ...els.filter((e) => isKey(e.dataset.def, label))];
   const card = (id, extra = '') => { const el = face(id, extra); if (el) el.dataset.def = id; return el; };
   const ruleOf = (id) => h('span', {}, h('b', {}, `${byId[id].name}: `), byId[id].rules || byId[id].description || '');
+  // A set as its card says it, after the card that makes it: "+ 1 x Villager + 1 x Werewolf".
+  const plusList = (ex, keyId) => {
+    const rest = [...ex.ids];
+    rest.splice(rest.indexOf(keyId), 1);
+    const n = {};
+    rest.forEach((id) => { n[id] = (n[id] || 0) + 1; });
+    return Object.entries(n).map(([id, k]) => `+ ${k} x ${byId[id].name}`).join(' ');
+  };
+  const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
   const calc = (pts, m) => (m === 1 ? `${pts}` : `${pts} ×${m} = ${pts * m}`);
   // A zone panel like your own Day or Night sets.
   const zonePanel = (zid) => {
@@ -488,14 +501,11 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         };
       },
       text: [
-        t.premise ? h('p', { class: 'pv-tour-premise' }, t.premise) : null,
-        P('Collect cards and lay them down in ', B('sets'), '. ', S.cardsScore
-          ? 'Every card scores its value, and a set adds a bonus on top.'
-          : 'Only cards in a set score: a card in no set (a lone card) scores nothing.'),
-        P(`Each card's rule says which set it makes: the ${byId[key].name}'s is "${byId[key].rules || small.cb.label}"`),
-        P(`A ${small.cb.label} is ${small.ids.map((id) => byId[id].name).join(' + ')}${S.cardsScore ? ` (bonus ${small.pts})` : ` (${small.pts} points)`}.`,
-          big ? ` Add ${added.map((id) => `a ${byId[id].name}`).join(' and ')} and it becomes ${big.cb.label}${S.cardsScore ? ` (bonus ${big.pts})` : ` (${big.pts})`}: small sets grow into bigger ones.` : ''),
-        S.arrange === 'auto' ? P('Your cards sort themselves into the best sets as you play them.') : null,
+        P('Collect cards into ', B('sets'), " that represent each role's powers.", S.cardsScore ? ' Every card scores its value, and a set adds a bonus on top.' : ''),
+        P(`Each role card says which set it makes: the ${byId[key].name}'s is "${small.cb.label}: ${plusList(small, key)}" so a ${small.cb.label} set is a ${byId[key].name} laid on top of ${and(partners.map((id) => `a ${byId[id].name}`))}${S.cardsScore ? ` (bonus ${small.pts})` : ` (${small.pts} points)`}.`),
+        big ? P(`Add ${and(added.map((id) => `a ${byId[id].name}`))} and it becomes the ${byId[keyOf(big)].name}'s power "${big.cb.label}: ${plusList(big, keyOf(big))}"${S.cardsScore ? ` (bonus ${big.pts})` : ` (${big.pts} points)`}: small sets grow or are recombined into bigger ones.`) : null,
+        P([S.arrange === 'auto' ? 'Your cards sort themselves into the best sets as you play them.' : null,
+          S.cardsScore ? null : 'Only cards in a set score: a card in no set (a lone card) scores nothing.'].filter(Boolean).join(' ')),
         P('Every set and its points is in ', B('📜 Sets & scores'), ' during the game.'),
       ],
     });
@@ -565,10 +575,10 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
       },
       text: [
         P(`At the start of the game you will be dealt ${say0(handStart || 3)} cards, and there will be ${say0(showCount)} face-down cards to draw from in the centre of the table, along with the deck.`),
-        P('To help make things fair, at the start of the game only one of the cards is face up, and player 1 can choose that known card or any of the face-down cards. Cards are replaced from the deck whenever one is taken',
-          S.draw === false ? ', and in the basic game no player can pick up from the deck.' : '.'),
+        P('To help make things fair, at the start of the game only one of the cards is turned face up, and Player 1 can choose that known card or any of the face-down cards.'),
         P('Each turn of the first round, one more card is turned face up (2 for the second player, 3 for the third) until there are ', B(String(showCount)),
           `. From then on there are always ${showCount} face-up cards until they run out and the game finishes.`),
+        P(`The ${showCount} cards are replaced from the deck whenever one is taken`, S.draw === false ? ', and in the basic game no player can pick up from the deck.' : '.'),
       ],
     });
   }
@@ -586,7 +596,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     const nightName = zoneDef(project, night).name;
     pages.push({
       id: 'zones',
-      title: `${dayName} and ${nightName}`,
+      title: `${zoneDef(project, day).name.replace(/ sets?$/i, '')}, ${zoneDef(project, night).name.replace(/ sets?$/i, '')} and stealing`,
       scene: () => {
         const row = playersRow(2);
         const cap = caption();
@@ -654,11 +664,10 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
         };
       },
       text: [
-        P('On your turn you play cards to your left or to your right.'),
-        P(B(`◀ ${zl(day)}`), ` (left) are face up and score ×${mult(day)}. `, B('Pro:'), ` ${mult(day) === 2 ? 'double' : `×${mult(day)}`} points. `, B('Con:'),
-          ' everyone can see what you are collecting, and a lone card there can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set.'),
-        P(B(`${zl(night)} ▶`), ` (right) are face down. `, B('Pro:'), ' secret and safe: nobody can steal them. ', B('Con:'), ` they score only ×${mult(night)}.`),
-        P(`Tip: finish a set in your ${zl(day)} within one turn (play both cards) and nothing is left lone to steal.`),
+        P('On their turn players will play cards in front of them, on your left in ', B(zs(day)), ' or on your right in ', B(zs(night)), ' to build sets.'),
+        P('Cards in the ', B(zs(day)), ` (left) are face up and sets score a ×${mult(day)} bonus. Everyone can see what you are collecting, and a lone card (a card not in a set) can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set.`),
+        P('Cards in the ', B(zs(night)), ` (right) are face down, and sets and lone cards are secret and safe: nobody can steal them, ${mult(night) === 1 ? 'but no bonus' : `but they score only ×${mult(night)}`}.`),
+        P('Tip: finish or reconfigure your sets in your ', B(zl(day)), ' within one turn so there are no lone cards to steal.'),
       ],
     });
   }
