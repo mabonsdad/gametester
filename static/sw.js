@@ -18,6 +18,7 @@ const SHELL = [
   'css/themes/werewolf.css',
   'js/player.js',
   'js/appshell.js',
+  'js/confetti.js',
   'js/api.js',
   'js/ai.js',
   'js/engine.js',
