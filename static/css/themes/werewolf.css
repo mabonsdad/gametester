@@ -201,6 +201,14 @@ html.pv-html:has(body.theme-werewolf) { background: var(--ww-night, #0b1026); }
 .theme-werewolf .pv-cs-name { color: #5a1a14; font-variant: small-caps; letter-spacing: .03em; }
 .theme-werewolf .pv-chipcard.any { background: #d9c9a0; }
 .theme-werewolf .modal { font-family: var(--ww-serif); }
+/* a card's details: parchment beside the night sky */
+.theme-werewolf .pv-cardinfo-modal .modal { background: linear-gradient(170deg, #f7eed8, #e9dab4); color: var(--ww-ink); border: 1px solid #b89a5c; }
+.theme-werewolf .pv-cardinfo-modal .modal header h2 { font-family: var(--ww-serif); font-variant: small-caps; letter-spacing: .04em; color: #3b2414; }
+.theme-werewolf .pv-cardinfo-modal .modal header, .theme-werewolf .pv-cardinfo-modal .modal footer { border-color: #cdb88a; }
+.theme-werewolf .pv-cardinfo-modal .modal footer { background: rgba(255, 250, 235, .4); }
+.theme-werewolf .pv-cardinfo-text h4 { color: #7a5a33; opacity: 1; font-family: var(--ww-serif); }
+.theme-werewolf .pv-cardinfo-sets li { background: rgba(255, 250, 235, .55); border-color: #d6c393; }
+.theme-werewolf .pv-cardinfo-sets li b { font-variant: small-caps; letter-spacing: .03em; color: #5a1a14; }
 .theme-werewolf .toast.win { background: var(--ww-gold); color: #2b1d05; }
 
 .theme-werewolf .pv-seg button.on { background: var(--ww-blood); color: #fff3d6; }

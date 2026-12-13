@@ -39,9 +39,13 @@
   <!-- The loading screen, shown before any script or the game has arrived:
        shuffling cards on the night sky. -->
   <style>
-    .pv-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
-      background: #0b1026; color: #ece6d6; font-family: Georgia, 'Palatino Linotype', Palatino, serif; text-align: center; padding: 16px; }
-    body[class*="theme-"] .pv-boot { background: transparent; }
+    /* Night sky until the game's own look has loaded (no flash of the
+       default green table). */
+    html.pv-html:has(.pv-boot) { background: #0b1026; }
+    .pv-boot { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
+      background: #0b1026; color: #ece6d6; font-family: Georgia, 'Palatino Linotype', Palatino, serif; text-align: center; padding: 16px;
+      transition: background-color .5s ease; }
+    .pv-theme-ready body[class*="theme-"] .pv-boot { background-color: transparent; }
     .pv-boot h1 { margin: 0; font-size: clamp(24px, 6vw, 40px); font-variant: small-caps; letter-spacing: .04em; min-height: 1.2em; }
     .pv-boot-fan { position: relative; width: 220px; height: 130px; }
     .pv-boot-card { position: absolute; left: 50%; top: 14px; width: 72px; height: 101px; margin-left: -36px; border-radius: 6px;
@@ -54,7 +58,11 @@
       75% { transform: translate(0, 10px) rotate(0deg); z-index: 0; }
     }
     .pv-boot p { margin: 0; font-size: 15px; opacity: .8; }
-    @media (prefers-reduced-motion: reduce) { .pv-boot-card { animation: none; transform: rotate(calc((var(--k) - 2) * 8deg)); } }
+    /* Leaving: the cards are dealt off upwards and the words fade. */
+    .pv-boot-out .pv-boot-card { animation: pv-boot-deal .38s cubic-bezier(.5, 0, .8, .4) forwards; animation-delay: calc(var(--k) * 30ms); }
+    .pv-boot-out h1, .pv-boot-out p { transition: opacity .3s ease; opacity: 0; }
+    @keyframes pv-boot-deal { to { transform: translate(calc((var(--k) - 2) * 120px), -70vh) rotate(calc((var(--k) - 2) * 25deg)); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .pv-boot-card, .pv-boot-out .pv-boot-card { animation: none; transform: rotate(calc((var(--k) - 2) * 8deg)); } }
   </style>
 </head>
 <body class="pv-body">
@@ -75,6 +83,7 @@
           document.body.classList.add('theme-' + look.theme);
           var css = document.createElement('link');
           css.id = 'pv-theme-css'; css.rel = 'stylesheet'; css.href = 'css/themes/' + look.theme + '.css';
+          css.onload = function () { document.documentElement.classList.add('pv-theme-ready'); };
           document.head.appendChild(css);
         }
         if (look.name) { document.title = look.name; document.querySelector('.pv-boot h1').textContent = look.name; }
