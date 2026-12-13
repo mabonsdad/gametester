@@ -27,6 +27,8 @@ export const THEMES = {
     yourTurn: 'Your turn',
     // Zones named by a symbol in messages (and a key to them in the rules).
     symbols: { day: '☀️', night: '🌙' },
+    // Gold, ivory, blood red and moonlight.
+    confetti: ['#e9c46a', '#f7e7b0', '#c9a227', '#b3242f', '#e4e7f2', '#8fa3d9'],
   },
 };
 

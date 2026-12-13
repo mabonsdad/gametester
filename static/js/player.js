@@ -23,6 +23,7 @@ import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
 import { cardUnlockPage, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
+import { confetti } from './confetti.js';
 import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
 const app = document.getElementById('app');
@@ -3070,7 +3071,7 @@ function gameOver() {
   tele('gameEnd', { winners: winners.map((w) => player(st, w)?.name), iWon, turns: st.turn.number, hands: st.handsPlayed });
   save(true);
   const news = countResult(iWon);
-  if (iWon) confetti();
+  if (iWon) confetti({ colours: theme.confetti });
   const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
   // New spirits earned: the way to the setup screen to try them, pulsing.
   const newSpirits = news.some((x) => x.spirits);
@@ -3109,7 +3110,10 @@ function resultNotice(dlg, kind, text) {
     if (hero) hero.after(box); else body.prepend(box);
   }
   box.querySelector(`[data-kind="${kind}"]`)?.remove();
-  box.append(h('p', { class: `pv-res-notice ${kind}`, 'data-kind': kind }, text));
+  const note = h('p', { class: `pv-res-notice ${kind}`, 'data-kind': kind }, text);
+  box.append(note);
+  // A burst out of the notice itself (after it has slid in).
+  setTimeout(() => confetti({ from: note, colours: theme.confetti }), 250);
 }
 
 // This player's best score in this game on this device (by name): a new best
@@ -3193,15 +3197,6 @@ function setsResults(winners, iWon, names) {
           h('div', { class: 'pv-res-total' }, h('b', {}, String(r.b.total)), h('small', {}, 'points')),
           h('div', { class: 'pv-res-sets' }, r.b.zones.map((z) => h('span', {}, z.secret ? '🌙 ' : '☀️ ', setNames(z)))));
       })));
-}
-
-function confetti() {
-  const box = h('div', { class: 'pv-confetti' });
-  for (let i = 0; i < 90; i++) {
-    box.append(h('i', { style: { left: `${Math.random() * 100}%`, animationDelay: `${Math.random() * 0.8}s`, background: `hsl(${Math.random() * 360} 80% 60%)`, '--x': `${(Math.random() - 0.5) * 200}px` } }));
-  }
-  document.body.append(box);
-  setTimeout(() => box.remove(), 4200);
 }
 
 // ================================================================ keyboard

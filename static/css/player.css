@@ -166,9 +166,7 @@ html.pv-html { background: #143f30; }
 .pv-cardrow { display: flex; gap: 10px; align-items: center; }
 .pv-cardrow p { margin: 0; }
 .toast.win { background: #f2c14e; color: #2b2100; font-weight: 700; }
-.pv-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 80; overflow: hidden; }
-.pv-confetti i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: pv-fall 3.2s ease-in forwards; }
-@keyframes pv-fall { to { transform: translate(var(--x), calc(105 * var(--vh))) rotate(720deg); } }
+.pv-confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 80; }
 
 @media (max-width: 900px) {
   .pv-body { --cw: 62px; }
