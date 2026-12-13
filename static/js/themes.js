@@ -35,6 +35,23 @@ export const THEMES = {
 export const themeOf = (project) => THEMES[project?.theme] ? { id: project.theme, ...THEMES[project.theme] } : { id: '', ...THEMES[''] };
 
 // Load the theme's stylesheet and mark the page with it.
+// Resolves once the theme's stylesheet has loaded (at most `timeout` ms), so
+// the loading screen is not taken down to show a page without its look.
+export function themeLoaded(timeout = 2500) {
+  const root = document.documentElement;
+  const link = document.getElementById('pv-theme-css');
+  const ready = () => root.classList.add('pv-theme-ready');
+  if (!link) { ready(); return Promise.resolve(); }
+  if (root.classList.contains('pv-theme-ready')) return Promise.resolve();
+  try { if (link.sheet?.cssRules?.length) { ready(); return Promise.resolve(); } } catch { /* not readable yet */ }
+  return new Promise((ok) => {
+    const done = () => { ready(); ok(); };
+    link.addEventListener('load', done, { once: true });
+    link.addEventListener('error', done, { once: true });
+    setTimeout(done, timeout);
+  });
+}
+
 export function applyTheme(project) {
   const t = themeOf(project);
   document.body.classList.forEach((c) => { if (c.startsWith('theme-') && c !== `theme-${t.id}`) document.body.classList.remove(c); });
@@ -42,6 +59,7 @@ export function applyTheme(project) {
   // (Already there from the loading screen: kept, so the background stays.)
   if (t.id && kept?.getAttribute('href') === `css/themes/${t.id}.css`) return t;
   kept?.remove();
+  document.documentElement.classList.remove('pv-theme-ready');
   if (t.id) {
     document.body.classList.add(`theme-${t.id}`);
     const link = document.createElement('link');

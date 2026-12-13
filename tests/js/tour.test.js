@@ -19,7 +19,7 @@ globalThis.document = { createElement: () => new FakeNode(), createTextNode: (t)
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
 
-const { cardUnlockPage, markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
+const { cardFacts, cardUnlockPage, markTourSeen, setsTourPages, spiritUnlockPage, tourKey, tourSeen } = await import('../../static/js/tour.js');
 const { withoutCards } = await import('../../static/js/progress.js');
 const words = (page) => [page.title, ...[page.text].flat(Infinity).filter(Boolean).map((x) => x.textContent)].join(' ').replace(/\s+/g, ' ');
 const ww = () => normalizeProject(werewolfProject());
@@ -112,4 +112,18 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   assert.match(words(can), /Cannibal: worth 8\. Feast: Cannibal \+ 5 × Villager/);
   assert.equal(words(can).match(/Feast/g).length, 1, 'the set is spelled out once');
   assert.equal(can.art.children.filter(Boolean).length, 2, 'the card, and a set it makes');
+});
+
+test('card facts: its own set first, different cards spelled out, no points where they vary', () => {
+  const deck = ww();
+  const facts = (id) => cardFacts(deck, deck.cards.find((c) => c.id === id));
+  const wolf = facts('werewolf');
+  assert.equal(wolf.sets[0].cb.label, 'Dinner', 'the set it leads comes first');
+  assert.equal(wolf.ex.cb.label, 'Dinner');
+  const vision = wolf.sets.find((x) => x.cb.label === 'Vision');
+  assert.match(vision.parts.join(' + '), /^Seer \+ Werewolf \+ 2 other different: Witch, Vampire or Alpha Wolf$/);
+  assert.equal(new Set(vision.ids).size, vision.ids.length, 'the example uses different cards');
+  assert.ok(vision.varies);
+  assert.match(facts('cupid').sets[0].parts.join(' + '), /Cupid \+ 2 different cards/);
+  assert.ok(!wolf.sets.find((x) => x.cb.label === 'Dinner').varies);
 });

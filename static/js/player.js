@@ -18,10 +18,10 @@ import { finishTurn, rollAiCatch, takeAiTurn } from './turns.js';
 import { cardBack, cardFace, cardText, h, modal, toast } from './ui.js';
 import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
-import { applyTheme, themeOf } from './themes.js';
+import { applyTheme, themeLoaded, themeOf } from './themes.js';
 import { matchGroup, tricksUsing } from './sets.js';
 import { ordinal, scoreEntries } from './highscores.js';
-import { cardUnlockPage, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
+import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
 import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
@@ -129,39 +129,52 @@ async function boot() {
   document.title = base.name;
   theme = applyTheme(base);
   if (shareInfo) rememberLook(base);
-  await loadingTable(myDeck(base));
+  // The loading screen stays until the game's own look (its stylesheet and
+  // background) and its card pictures are in, then gives way to the setup.
+  await Promise.all([themeLoaded(), loadingTable(myDeck(base))]);
+  await leaveLoading();
   welcome();
   if (!tourSeen(tourKeyNow(), base)) openTour(myDeck(base), 'first');
 }
 
-// The first load: each card picture flies onto the table as it arrives, and
-// the setup screen (and the tour) wait until they are all in (or 12 s pass).
+// The loading screen's cards fly off, then the setup screen fades in.
+async function leaveLoading() {
+  const boot = app.querySelector('.pv-boot');
+  if (!boot) return;
+  const still = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  boot.classList.add('pv-boot-out');
+  await new Promise((r) => setTimeout(r, still ? 0 : 380));
+  app.classList.add('pv-entering');
+  setTimeout(() => app.classList.remove('pv-entering'), 600);
+}
+
+// The first load: the loading screen (play.html) keeps shuffling, now with
+// this game's name and card back, while every card picture is fetched and
+// decoded, so none pops in later (it waits at most 12 s).
 async function loadingTable(project) {
   const urls = [...new Set([project.cardBack?.image, ...project.cards.filter((c) => !(project.leftOut || []).includes(c.id)).map((c) => c.image)].filter(Boolean))];
+  let boot = app.querySelector('.pv-boot');
+  if (!boot) {
+    boot = h('div', { class: 'pv-boot' }, h('h1', {}), h('div', { class: 'pv-boot-fan', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4].map((k) => h('i', { class: 'pv-boot-card', style: { '--k': k } }))), h('p', { class: 'pv-load-label' }));
+    app.replaceChildren(boot);
+  }
+  boot.querySelector('h1').textContent = project.name || '';
+  if (project.cardBack?.image) boot.querySelectorAll('.pv-boot-card').forEach((c) => { c.style.backgroundImage = `url("${absUrl(project.cardBack.image)}")`; });
+  const label = boot.querySelector('.pv-load-label');
   if (!urls.length) return;
-  const fan = h('div', { class: 'pv-load-fan', style: { '--n': urls.length } });
-  const label = h('p', { class: 'pv-load-label' }, 'Shuffling the cards…');
-  app.replaceChildren(h('div', { class: 'pv-load' }, h('h1', {}, project.name), fan, label));
   let done = 0;
-  let landed = 0;
   const one = (url) => new Promise((resolve) => {
     let img = warm.get(url);
     if (!img) { img = new Image(); img.src = url; warm.set(url, img); }
-    const fin = (ok) => {
+    const fin = () => {
       done += 1;
-      if (ok) {
-        const k = landed++;
-        fan.append(h('div', { class: 'pv-load-card', style: { '--k': k } }, h('img', { src: img.src, alt: '' })));
-        fan.style.setProperty('--n', landed);
-      }
-      label.textContent = done < urls.length ? `Shuffling the cards… ${done} of ${urls.length}` : 'Ready';
+      label.textContent = done < urls.length ? `Shuffling the cards… ${done} of ${urls.length}` : 'Dealing…';
       resolve();
     };
-    (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; })).then(() => fin(true), () => fin(false));
+    (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; })).then(fin, fin);
   });
+  label.textContent = 'Shuffling the cards…';
   await Promise.race([Promise.all(urls.map(one)), new Promise((r) => setTimeout(r, 12000))]);
-  // (Let the last card land.)
-  await new Promise((r) => setTimeout(r, matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 650));
 }
 
 // A share link's game (also how an online room's players get its rules and pictures).
@@ -171,7 +184,9 @@ async function loadSharedGame(token, ready = null) {
   // changes) and checked again in the background, so it never holds up the
   // first screen; with nothing kept, it is asked alongside the game.
   const roomsNow = isOnline() ? rooms.available().then((on) => { keepRooms(on); return on; }) : Promise.resolve(false);
-  const [r] = await Promise.all([api.getSharedGame(), ready]);
+  // (The server check is not needed for a share link: it finishes on its own.)
+  ready?.catch?.(() => {});
+  const r = await sharedGameFast(token);
   base = sharedImages(normalizeProject(r.project), token);
   shareInfo = r.share;
   providers = r.share.providers?.length ? r.share.providers : ['random'];
@@ -183,6 +198,24 @@ async function loadSharedGame(token, ready = null) {
   const kept = keptRooms();
   if (kept === null || !isOnline()) roomsOn = await roomsNow;
   else roomsOn = kept;
+}
+
+// The game from the server; if it is slow to answer (a server waking up),
+// the copy this device kept last time (the service worker keeps it) is used
+// at once, and the server's answer is kept for next time.
+async function sharedGameFast(token, wait = 900) {
+  const net = api.getSharedGame();
+  const kept = (async () => {
+    await new Promise((r) => setTimeout(r, wait));
+    const res = await globalThis.caches?.match(new URL(`api/play/${token}`, location.href).href);
+    if (!res) throw new Error('nothing kept');
+    return res.json();
+  })();
+  try {
+    return await Promise.any([net, kept]);
+  } catch {
+    return net; // neither: the server's own error
+  }
 }
 
 const ROOMS_KEY = 'cgtb.rooms';
@@ -1777,19 +1810,42 @@ function pickedInfo(d) {
     d.rules ? h('span', {}, d.rules) : null);
 }
 
-// Everything about a card, readable on any screen (tap a card to see it).
+// Everything about a card, readable on any screen (tap a card to see it):
+// the card big on the table's colours, and beside it what it is worth, the
+// sets it makes (with a small one laid out) and its rule.
 function showCardInfo(d) {
   if (!d) return;
   tele('cardInfo', { card: d.name });
-  const stats = Object.entries(d.stats || {});
+  const inDeck = game?.cards?.some((c) => c.id === d.id);
+  const facts = inDeck && isSets(game) ? cardFacts(game, d) : null;
+  const wildWord = (v) => /^(same|wild|copy|match)$/i.test(String(v));
+  // (A set collection game says it in words; other games list the card's stats.)
+  const stats = facts ? [] : Object.entries(d.stats || {});
+  const B = (t) => h('b', {}, t);
   const dlg = modal(d.name, h('div', { class: 'pv-cardinfo' },
-    h('div', { class: 'pv-cardinfo-card' }, cardFace(d, { size: 240 })),
+    h('div', { class: 'pv-cardinfo-art' },
+      h('div', { class: 'pv-cardinfo-card' }, cardFace(d)),
+      facts ? factsSetArt(game, facts, 'pv-cardinfo-set') : null),
     h('div', { class: 'pv-cardinfo-text' },
-      stats.length ? h('p', { class: 'pv-cardinfo-stats' }, stats.map(([k, v]) => h('span', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `, h('b', {}, /^(same|wild|copy|match)$/i.test(String(v)) ? 'wild (worth the best card it is with)' : String(v))))) : null,
-      d.rules ? h('p', { class: 'pv-cardinfo-rules' }, d.rules) : null,
-      d.description && !/^Value \d+$/.test(d.description) ? h('p', { class: 'muted' }, d.description) : null)),
+      facts?.value ? h('p', { class: 'pv-cardinfo-value' }, h('span', { class: 'pv-chip gold' }, facts.wild ? 'Wild' : `Value ${facts.value.replace(/^worth /, '')}`),
+        facts.wild ? ' worth as much as the best other card in its set' : null) : null,
+      stats.length ? h('p', { class: 'pv-cardinfo-stats' }, stats.map(([k, v]) => h('span', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `, B(wildWord(v) ? 'wild (worth the best card it is with)' : String(v))))) : null,
+      facts?.sets.length ? [
+        h('h4', {}, facts.sets.length > 1 ? 'Sets it is in' : 'The set it makes'),
+        h('ul', { class: 'pv-cardinfo-sets' }, facts.sets.map((x) => h('li', {}, B(`${x.cb.label}`), h('span', {}, x.parts.join(' + ')),
+          x.pts && !x.alts && !x.varies ? h('small', {}, `${x.pts} points`) : null))),
+      ] : null,
+      facts?.range ? h('p', { class: 'pv-cardinfo-range' }, `${facts.range[0]}; ${facts.range[1]}.`) : null,
+      facts?.sets.length ? (() => {
+        // The points above are a set's own; say which zones multiply them.
+        const extra = (setsCfg(game).zones || []).filter((z) => Number(z.multiplier) > 1 && zoneDef(game, z.zone))
+          .map((z) => `${[theme?.symbols?.[z.zone], zoneDef(game, z.zone).name.replace(/ sets?$/i, '')].filter(Boolean).join(' ')} sets score ×${Number(z.multiplier)}`);
+        return extra.length ? h('p', { class: 'pv-cardinfo-note' }, `Points for one set; ${extra.join(', ')}.`) : null;
+      })() : null,
+      !facts?.sets.length && d.rules ? h('p', { class: 'pv-cardinfo-rules' }, d.rules) : null,
+      d.description && !/^Value \d+$/.test(d.description) && !(facts && /^(value|wild|worth)\b/i.test(d.description)) ? h('p', { class: 'muted' }, d.description) : null)),
   [{ label: 'Close', kind: 'primary' }]);
-  dlg.el.classList.add('pv-modal');
+  dlg.el.classList.add('pv-modal', 'pv-cardinfo-modal');
 }
 const infoOnClick = (el, d) => {
   el.addEventListener('click', (e) => {
@@ -3206,7 +3262,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // "&debug=1" in the address exposes the game for automated tests.
-if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, over: () => gameOver(), legal: () => legalMoves(game, st, HUMAN) };
+if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return st; }, get game() { return game; }, get session() { return session; }, get room() { return room; }, get human() { return HUMAN; }, render, act, over: () => gameOver(), info: (d) => showCardInfo(d), legal: () => legalMoves(game, st, HUMAN) };
 
 watchFit(app);
 registerOffline();
