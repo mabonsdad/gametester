@@ -177,5 +177,6 @@ test('rooms: cards the host has not earned yet are left out of the deck', async 
   assert.equal(first.game.cards.find((c) => c.id === 'sister').count, 0);
   const v = await rooms.view(ctx, made.code, { secret: made.secret });
   const all = Object.values(v.state.cards).map((c) => c.defId).filter(Boolean);
-  assert.ok(all.length >= 4 && !all.some((d) => d === 'sister' || d === 'hunter'), 'none in the cards the host can see');
+  // (The host sees their hand: the four middle cards start face down.)
+  assert.ok(all.length >= 3 && !all.some((d) => d === 'sister' || d === 'hunter'), 'none in the cards the host can see');
 });

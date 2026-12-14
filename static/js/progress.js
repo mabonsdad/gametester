@@ -20,6 +20,11 @@ export const UNLOCKS = {
     { id: 'sister', wins: 8, cards: ['sister'] },
     { id: 'hunter', wins: 10, cards: ['hunter'] },
     { id: 'spirits2', wins: 13, winAsEach: ['moon', 'fortune', 'hunger', 'panic'], spirits: ['courage', 'trust', 'power'] },
+    // The expansion: steps marked extra are skipped in a game that lacks their
+    // cards or spirits (an older copy of the game keeps its unlocks).
+    { id: 'wolfhound', wins: 13, extra: true, cards: ['wolfhound'], story: 'The Wolfhound runs with the villagers by day and the wolves by night: it can stand in for a Villager or a Werewolf in any set, and is worth 2 more.' },
+    { id: 'piper', wins: 16, extra: true, cards: ['piper'], story: 'The Pied Piper plays a tune no one can resist: gather 8 different characters behind the Piper to make a Charmed set. The Piper is a moon card, and never a Lover.' },
+    { id: 'spirits3', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], spirits: ['sun', 'guardian'] },
   ],
   // Card art that names cards still to be earned has versions without them
   // (the first whose cards are all left out is used).
@@ -48,12 +53,20 @@ function writeProgress(gameId, p) {
 const allOpen = () => /(^|[#&])spirits=all(&|$)/.test(globalThis.location?.hash || '');
 export const totalWins = (p) => p.common + Object.values(p.as).reduce((a, n) => a + (Number(n) || 0), 0);
 
-// Does this game use the unlocks? (It has every card and spirit named above.)
+// Does this game have every card and spirit the step names?
+function stepFits(project, s) {
+  const cards = new Set((project?.cards || []).map((c) => c.id));
+  const spirits = new Set((project?.automation?.sets?.powers?.list || []).map((x) => x.id));
+  return (s.cards || []).every((id) => cards.has(id)) && (s.spirits || []).every((id) => spirits.has(id)) && (s.winAsEach || []).every((id) => spirits.has(id));
+}
+// The steps this game uses (the extra ones only where it has their cards and spirits).
+const stepsOf = (project) => UNLOCKS.steps.filter((s) => !s.extra || stepFits(project, s));
+
+// Does this game use the unlocks? (It has every card and spirit named above,
+// the expansion's aside.)
 export function usesUnlocks(project) {
   const cards = new Set((project?.cards || []).map((c) => c.id));
-  const spirits = new Set((project?.automation?.sets?.powers?.list || []).map((s) => s.id));
-  return UNLOCKS.cards.every((id) => cards.has(id))
-    && UNLOCKS.steps.every((s) => (s.cards || []).every((id) => cards.has(id)) && (s.spirits || []).every((id) => spirits.has(id)));
+  return UNLOCKS.cards.every((id) => cards.has(id)) && UNLOCKS.steps.every((s) => s.extra || stepFits(project, s));
 }
 
 const stepOpen = (p, s) => totalWins(p) >= s.wins && (s.winAsEach || []).every((id) => (p.as[id] || 0) > 0);
@@ -63,14 +76,14 @@ export function openSpirits(gameId, project) {
   const all = project?.automation?.sets?.powers?.list || [];
   if (!usesUnlocks(project) || allOpen()) return new Set(all.map((s) => s.id));
   const p = readProgress(gameId);
-  return new Set(UNLOCKS.steps.filter((s) => stepOpen(p, s)).flatMap((s) => s.spirits || []));
+  return new Set(stepsOf(project).filter((s) => stepOpen(p, s)).flatMap((s) => s.spirits || []));
 }
 
 // The characters left out of this player's deck (none in a game without unlocks).
 export function heldBack(gameId, project) {
   if (!usesUnlocks(project) || allOpen()) return [];
   const p = readProgress(gameId);
-  return UNLOCKS.steps.filter((s) => !stepOpen(p, s)).flatMap((s) => s.cards || []);
+  return stepsOf(project).filter((s) => !stepOpen(p, s)).flatMap((s) => s.cards || []);
 }
 
 const nameOf = (project, id) => (project.cards.find((c) => c.id === id)?.name
@@ -81,7 +94,7 @@ const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.
 export function lockNote(gameId, project, id) {
   if (!usesUnlocks(project) || allOpen()) return '';
   const p = readProgress(gameId);
-  const s = UNLOCKS.steps.find((x) => (x.spirits || []).includes(id));
+  const s = stepsOf(project).find((x) => (x.spirits || []).includes(id));
   if (!s || stepOpen(p, s)) return '';
   const n = totalWins(p);
   if (!s.winAsEach) return `Unlocks after ${s.wins} wins (${n} so far).`;
@@ -94,7 +107,7 @@ export function lockNote(gameId, project, id) {
 export function nextUnlock(gameId, project) {
   if (!usesUnlocks(project) || allOpen()) return '';
   const p = readProgress(gameId);
-  const s = UNLOCKS.steps.find((x) => !stepOpen(p, x));
+  const s = stepsOf(project).find((x) => !stepOpen(p, x));
   if (!s) return '';
   const what = s.cards ? `the ${and(s.cards.map((x) => nameOf(project, x)))} ${s.cards.length > 1 ? 'join' : 'joins'} the deck`
     : `you can play as the ${and(s.spirits.map((x) => nameOf(project, x)))} ${s.spirits.length > 1 ? 'Spirits' : 'Spirit'}`;
@@ -121,7 +134,7 @@ export function recordResult(gameId, project, { won, spirit, gameKey }) {
 export function pendingNews(gameId, project) {
   if (!usesUnlocks(project) || allOpen()) return [];
   const p = readProgress(gameId);
-  return UNLOCKS.steps.filter((s) => stepOpen(p, s) && !p.seen.includes(s.id));
+  return stepsOf(project).filter((s) => stepOpen(p, s) && !p.seen.includes(s.id));
 }
 
 export function markNewsShown(gameId, stepId) {
