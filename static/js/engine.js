@@ -1276,6 +1276,12 @@ export function spiritDef(project, pw) {
   };
 }
 
+// A power with walls (the Guardian Spirit): nothing can be taken from that
+// player's give zone (Day sets), and no one can put cards into it.
+const hasWalls = (project, st, pid) => !!pid && !!playerPower(project, st, pid)?.walls;
+// The lone cards in a give zone that other players can use: none behind walls.
+const openLone = (project, st, zid, lone) => (hasWalls(project, st, st.zones[zid]?.owner) ? [] : lone);
+
 // Actions per turn for pid: the game's, unless their power gives another number.
 function actionsOf(project, st, pid) {
   const n = Number(playerPower(project, st, pid)?.actions);
@@ -1378,6 +1384,7 @@ function keptAutoSets(project, st, zid, pinned) {
 // What another player could take from these lone cards in one turn: the best
 // set one or two of their cards would complete, times the chance they hold them.
 function stealRisk(project, st, zid, loose) {
+  loose = openLone(project, st, zid, loose);
   if (!loose.length) return 0;
   const owner = st.zones[zid].owner;
   const total = project.cards.reduce((a, c) => a + (Number(c.count) || 0), 0) || 1;
@@ -1603,7 +1610,8 @@ function stealPlan(project, st, pid, cards, to) {
   const left = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
   if (H.discarding) return { error: 'Discard first.' };
   if (cards.length > left) return { error: `That needs ${cards.length} actions; you have ${left} left (each card you put down is one action).` };
-  const lone = zoneTricks(project, st, to).lone;
+  if (hasWalls(project, st, z.owner)) return { error: `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Guardian Spirit: no set can be taken from them.` };
+  const lone = openLone(project, st, to, zoneTricks(project, st, to).lone);
   const best = bestTrickUsing(thiefC(project, st, pid), lone.map((u) => st.cards[u].defId), cards.map((u) => st.cards[u].defId));
   if (!best) return { error: `${cards.map((u) => cardName(project, st, u)).join(' and ')} do not complete a set with ${player(st, z.owner).name}'s lone cards.` };
   const pool = lone.slice();
@@ -1633,7 +1641,7 @@ function stealChoices(project, st, pid, max) {
   for (const o of st.players.filter((x) => x.id !== pid)) {
     const to = `${o.id}.${S.giveZone}`;
     if (!st.zones[to]) continue;
-    const lone = zoneTricks(project, st, to).lone.map((u) => st.cards[u].defId);
+    const lone = openLone(project, st, to, zoneTricks(project, st, to).lone).map((u) => st.cards[u].defId);
     if (!lone.length) continue;
     const seen = new Set();
     for (const cards of subsets) {
@@ -1933,7 +1941,7 @@ function setsApply(project, st, a, actor) {
     placeCard(project, st, a.with, dest);
     under.forEach((u, i) => placeCard(project, st, u, underTo[i]));
     const top = deck?.cards[deck.cards.length - 1];
-    if (top) placeCard(project, st, top, S.marketZone, { faceUp: !blind });
+    if (top) placeCard(project, st, top, S.marketZone, { faceUp: !!S.refillFaceUp || !blind });
     const where = (z) => (st.zones[z].defId === 'hand' ? 'hand' : zoneDef(project, st.zones[z].defId)?.name);
     const extra = under.length ? ` with the card${under.length === 1 ? '' : 's'} under it: ${under.map((u, i) => `${cardName(project, st, u)} (${where(underTo[i])})`).join(', ')}` : '';
     if (blind) {
@@ -2045,6 +2053,7 @@ function setsApply(project, st, a, actor) {
   }
   if (zone.owner && zone.owner !== actor && zone.defId === S.giveZone) {
     const C = thiefC(project, st, actor);
+    if (hasWalls(project, st, zone.owner)) throw new Error(`${player(st, zone.owner).name}'s ${zname} are protected by the Guardian Spirit: no one can put cards into them or take sets from them.`);
     const loose = zoneTricks(project, st, to).lone; // stacked cards are safe
     const best = bestTrickWith(C, loose.map((u) => st.cards[u].defId), c.defId);
     const victim = player(st, zone.owner).name;
@@ -2410,8 +2419,8 @@ function setsLegal(project, st, pid, out) {
   const ownLone = own.map((x) => zoneTricks(project, st, x.zid).lone.map((u) => st.cards[u].defId));
   const giveName = zoneDef(project, S.giveZone)?.name || '';
   const capZ = scoreZones(project).find((z) => z.zone === S.captureZone);
-  const opps = S.giveZone ? st.players.filter((o) => o.id !== pid).map((o) => ({ o, zid: `${o.id}.${S.giveZone}` })).filter((x) => st.zones[x.zid]) : [];
-  const oppLone = opps.map((x) => zoneTricks(project, st, x.zid).lone); // stacked cards are safe
+  const opps = S.giveZone ? st.players.filter((o) => o.id !== pid && !hasWalls(project, st, o.id)).map((o) => ({ o, zid: `${o.id}.${S.giveZone}` })).filter((x) => st.zones[x.zid]) : [];
+  const oppLone = opps.map((x) => zoneTricks(project, st, x.zid).lone); // stacked cards are safe (opps has no walled zones)
   const oppLoose = oppLone.map((l) => l.map((u) => st.cards[u].defId));
   // Card u into each other player's give zone: the set it completes there (the
   // most valuable) and the cards that would be taken, or just a gift.
@@ -2548,6 +2557,7 @@ function checkSets(project, st, action, actor) {
       if (!c || c.zone !== `${actor}.hand`) return 'Use a card from your own hand.';
       if (action.type === 'swap') return `Swap it for one of the face-up cards in the ${st.zones[S.marketZone]?.name || 'market'}.`;
       const z = to && st.zones[to];
+      if (z?.owner && z.owner !== actor && z.defId === S.giveZone && hasWalls(project, st, z.owner)) return `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Guardian Spirit: no one can put cards into them, so no set can be taken from them.`;
       if (z?.owner && z.owner !== actor && z.defId === S.giveZone) return `${cardName(project, st, action.card)} does not complete a set with the unstacked cards in ${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} (stacked sets are safe).`;
       if (to === resolveZone(st, S.discardZone, actor)) return `You only discard when you have more than ${lm.handLimit} cards at the end of your turn.`;
       const cap = z?.owner === actor ? zoneLimit(project, st, to) : 0;
@@ -2593,6 +2603,9 @@ export function setsBotTurn(project, st, pid, style = 'standard') {
     if (!a) break;
     out.push(a);
     try { apply(project, sim, { ...a, actor: pid }); } catch { break; }
+    // (A face-down card picked up is chosen on its average worth; once taken it
+    // is known, as it would be at the table, and the next action is planned
+    // with it.)
     if (a.type === 'draw' || a.type === 'endTurn') break;
   }
   return out;
@@ -2703,7 +2716,7 @@ function rivalsLone(project, st, pid) {
   const C = setsC(project);
   let v = 0;
   for (const o of st.players) {
-    if (o.id === pid || !st.zones[`${o.id}.${S.giveZone}`]) continue;
+    if (o.id === pid || !st.zones[`${o.id}.${S.giveZone}`] || hasWalls(project, st, o.id)) continue;
     for (const u of zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone) v += C.wild.has(st.cards[u].defId) ? 3 : C.values[st.cards[u].defId] || 0;
   }
   return v;
@@ -2752,7 +2765,7 @@ function nextTurnGain(project, st, pid) {
     const cur = st.zones[zid].cards.map((u) => st.cards[u].defId);
     const now = bestTricks(C, cur);
     const used = (r) => r.tricks.reduce((a, t) => a + t.defIds.length, 0);
-    const exposed = z.zone === S.giveZone;
+    const exposed = z.zone === S.giveZone && !hasWalls(project, st, pid);
     for (const k of subsets) {
       const add = k.split(',');
       const r = bestTricks(C, [...cur, ...add]);
@@ -2820,7 +2833,7 @@ function botExposure(project, st, pid, ctx) {
   const zid = `${pid}.${S.giveZone}`;
   if (!S.giveZone || !st.zones[zid]) return 0;
   const { types, odds } = ctx;
-  const lone = zoneTricks(project, st, zid).lone.map((u) => st.cards[u].defId);
+  const lone = openLone(project, st, zid, zoneTricks(project, st, zid).lone.map((u) => st.cards[u].defId));
   if (!lone.length) return 0;
   const common = types.slice().sort((a, b) => odds[b] - odds[a]).slice(0, 4);
   let worst = 0;
@@ -2915,6 +2928,22 @@ function botValue(project, st, pid, ctx, safeZ) {
   else if (ctx.bank && st.status === 'playing') v += bankValue(project, st, pid, ctx);
   return v;
 }
+
+// What taking a face-down card into the hand is worth to pid: the average of
+// the position over every card pid cannot see (each weighted by how many there
+// are), since it could be any of them.
+function blindTakeValue(project, s, pid, o, value) {
+  const hidden = {};
+  for (const c of Object.values(s.cards)) if (c.faceUp === false && !String(c.zone).startsWith(`${pid}.`)) hidden[c.defId] = (hidden[c.defId] || 0) + 1;
+  let s1;
+  try { s1 = botSim(project, s, pid, o.action); } catch { return -Infinity; }
+  const u = o.action.with;
+  let tot = 0;
+  let w = 0;
+  for (const [t, n] of Object.entries(hidden)) { s1.cards[u].defId = t; tot += n * value(s1); w += n; }
+  return w ? tot / w : -Infinity;
+}
+const blindOption = (l, pid) => l?.options.find((o) => o.kind === 'take' && o.blind && o.to === `${pid}.hand`);
 
 function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   const lm = legalMoves(project, st, pid);
@@ -3032,8 +3061,17 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
       }
       seconds.sort((x, y) => y.v2 - x.v2);
       for (const x of seconds.slice(0, 4)) v = Math.max(v, lookThird(x.s2, x.v2));
+      // Then a face-down card into the hand.
+      const b2 = !gift(o) && blindOption(l2, pid);
+      if (b2) v = Math.max(v, blindTakeValue(project, s1, pid, b2, value));
     }
     if (v > best.v + 1e-9) best = { v, a: o.action };
+  }
+  // A face-down card into the hand (the next action is planned once it is seen).
+  const b1 = blindOption(lm, pid);
+  if (b1) {
+    const v = blindTakeValue(project, st, pid, b1, value);
+    if (v > best.v + 1e-9) best = { v, a: b1.action };
   }
   return best.a;
 }
@@ -3083,6 +3121,13 @@ function deepChoice(project, st, pid, ctx, lm, value) {
         if (!gift(o)) leaves.push({ first, v, s: s1 });
         if (node.left - used > 0 && mine(s1)) next.push({ first, s: s1, left: node.left - used, gift: gift(o) ? o.to : null, v });
       }
+      // A face-down card into the hand: worth the average over the cards pid
+      // cannot see; the plan stops there (the card is not known yet).
+      const bo = !node.gift && blindOption(node.l, pid);
+      if (bo) {
+        const v = blindTakeValue(project, node.s, pid, bo, value);
+        if (v > -Infinity) leaves.push({ first: node.first || bo.action, v, s: node.s, blind: true });
+      }
     }
     // The third action is only looked at from the best second ones.
     next.sort((a, b) => b.v - a.v);
@@ -3101,10 +3146,10 @@ function deepChoice(project, st, pid, ctx, lm, value) {
   let best = null;
   for (const x of leaves) {
     if (x.v < top - 16 || seenEnd.size >= 60) break;
-    const end = JSON.stringify([x.first, ...['hand', S.giveZone, S.captureZone].map((z) => (x.s.zones[`${pid}.${z}`]?.cards || []).map((u) => x.s.cards[u].defId).sort())]);
+    const end = JSON.stringify([x.first, !!x.blind, ...['hand', S.giveZone, S.captureZone].map((z) => (x.s.zones[`${pid}.${z}`]?.cards || []).map((u) => x.s.cards[u].defId).sort())]);
     if (seenEnd.has(end)) continue;
     seenEnd.add(end);
-    const v = x.v + (S.giveZone && x.s.status === 'playing' ? Math.max(0, 0.5 * (nextTurnGain(project, x.s, pid) - ready) - 0.5 * botPotential(project, x.s, pid, ctx, safeZ)) : 0);
+    const v = x.v + (!x.blind && S.giveZone && x.s.status === 'playing' ? Math.max(0, 0.5 * (nextTurnGain(project, x.s, pid) - ready) - 0.5 * botPotential(project, x.s, pid, ctx, safeZ)) : 0);
     if (!best || v > best.v + 1e-9) best = { v, a: x.first };
   }
   return best?.a || { type: 'endTurn' };

@@ -322,7 +322,7 @@ function announceUnlocks(steps) {
     }
     const list = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
     const intro = step.winAsEach
-      ? `You have won as ${and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}, and won ${n} games. ${list.length === 3 ? 'Three' : list.length} more spirits join them.`
+      ? `You have won as ${and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}, and won ${n} games. ${['No', 'One', 'Two', 'Three', 'Four'][list.length] || list.length} more ${list.length === 1 ? 'spirit joins' : 'spirits join'} them.`
       : `You have proven yourself worthy: ${step.wins} wins. You can now play as a spirit, each with a power that bends the rules for its own sets.`;
     return [spiritUnlockPage(base, list, { title: step.winAsEach ? `New spirits: ${and(list.map(name))}` : 'You can now play as a Spirit', intro })];
   });

@@ -842,8 +842,9 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
     },
     text: [
       P(n > 1 ? `Take ${n} actions, in any mix: the same one twice is fine.` : 'Take one action.'),
-      canPick ? P(B('Pick up'), `: take one of the cards in the centre into your hand`,
-        takeTo.includes('night') && night ? `, or put it straight face down in your ${zl(night)}` : '', '. The deck fills the gap.') : null,
+      canPick ? P(B('Pick up'), `: take one of the ${say0(showCount)} cards in the middle of the table into your hand`,
+        takeTo.includes('night') && night ? `, or put it straight face down in your ${zl(night)}` : '',
+        S.refillFaceUp && !S.marketRamp ? '. These are face down at the start of the game, and are replaced face up from the deck whenever they are picked up.' : '. The deck fills the gap.') : null,
       P(B('Play'), `: a card from your hand to your ${day ? `${zl(day)} (face up)` : ''}${day && night ? ' or your ' : ''}${night ? `${zl(night)} (face down)` : ''}.`),
       actName && S.captureZone ? P(B(actName), `: put a card from your hand${own ? ' (or one of your own lone cards)' : ''} into another player's ${zl(S.giveZone)}. If it completes a set with their lone cards, the whole set is yours and goes to your ${zl(S.captureZone)}.`,
         S.giveNeedsTrick === false ? ' If it does not, it stays there as their lone card.' : '') : null,
@@ -1050,7 +1051,12 @@ export function cardFacts(project, card) {
         const need = mine ? k - 1 : k;
         if (others.length < need) return null;
         ids.push(...(mine ? [card.id] : []), ...others.slice(0, need));
-        const which = sl.ids ? `: ${or(others.map(name))}` : ' cards';
+        // Nearly every card (Lovers: all but the Pied Piper): say which not.
+        const every = project.cards.map((c) => c.id).filter((id) => id !== card.id && !out.has(id) && byId[id].count !== 0);
+        const missing = every.filter((id) => !others.includes(id));
+        const cards = need === 1 ? ' card' : ' cards';
+        const which = !sl.ids || !missing.length ? cards
+          : missing.length <= 2 && others.length > 4 ? `${cards}, not the ${or(missing.map(name))}` : `: ${or(others.map(name))}`;
         parts.push(mine ? `${name(card.id)} + ${need} other different${which}` : `${need} different${which}`);
         varies = varies || others.length > need;
         continue;

@@ -89,14 +89,17 @@ export function parsePattern(pattern, cards) {
 //                                                             { off: true }: this player cannot make it;
 //                                                             { scoreless: true }: it is still a set, which
 //                                                             keeps its cards safe, but scores nothing)
-//     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }] }
+//     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }],
+//     voidWith: ['seer', ...] }                    a set with any of these cards in it is still
+//                                                  a set but scores nothing (a combo with
+//                                                  keep: true is exempt, e.g. the Sun Spirit's Vision)
 // A bonus adds points to every set with that card in it (perCard: for each
 // copy of that card in the set); afterMultiplier: the
 // points are added after the zone's multiplier (pass the zone's `multiplier`).
 const compiled = new Map();
 export function compileSets(project, cfg, { power = null, multiplier = 1 } = {}) {
   const valueStat = cfg.valueStat || 'value';
-  const pw = power ? { values: power.values || {}, combos: power.combos || {}, bonus: power.bonus || [] } : null;
+  const pw = power ? { values: power.values || {}, combos: power.combos || {}, bonus: power.bonus || [], voidWith: power.voidWith || [] } : null;
   const m = Number(multiplier) || 1;
   const sig = JSON.stringify([valueStat, cfg.combos, project.cards.map((c) => [c.id, c.name, c.tags, c.stats?.[valueStat]]), pw, pw?.bonus.some((b) => b.afterMultiplier) ? m : 1]);
   if (compiled.has(sig)) return compiled.get(sig);
@@ -118,11 +121,15 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (cb.off) continue;
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
-    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless });
+    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless, keep: !!cb.keep });
   }
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
+  const voidWith = new Set(pw?.voidWith || []);
   const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  // A set that keeps its cards safe but scores nothing: a scoreless combo, or
+  // (voidWith) one holding a card this player's sets cannot score with.
+  C.dead = (cb, defIds) => cb.scoreless || (voidWith.size > 0 && !cb.keep && defIds.some((d) => voidWith.has(d)));
   // What one card is worth to this player in a set: its value (a spirit's own
   // values included) plus the spirit's bonus for each such card (the Wolf
   // Spirit's Werewolves +2, ...). Wild cards are worth nothing on their own.
@@ -141,7 +148,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     const isWild = (d) => (d in own ? isWildValue(own[d]) : wild.has(d));
     const val = (d) => (d in own ? Number(own[d]) || 0 : values[d] || 0);
     const sum = defIds.reduce((s, d) => s + (isWild(d) ? C.wildWorth(d, defIds, val, isWild) : val(d)), 0);
-    if (cb.scoreless) { C.ptsCache.set(key, 0); return 0; } // a set that locks its cards but scores nothing
+    if (C.dead(cb, defIds)) { C.ptsCache.set(key, 0); return 0; } // a set that locks its cards but scores nothing
     let pts = sum;
     if (cb.points && cb.points !== 'sum') {
       try { pts = Number(runExpr(cb.points, { sum, count: defIds.length })) || 0; } catch { pts = 0; }
@@ -224,8 +231,9 @@ export function bestTricks(C, defIds, mode = 'points') {
         forEachFill(x.slots, c, t0, (chosen) => {
           const ids = chosen.map((i) => types[i]);
           const pts = C.pointsOf(x.cb, ids);
-          if (pts <= 0 && !x.cb.scoreless) return;
-          const v = weight(ids, pts) + (x.cb.scoreless ? 1e-6 : 0) + best(c).v;
+          const dead = C.dead(x.cb, ids);
+          if (pts <= 0 && !dead) return;
+          const v = weight(ids, pts) + (dead ? 1e-6 : 0) + best(c).v;
           if (v > res.v) res = { v, pick: { cb: x.cb, chosen: chosen.slice(), pts }, skip: -1 };
         });
       }
@@ -298,7 +306,7 @@ export function matchGroup(C, defIds) {
       if (counts.some((n) => n > 0)) return; // some cards left over
       const ids = chosen.map((i) => types[i]);
       const pts = C.pointsOf(x.cb, ids);
-      if ((pts > 0 || x.cb.scoreless) && (!best || pts > best.points)) best = { id: x.cb.id, label: x.cb.label, defIds: ids, points: pts };
+      if ((pts > 0 || C.dead(x.cb, ids)) && (!best || pts > best.points)) best = { id: x.cb.id, label: x.cb.label, defIds: ids, points: pts };
     });
   }
   return best;
@@ -323,7 +331,7 @@ export function tricksUsing(C, pool, extras, limit = 200) {
       if (defIds.length <= extras.length) return;
       const pts = C.pointsOf(x.cb, defIds);
       const key = `${x.cb.id}:${defIds.slice().sort().join(',')}`;
-      if ((pts > 0 || x.cb.scoreless) && !out.has(key)) out.set(key, { id: x.cb.id, label: x.cb.label, defIds, points: pts });
+      if ((pts > 0 || C.dead(x.cb, defIds)) && !out.has(key)) out.set(key, { id: x.cb.id, label: x.cb.label, defIds, points: pts });
     });
   }
   return [...out.values()];
