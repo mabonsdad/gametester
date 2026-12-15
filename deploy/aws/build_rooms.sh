@@ -12,6 +12,8 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/backend/rooms" "$WORK/static/js"
 cp "$ROOT"/backend/rooms/*.mjs "$WORK/backend/rooms/"
 cp "$ROOT"/static/js/*.js "$WORK/static/js/"
+# (progress.js reads its words through i18n.js, which loads the dictionaries.)
+cp -r "$ROOT"/static/js/locales "$WORK/static/js/"
 printf '{ "type": "module" }\n' > "$WORK/package.json"
 # The function's handler is index.handler (matches the CloudFormation placeholder).
 printf "export { handler } from './backend/rooms/lambda.mjs';\n" > "$WORK/index.mjs"

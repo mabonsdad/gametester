@@ -8,13 +8,15 @@
 // everything open. Add #spirits=all to the page address to open everything
 // (for testing; not remembered).
 
+import { N_, list, t, tn } from './i18n.js';
+
 export const UNLOCKS = {
   // The characters every game has.
   cards: ['werewolf', 'villager', 'vampire', 'alpha-wolf', 'seer', 'cupid', 'witch'],
   // Each step opens when its conditions are met (total wins; a win as each of
   // some spirits; more than some number of wins).
   steps: [
-    { id: 'defender', wins: 2, cards: ['defender'], story: 'The Defender stands guard over the good folk of the village by day: lay one with a villager worth protecting.' },
+    { id: 'defender', wins: 2, cards: ['defender'], story: N_('The Defender stands guard over the good folk of the village by day: lay one with a villager worth protecting.') },
     { id: 'cannibal', wins: 4, cards: ['cannibal'] },
     { id: 'spirits1', wins: 6, spirits: ['moon', 'fortune', 'hunger', 'panic'] },
     { id: 'sister', wins: 8, cards: ['sister'] },
@@ -22,11 +24,11 @@ export const UNLOCKS = {
     { id: 'spirits2', wins: 13, winAsEach: ['moon', 'fortune', 'hunger', 'panic'], spirits: ['courage', 'trust', 'power'] },
     // The expansion: steps marked extra are skipped in a game that lacks their
     // cards or spirits (an older copy of the game keeps its unlocks).
-    { id: 'wolfhound', wins: 13, extra: true, cards: ['wolfhound'], story: 'The Wolfhound runs with the villagers by day and the wolves by night: it can stand in for a Villager or a Werewolf in any set, and is worth 2 more.' },
-    { id: 'piper', wins: 16, extra: true, cards: ['piper'], story: 'The Pied Piper plays a tune no one can resist: gather 8 different characters behind the Piper to make a Charmed set. The Piper is a moon card, and never a Lover.' },
+    { id: 'wolfhound', wins: 13, extra: true, cards: ['wolfhound'], story: N_('The Wolfhound runs with the villagers by day and the wolves by night: it can stand in for a Villager or a Werewolf in any set, and is worth 2 more.') },
+    { id: 'piper', wins: 16, extra: true, cards: ['piper'], story: N_('The Pied Piper plays a tune no one can resist: gather 8 different characters behind the Piper to make a Charmed set. The Piper is a moon card, and never a Lover.') },
     { id: 'spirits3', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], spirits: ['sun', 'guardian'] },
     // The Tanner arrives with the Sun and Guardian spirits.
-    { id: 'tanner', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], cards: ['tanner'], story: 'The Tanner is sick of life and wants nothing more than to be executed: with 4 Villagers he makes an Execution and is worth 4. But a Tanner in no set at the end of the game costs you 4 (8 if he is alone in your Day sets), so pass him on into another player\'s Day sets before the end. He is never a Lover.' },
+    { id: 'tanner', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], cards: ['tanner'], story: N_('The Tanner is sick of life and wants nothing more than to be executed: with 4 Villagers he makes an Execution and is worth 4. But a Tanner in no set at the end of the game costs you 4 (8 if he is alone in your Day sets), so pass him on into another player\'s Day sets before the end. He is never a Lover.') },
   ],
   // Card art that names cards still to be earned has versions without them
   // (the first whose cards are all left out is used).
@@ -90,7 +92,7 @@ export function heldBack(gameId, project) {
 
 const nameOf = (project, id) => (project.cards.find((c) => c.id === id)?.name
   || project.automation?.sets?.powers?.list?.find((s) => s.id === id)?.name?.replace(/ Spirit$/, '') || id);
-const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
+const and = (xs) => list(xs);
 
 // Why a spirit is still locked, and how far along the player is.
 export function lockNote(gameId, project, id) {
@@ -99,9 +101,11 @@ export function lockNote(gameId, project, id) {
   const s = stepsOf(project).find((x) => (x.spirits || []).includes(id));
   if (!s || stepOpen(p, s)) return '';
   const n = totalWins(p);
-  if (!s.winAsEach) return `Unlocks after ${s.wins} wins (${n} so far).`;
+  if (!s.winAsEach) return tn(s.wins, 'Unlocks after {n} win ({so} so far).', 'Unlocks after {n} wins ({so} so far).', { so: n });
   const done = s.winAsEach.filter((sid) => (p.as[sid] || 0) > 0);
-  return `Unlocks once you have won as each of ${and(s.winAsEach.map((x) => nameOf(project, x)))}, and won more than ${s.wins - 1} games (${n} so far).${done.length ? ` Won as: ${done.map((x) => nameOf(project, x)).join(', ')}.` : ''}`;
+  const each = and(s.winAsEach.map((x) => nameOf(project, x)));
+  const main = tn(s.wins - 1, 'Unlocks once you have won as each of {spirits}, and won more than {n} game ({so} so far).', 'Unlocks once you have won as each of {spirits}, and won more than {n} games ({so} so far).', { spirits: each, so: n });
+  return done.length ? `${main} ${t('Won as: {spirits}.', { spirits: done.map((x) => nameOf(project, x)).join(', ') })}` : main;
 }
 
 // The next thing to earn, in a few words ("the Cannibal joins the deck after
@@ -111,10 +115,15 @@ export function nextUnlock(gameId, project) {
   const p = readProgress(gameId);
   const s = stepsOf(project).find((x) => !stepOpen(p, x));
   if (!s) return '';
-  const what = s.cards ? `the ${and(s.cards.map((x) => nameOf(project, x)))} ${s.cards.length > 1 ? 'join' : 'joins'} the deck`
-    : `you can play as the ${and(s.spirits.map((x) => nameOf(project, x)))} ${s.spirits.length > 1 ? 'Spirits' : 'Spirit'}`;
-  if (s.winAsEach) return `${what} once you have won as each of the others and won more than ${s.wins - 1} games`;
-  return `${what} after ${s.wins} wins`;
+  const names = and((s.cards || s.spirits).map((x) => nameOf(project, x)));
+  const many = (s.cards || s.spirits).length;
+  const params = { names, n: s.wins, more: s.wins - 1 };
+  if (s.cards) {
+    if (s.winAsEach) return tn(many, 'the {names} joins the deck once you have won as each of the others and won more than {more} games', 'the {names} join the deck once you have won as each of the others and won more than {more} games', params);
+    return tn(many, 'the {names} joins the deck after {n} wins', 'the {names} join the deck after {n} wins', params);
+  }
+  if (s.winAsEach) return tn(many, 'you can play as the {names} Spirit once you have won as each of the others and won more than {more} games', 'you can play as the {names} Spirits once you have won as each of the others and won more than {more} games', params);
+  return tn(many, 'you can play as the {names} Spirit after {n} wins', 'you can play as the {names} Spirits after {n} wins', params);
 }
 
 // A finished game: count a win (once per game). -> the steps it opened whose

@@ -36,6 +36,10 @@ put data under the public site bucket: it is world-readable.
 
 * `python3 -m unittest discover -s tests` and `node --test tests/js/*.test.js`
 * `node --check static/js/**/*.js` for syntax
+* Player text goes through `t()`/`tn()` (static/js/i18n.js), with one dictionary
+  per language in `static/js/locales/` (see docs/LOCALISATION.md). After
+  changing player text, add the Welsh to `locales/cy.js`;
+  `node tools/i18n_check.mjs cy` lists what is missing. Check layouts with `#lang=en-XA`.
 * Run `python3 server.py` and drive it with Playwright (Chromium is preinstalled)
 * Weirdwolves spirit balance (bot games, win rate per spirit):
   `node tools/spirit_balance.mjs 100 1 --json a.json` (run a few copies with

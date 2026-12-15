@@ -1,4 +1,5 @@
 // Small DOM helpers and the shared card renderer.
+import { t } from './i18n.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -40,17 +41,17 @@ export function debounce(fn, ms = 400) {
 export function toast(msg, kind = 'info', ms = 3200) {
   let box = document.getElementById('toasts');
   if (!box) { box = h('div', { id: 'toasts' }); document.body.append(box); }
-  const t = h('div', { class: `toast ${kind}` }, msg);
-  box.append(t);
-  setTimeout(() => t.remove(), ms);
+  const el = h('div', { class: `toast ${kind}` }, msg);
+  box.append(el);
+  setTimeout(() => el.remove(), ms);
 }
 
 // Modal dialog. buttons: [{label, kind, onClick(close) -> false to keep open}]
-export function modal(title, body, buttons = [{ label: 'Close' }], { wide = false } = {}) {
+export function modal(title, body, buttons = [{ label: t('Close') }], { wide = false } = {}) {
   const close = () => overlay.remove();
   const overlay = h('div', { class: 'modal-overlay', onmousedown: (e) => { if (e.target === overlay) close(); } },
     h('div', { class: `modal ${wide ? 'wide' : ''}`, role: 'dialog', 'aria-label': title },
-      h('header', {}, h('h2', {}, title), h('button', { class: 'icon-btn', title: 'Close', onclick: close }, '✕')),
+      h('header', {}, h('h2', {}, title), h('button', { class: 'icon-btn', title: t('Close'), 'aria-label': t('Close'), onclick: close }, '✕')),
       h('div', { class: 'modal-body' }, body),
       h('footer', {}, buttons.map((b) => h('button', {
         class: `btn ${b.kind || ''}`,
@@ -62,10 +63,10 @@ export function modal(title, body, buttons = [{ label: 'Close' }], { wide = fals
   return { close, el: overlay };
 }
 
-export function confirmDialog(title, text, okLabel = 'OK') {
+export function confirmDialog(title, text, okLabel = t('OK')) {
   return new Promise((resolve) => {
     modal(title, h('p', {}, text), [
-      { label: 'Cancel', onClick: () => resolve(false) },
+      { label: t('Cancel'), onClick: () => resolve(false) },
       { label: okLabel, kind: 'primary', onClick: () => resolve(true) },
     ]);
   });
