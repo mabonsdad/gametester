@@ -91,8 +91,7 @@ export function parsePattern(pattern, cards) {
 //                                                             keeps its cards safe, but scores nothing)
 //     bonus: [{ card: 'villager', points: 1, afterMultiplier: true }],
 //     voidWith: ['seer', ...] }                    a set with any of these cards in it is still
-//                                                  a set but scores nothing (a combo with
-//                                                  keep: true is exempt, e.g. the Sun Spirit's Vision)
+//                                                  a set but scores nothing
 // A bonus adds points to every set with that card in it (perCard: for each
 // copy of that card in the set); afterMultiplier: the
 // points are added after the zone's multiplier (pass the zone's `multiplier`).
@@ -121,7 +120,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (cb.off) continue;
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
-    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless, keep: !!cb.keep });
+    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless });
   }
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
@@ -129,7 +128,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
   const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
   // A set that keeps its cards safe but scores nothing: a scoreless combo, or
   // (voidWith) one holding a card this player's sets cannot score with.
-  C.dead = (cb, defIds) => cb.scoreless || (voidWith.size > 0 && !cb.keep && defIds.some((d) => voidWith.has(d)));
+  C.dead = (cb, defIds) => cb.scoreless || (voidWith.size > 0 && defIds.some((d) => voidWith.has(d)));
   // What one card is worth to this player in a set: its value (a spirit's own
   // values included) plus the spirit's bonus for each such card (the Wolf
   // Spirit's Werewolves +2, ...). Wild cards are worth nothing on their own.

@@ -668,15 +668,15 @@ export const WEREWOLF_SPIRITS = [
     combos: { vision: { off: true }, lovers: { off: true } } },
   // Earned last, once a player has won as each of the spirits above (progress.js).
   { id: 'sun', name: 'Sun Spirit', card: 'sister', ...spiritArt('sun'),
-    text: 'Every sun card (Day character) in a set scores +2. But moon cards (Night characters) score nothing for you, and nor does a set with one in it, though it still keeps its cards safe. Your Vision is a Seer and 3 different sun cards (the Seer itself scores nothing).',
+    text: 'Every sun card (Day character) in a set scores +2. But moon cards (Night characters) score nothing for you, and nor does a set with one in it, though it still keeps its cards safe.',
     values: Object.fromEntries(MOON_CARDS.map((id) => [id, 0])),
     voidWith: MOON_CARDS,
-    bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })),
-    combos: { vision: { pattern: `seer + 3 ${SUN_CARDS.join('/')} distinct`, values: {}, keep: true } } },
+    bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })) },
   { id: 'guardian', name: 'Guardian Spirit', card: 'defender', ...spiritArt('guardian'),
-    text: 'No one else can put cards into your Day sets, so no one can take your sets or lone cards from them. Every Defender in a set scores +2. You start with a Defender.',
+    text: 'No one else can put cards into your Day sets, so no one can take your sets or lone cards from them. Every Defender in a set scores +1. You cannot make Lovers sets. You start with a Defender.',
     walls: true,
-    bonus: [{ card: 'defender', points: 2, perCard: true }],
+    bonus: [{ card: 'defender', points: 1, perCard: true }],
+    combos: { lovers: { off: true } },
     start: ['defender'] },
 ];
 

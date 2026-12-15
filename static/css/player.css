@@ -99,7 +99,9 @@ html.pv-html { background: #143f30; }
 @keyframes pv-in { from { transform: translateY(-14px); opacity: 0; } }
 .pv-pile { position: relative; box-shadow: calc(var(--depth) * 1px) calc(var(--depth) * 1px) 0 rgba(0,0,0,.35); border-radius: calc(var(--cw) * .07); }
 .pv-drawable { cursor: pointer; outline: 3px dashed #f2c14e; outline-offset: 3px; }
-.pv-drawable:hover { transform: translateY(-4px); }
+/* It grows up from its bottom edge rather than rising: a rising card left a
+   pointer resting near its bottom edge, dropped back under it, and so on (a jitter). */
+.pv-drawable:hover { transform: scale(1.05); transform-origin: 50% 100%; }
 .pv-empty { align-self: center; color: #b9d3c6; font-size: 13px; padding: 0 10px; }
 .pv-banner { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: var(--pv-panel); color: #1f2328; border-radius: 14px; padding: 12px 18px;
   box-shadow: 0 10px 30px rgba(0,0,0,.4); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; z-index: 4; animation: pv-in .25s ease-out; max-width: 92%; }
@@ -1227,7 +1229,7 @@ body.pv-dragging .pv-opp-move { opacity: 0; pointer-events: none; transition: op
 @media (prefers-reduced-motion: reduce) { .pv-opp-move.fresh, .pv-opp-move.leaving { animation: none; } }
 
 /* ---------- not your turn: the cards to draw from are dimmed */
-.pv-zone.pv-wait .card, .pv-zone.pv-wait .pv-pile-count { filter: brightness(.62) saturate(.7); transition: filter .35s; }
+.pv-zone.pv-wait .card, .pv-zone.pv-wait .pv-pile-count { filter: brightness(.86) saturate(.85); transition: filter .35s; }
 .pv-zone.pv-wait .card { cursor: default; }
 
 /* ---------- peeking at a card in your own sets (mouse: see player.js peekAt) */
@@ -1283,3 +1285,14 @@ body.pv-dragging .pv-peek { transform: none !important; }
 .pv-entering > * { animation: pv-enter .45s ease-out both; }
 @keyframes pv-enter { from { opacity: 0; transform: translateY(10px); } }
 @media (prefers-reduced-motion: reduce) { .pv-entering > * { animation: none; } }
+
+/* Your Day sets, on your turn: somewhere to drop a card without aiming at a
+   set (player.js dayDropTargets). It fills the space the sets leave. */
+.pv-day-drop { flex: 1 1 calc(var(--cw) * 1.3); min-width: calc(var(--cw) * 1.1); min-height: calc(var(--cw) * .9); align-self: stretch;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px; text-align: center;
+  border: 2px dashed rgba(242,193,78,.35); border-radius: 10px; color: rgba(245,239,224,.55); background: rgba(242,193,78,.04);
+  transition: background .15s, border-color .15s, color .15s; }
+.pv-day-drop b { font-family: Georgia, 'Times New Roman', serif; font-size: 14px; letter-spacing: .02em; }
+.pv-day-drop small { font-size: 11px; line-height: 1.2; }
+.pv-day-drop.pv-drop { border-color: rgba(242,193,78,.8); color: #f5efe0; background: rgba(242,193,78,.1); outline: none !important; }
+.pv-day-drop.pv-drop-over { border-style: solid; border-color: #f2c14e; background: rgba(242,193,78,.22); box-shadow: 0 0 0 3px rgba(242,193,78,.25); }
