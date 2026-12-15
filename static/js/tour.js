@@ -1075,7 +1075,11 @@ export function cardFacts(project, card) {
   sets.sort((a, b) => own(b) - own(a));
   const ex = sets.find((x) => own(x) && x.ids.length <= 6) || sets.find((x) => x.ids.length <= 4) || sets[0] || null;
   const wild = C.wild.has(card.id);
-  const value = wild ? 'wild: worth as much as the best other card in its set' : `worth ${C.values[card.id] ?? 0}`;
+  // A penalty card (the Tanner) costs points when it ends in no set.
+  const pen = Number(project.automation?.sets?.penalty?.[card.id]) || 0;
+  const dbl = project.automation?.sets?.penaltyDouble ? ` (${2 * pen} alone in your Day sets)` : '';
+  const value = wild ? 'wild: worth as much as the best other card in its set'
+    : pen ? `costs ${pen} if it ends the game in no set${dbl}` : `worth ${C.values[card.id] ?? 0}`;
   // A wild card with a choice of partners: its lowest and highest partner
   // show how it takes the value of what it is with.
   const choice = wild && sets.find((x) => x.alts && !x.cb.scoreless);

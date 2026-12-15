@@ -775,6 +775,7 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-res-total small { font-size: 10px; opacity: .6; margin-top: 2px; }
 .pv-res-row.won .pv-res-total { background: #2b1d05; color: #f2c14e; }
 .pv-res-sets { grid-area: sets; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11.5px; opacity: .75; }
+.pv-res-sets .pv-res-pen { color: #e08a7a; font-weight: 600; }
 @media (max-width: 520px) {
   .pv-res-hero { padding: 16px; gap: 12px; }
   .pv-res-card { --cw: 70px !important; }
