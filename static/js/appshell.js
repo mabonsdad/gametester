@@ -40,6 +40,7 @@ export function fitTable(app, { reset = false } = {}) {
   }
   fitScale = s;
   pv.style.setProperty('--fit', String(s));
+  document.dispatchEvent(new Event('pv-fitted'));
 }
 
 // Fit after every redraw (the player view replaces the app's contents), on a
