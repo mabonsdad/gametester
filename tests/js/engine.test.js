@@ -495,7 +495,7 @@ test('set collection: whole bot games keep every card and end with equal turns',
         turns[pid]++;
       }
       assert.equal(st.status, 'ended');
-      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), n === 3 ? 99 - 8 : 99, '3 players leave 8 cards out');
+      assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), n === 3 ? 101 - 9 : 101, '3 players leave 9 cards out');
       assert.equal(st.zones.nightpile.cards.length, 0);
       assert.equal(new Set(Object.values(turns)).size, 1, `equal turns: ${JSON.stringify(turns)}`);
       for (const x of st.players) assert.equal(x.counters.score, setsBreakdown(p, st, x.id).total);
@@ -600,8 +600,9 @@ test('Weirdwolves: named sets, and "sets" (not "tricks") in what players read', 
   const p = normalizeProject(werewolfProject());
   assert.equal(p.name, 'Werewolves: Spirits');
   const labels = p.automation.sets.combos.map((c) => c.label);
-  // (A second Dinner and Magic: with the Wolfhound standing in for the Villager.)
-  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Charmed', 'Defend', 'Dinner', 'Dinner', 'Execution', 'Feast', 'Lovers', 'Magic', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
+  // (A second Dinner and Magic: with the Wolfhound standing in for the Villager;
+  // a second Execution: 4 Villagers and the Tanner.)
+  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Charmed', 'Defend', 'Dinner', 'Dinner', 'Execution', 'Execution', 'Feast', 'Lovers', 'Magic', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Feast').id, 'banquet', 'the Cannibal\'s set (ids stay as they were)');
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Revenge').pattern, 'hunter + werewolf/wolfhound');
   const text = [describeAutomation(p).join(' '), Object.values(p.rules).join(' '), p.zones.map((z) => z.name).join(' '), p.cards.map((c) => c.rules).join(' ')].join(' ');
@@ -1015,7 +1016,7 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
   const base = normalizeProject(werewolfProject());
   const off = createGame(applyVariants(base, {}), { players: players4, seed: 3 });
   assert.equal(off.powers, undefined);
-  assert.equal(Object.keys(off.cards).length, 99);
+  assert.equal(Object.keys(off.cards).length, 101);
   const ids = base.automation.sets.powers.list.map((x) => x.id);
   const pick = base.variants.find((v) => v.id === 'spirits').choices.findIndex((c) => /Trust Spirit/.test(c.label));
   for (let seed = 1; seed <= 8; seed++) {
@@ -1027,8 +1028,8 @@ test('Weirdwolves spirits: who has which, extra cards, starting cards', () => {
     const extra = Object.keys(st.powers).reduce((a, pid) => a + Object.values(playerPower(p, st, pid).deck || {}).reduce((x, y) => x + y, 0), 0);
     // Starting cards are extra cards, not taken from the deck.
     const starts = Object.keys(st.powers).reduce((a, pid) => a + (playerPower(p, st, pid).start || []).length, 0);
-    assert.equal(Object.keys(st.cards).length, 99 + extra + starts);
-    assert.equal(st.zones.nightpile.cards.length + st.zones.dayrow.cards.length, 99 + extra - 12, 'the deck keeps all its cards');
+    assert.equal(Object.keys(st.cards).length, 101 + extra + starts);
+    assert.equal(st.zones.nightpile.cards.length + st.zones.dayrow.cards.length, 101 + extra - 12, 'the deck keeps all its cards');
     const hand = st.zones['p1.hand'].cards.map((u) => st.cards[u].defId);
     assert.equal(hand.length, 5, 'the Trust Spirit starts with a Cupid and a Sister as well');
     assert.ok(hand.includes('cupid') && hand.includes('sister'));
@@ -1282,9 +1283,11 @@ test('Weirdwolves: when the deck runs out, everyone gets exactly one last full t
   }
 });
 
-test('Weirdwolves: by default the round is finished; a player is warned when their turn may be their last', () => {
+test('Weirdwolves: by default the game ends after the turn the deck runs out; a player is warned when their turn may be their last', () => {
+  assert.equal(normalizeProject(werewolfProject()).automation.sets.endWhenEmpty, 'now');
+  for (const mode of ['now', 'round']) {
   const p = normalizeProject(werewolfProject());
-  assert.equal(p.automation.sets.endWhenEmpty, 'round');
+  p.automation.sets.endWhenEmpty = mode;
   let warned = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const st = createGame(p, { players: players4, seed });
@@ -1304,17 +1307,19 @@ test('Weirdwolves: by default the round is finished; a player is warned when the
     assert.equal(st.status, 'ended');
     const count = {};
     turns.forEach(([pid]) => { count[pid] = (count[pid] || 0) + 1; });
-    assert.equal(new Set(Object.values(count)).size, 1, `equal turns: ${JSON.stringify(count)}`);
+    if (mode === 'round') assert.equal(new Set(Object.values(count)).size, 1, `equal turns: ${JSON.stringify(count)}`);
+    else assert.ok(Math.max(...Object.values(count)) - Math.min(...Object.values(count)) <= 1, 'at most one turn apart');
     // Each player's final turn was either known (deck empty) or warned about;
     // a turn with no warning was never anyone's last.
     for (const pid of Object.keys(count)) {
       const mine = turns.filter((t) => t[0] === pid);
       const [, risk, known] = mine[mine.length - 1];
-      assert.ok(known || risk, `${pid}'s last turn came without a warning (seed ${seed})`);
+      assert.ok(known || risk, `${pid}'s last turn came without a warning (${mode}, seed ${seed})`);
       if (!known && risk) warned++;
     }
   }
-  assert.ok(warned > 0, 'the warning was needed at least once');
+  assert.ok(warned > 0, `the warning was needed at least once (${mode})`);
+  }
 });
 
 // ------------------------------------------------------------------ seats: no spirit for some, random moves
@@ -1350,7 +1355,7 @@ test('the Random AI plays whole set-collection games with legal moves', () => {
       if (st.status === 'playing' && activePlayer(st).id === pid && st.turn.number === turn) apply(p, st, { type: 'endTurn', actor: pid });
     }
     assert.equal(st.status, 'ended');
-    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 99);
+    assert.equal(Object.values(st.zones).reduce((s, z) => s + z.cards.length, 0), 101);
   }
 });
 
@@ -1360,12 +1365,12 @@ test('Werewolves: fewer players leave cards out; starting cards from the deck as
   const four = createGame(p, { players: players4, seed: 2 });
   const three = createGame(p, { players: players4.slice(0, 3), seed: 2 });
   const two = createGame(p, { players: players4.slice(0, 2), seed: 2 });
-  assert.equal(Object.keys(four.cards).length, 99);
-  assert.equal(Object.keys(three.cards).length, 91, '8 Day characters out (a Wolfhound among them)');
+  assert.equal(Object.keys(four.cards).length, 101);
+  assert.equal(Object.keys(three.cards).length, 92, '9 Day characters out (a Wolfhound and a Tanner among them)');
   assert.equal(count(three, 'villager'), 34);
   assert.equal(count(three, 'werewolf'), 22);
   assert.equal(count(three, 'cupid'), 2);
-  assert.equal(Object.keys(two.cards).length, 82, '17 out (2 Wolfhounds and a Pied Piper among them)');
+  assert.equal(Object.keys(two.cards).length, 82, '19 out (2 Wolfhounds, a Pied Piper and 2 Tanners among them)');
   assert.equal(count(two, 'werewolf'), 19);
   assert.equal(count(two, 'cannibal'), 1);
   assert.match(p.rules.setup, /With 3 players/);
@@ -1374,7 +1379,7 @@ test('Werewolves: fewer players leave cards out; starting cards from the deck as
   q.automation.sets.powers.startExtra = false;
   q.automation.sets.powers.fixed = { p1: 'hunger' };
   const st = createGame(q, { players: players4, seed: 4 });
-  assert.equal(Object.keys(st.cards).length, 99);
+  assert.equal(Object.keys(st.cards).length, 101);
   assert.ok(['cannibal', 'vampire'].every((d) => st.zones['p1.hand'].cards.some((u) => st.cards[u].defId === d)));
   // minPlayers: a spirit left out of smaller games.
   const r = applyVariants(p, { spirits: 1 });

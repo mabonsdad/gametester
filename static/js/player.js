@@ -316,7 +316,7 @@ function announceUnlocks(steps) {
     if (step.cards) {
       return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
         title: `New card: the ${card.name}`,
-        intro: `${step.wins} wins! The ${card.name} joins the deck.`,
+        intro: step.winAsEach ? `And the ${card.name} joins the deck.` : `${step.wins} wins! The ${card.name} joins the deck.`,
         story: step.story,
       }));
     }
@@ -2216,7 +2216,7 @@ function myArea() {
   if (sets && myTurn() && lm?.options) chips.push(h('span', { class: 'pv-chip gold' }, lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Actions left: ${lm.actionsLeft} of ${lm.actionsPerTurn}`));
   if (sets && !st.revealed) {
     const b = setsBreakdown(game, st, HUMAN);
-    if (b.hidden) chips.push(h('span', { class: 'pv-chip', title: 'Points in your face-down zones: only you know about them until the end' }, `+${b.hidden} hidden`));
+    if (b.hidden) chips.push(h('span', { class: 'pv-chip', title: 'Points in your face-down zones (and any Tanner in your hand): only you know about them until the end' }, `${b.hidden > 0 ? '+' : '−'}${Math.abs(b.hidden)} hidden`));
   }
   const manualScore = !(automation(game).autoScore && automation(game).scoring.length);
   const handEl = h('div', {
@@ -3207,6 +3207,9 @@ function addHighScores(dlg, before) {
   dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: 'High scores on this link', retry: true, onMine }));
 }
 
+// "Tanners": the cards that cost points when they end in no set.
+const penaltyNames = () => Object.keys(setsCfg(game).penalty || {}).map((d) => `${game.cards.find((c) => c.id === d)?.name || d}s`).join(' and ');
+
 // Set collection results: the winner (in their spirit's colours and picture),
 // then everyone's Day and Night points side by side, adding up to the total.
 function setsResults(winners, iWon, names) {
@@ -3251,7 +3254,8 @@ function setsResults(winners, iWon, names) {
           night.map((z) => zoneCell(z, '🌙')),
           h('span', { class: 'pv-res-op op2' }, '='),
           h('div', { class: 'pv-res-total' }, h('b', {}, String(r.b.total)), h('small', {}, 'points')),
-          h('div', { class: 'pv-res-sets' }, r.b.zones.map((z) => h('span', {}, z.secret ? '🌙 ' : '☀️ ', setNames(z)))));
+          h('div', { class: 'pv-res-sets' }, r.b.zones.map((z) => h('span', {}, z.secret ? '🌙 ' : '☀️ ', setNames(z))),
+            r.b.penalty ? h('span', { class: 'pv-res-pen' }, `−${r.b.penalty} for ${penaltyNames()} in no set (taken off the Day and Night points)`) : null));
       })));
 }
 

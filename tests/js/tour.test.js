@@ -120,6 +120,9 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   assert.match(hound, /Wolfhound: worth 3/);
   const piper = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'piper'), { title: 'x', intro: 'y' }));
   assert.match(piper, /Charmed: Pied Piper \+ 8 different cards/);
+  const tanner = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'tanner'), { title: 'x', intro: 'y' }));
+  assert.match(tanner, /Tanner: costs 4 if it ends the game in no set \(8 alone in your Day sets\)/);
+  assert.match(tanner, /Execution: 4 × Villager \+ Tanner/);
   assert.equal(words(can).match(/Feast/g).length, 1, 'the set is spelled out once');
   assert.equal(can.art.children.filter(Boolean).length, 2, 'the card, and a set it makes');
 });
@@ -134,8 +137,8 @@ test('card facts: its own set first, different cards spelled out, no points wher
   assert.match(vision.parts.join(' + '), /^Seer \+ Werewolf \+ 2 other different: Witch, Vampire, Alpha Wolf, Wolfhound or Pied Piper$/);
   assert.equal(new Set(vision.ids).size, vision.ids.length, 'the example uses different cards');
   assert.ok(vision.varies);
-  assert.match(facts('cupid').sets[0].parts.join(' + '), /^Cupid \+ 2 different cards, not the Pied Piper$/);
-  const early = withoutCards(ww(), ['piper']);
+  assert.match(facts('cupid').sets[0].parts.join(' + '), /^Cupid \+ 2 different cards, not the Pied Piper or Tanner$/);
+  const early = withoutCards(ww(), ['piper', 'tanner']);
   assert.match(cardFacts(early, early.cards.find((c) => c.id === 'cupid')).sets[0].parts.join(' + '), /^Cupid \+ 2 different cards$/);
   assert.ok(!wolf.sets.find((x) => x.cb.label === 'Dinner').varies);
 });

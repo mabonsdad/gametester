@@ -25,6 +25,8 @@ export const UNLOCKS = {
     { id: 'wolfhound', wins: 13, extra: true, cards: ['wolfhound'], story: 'The Wolfhound runs with the villagers by day and the wolves by night: it can stand in for a Villager or a Werewolf in any set, and is worth 2 more.' },
     { id: 'piper', wins: 16, extra: true, cards: ['piper'], story: 'The Pied Piper plays a tune no one can resist: gather 8 different characters behind the Piper to make a Charmed set. The Piper is a moon card, and never a Lover.' },
     { id: 'spirits3', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], spirits: ['sun', 'guardian'] },
+    // The Tanner arrives with the Sun and Guardian spirits.
+    { id: 'tanner', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], cards: ['tanner'], story: 'The Tanner is sick of life and wants nothing more than to be executed: with 4 Villagers he makes an Execution and is worth 4. But a Tanner in no set at the end of the game costs you 4 (8 if he is alone in your Day sets), so pass him on into another player\'s Day sets before the end. He is never a Lover.' },
   ],
   // Card art that names cards still to be earned has versions without them
   // (the first whose cards are all left out is used).

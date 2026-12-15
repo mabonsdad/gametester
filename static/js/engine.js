@@ -1281,6 +1281,8 @@ export function spiritDef(project, pw) {
 const hasWalls = (project, st, pid) => !!pid && !!playerPower(project, st, pid)?.walls;
 // The lone cards in a give zone that other players can use: none behind walls.
 const openLone = (project, st, zid, lone) => (hasWalls(project, st, st.zones[zid]?.owner) ? [] : lone);
+// Cards that cost points when they end in no set (the Tanner): automation.sets.penalty { defId: points }.
+const penaltyOf = (project, d) => Number(setsCfg(project).penalty?.[d]) || 0;
 
 // Actions per turn for pid: the game's, unless their power gives another number.
 function actionsOf(project, st, pid) {
@@ -1697,9 +1699,23 @@ export function setsBreakdown(project, st, pid) {
     const loneValue = Number(s.lone) > 0 ? r.loose.reduce((a, u) => a + (C.wild.has(st.cards[u].defId) ? 0 : C.values[st.cards[u].defId] || 0), 0) * Number(s.lone) : 0;
     return { zid, defId: s.zone, name: zoneDef(project, s.zone).name, multiplier: mult(s), secret: !!s.secret, raw: r.total, loneValue, points: r.total * mult(s) + loneValue, tricks: r.tricks, loose: r.loose };
   });
-  const pub = zones.filter((z) => !z.secret).reduce((a, z) => a + z.points, 0);
-  const hidden = zones.filter((z) => z.secret).reduce((a, z) => a + z.points, 0);
-  return { zones, public: pub, hidden, total: pub + hidden };
+  // Penalty cards (the Tanner) cost points when they end in no set: lone in a
+  // zone (penaltyDouble: times its multiplier where it is face up, so double
+  // in the Day) or in the hand. A lone one in the Day is on show to everyone.
+  let shown = 0;
+  let held = 0;
+  if (setsCfg(project).penalty) {
+    const dbl = !!setsCfg(project).penaltyDouble;
+    for (const z of zones) {
+      const n = z.loose.reduce((a, u) => a + penaltyOf(project, st.cards[u].defId), 0);
+      if (z.secret) held += n;
+      else shown += n * (dbl ? z.multiplier : 1);
+    }
+    held += (st.zones[`${pid}.hand`]?.cards || []).reduce((a, u) => a + penaltyOf(project, st.cards[u].defId), 0);
+  }
+  const pub = zones.filter((z) => !z.secret).reduce((a, z) => a + z.points, 0) - shown;
+  const hidden = zones.filter((z) => z.secret).reduce((a, z) => a + z.points, 0) - held;
+  return { zones, public: pub, hidden, penalty: shown + held, total: pub + hidden };
 }
 
 function setsRescore(project, st, final = false) {
@@ -2715,11 +2731,35 @@ function rivalsLone(project, st, pid) {
   if (!S.giveZone) return 0;
   const C = setsC(project);
   let v = 0;
+  // A penalty card (the Tanner) left with a rival is good for pid in the last
+  // rounds, best on the rival who looks strongest (Day points on show plus 2
+  // a Night card), so it goes to the leader, not by seat.
+  const looks = (o) => (setsBreakdown(project, st, o.id).public || 0) + 2 * (st.zones[`${o.id}.${S.captureZone}`]?.cards.length || 0);
+  let top = null;
   for (const o of st.players) {
     if (o.id === pid || !st.zones[`${o.id}.${S.giveZone}`] || hasWalls(project, st, o.id)) continue;
-    for (const u of zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone) v += C.wild.has(st.cards[u].defId) ? 3 : C.values[st.cards[u].defId] || 0;
+    for (const u of zoneTricks(project, st, `${o.id}.${S.giveZone}`).lone) {
+      const d = st.cards[u].defId;
+      const pen = penaltyOf(project, d);
+      if (pen) {
+        top ??= Math.max(1, ...st.players.filter((x) => x.id !== pid).map(looks));
+        v -= pen * (1 + 0.5 * looks(o) / top) * tannerUrgency(project, st);
+      } else v += C.wild.has(d) ? 3 : C.values[d] || 0;
+    }
   }
   return v;
+}
+
+// Penalty cards (the Tanner) only matter to the bots in the last three rounds:
+// 1 then (or once the game's end is set), 0 before. A round uses about 3 cards
+// for every 4 actions (the usual rate of taking face-up cards).
+function tannerUrgency(project, st) {
+  const S = setsCfg(project);
+  if (!S.penalty) return 1;
+  if (st.hand?.lastSeat != null) return 1;
+  const left = st.zones[S.drawZone]?.cards.length || 0;
+  const perRound = 0.75 * st.players.reduce((a, o) => a + actionsOf(project, st, o.id), 0);
+  return left <= 3 * perRound ? 1 : 0;
 }
 
 function holdValue(project, st, pid, ctx) {
@@ -2918,6 +2958,7 @@ function stepValue(project, st, pid, ctx) {
 
 function botValue(project, st, pid, ctx, safeZ) {
   const b = setsBreakdown(project, st, pid);
+  if (b.penalty && st.status === 'playing') b.total += b.penalty * (1 - tannerUrgency(project, st));
   // Cards over the hand limit will be discarded: they add nothing.
   const hand = Math.min(st.zones[`${pid}.hand`].cards.length, Number(setsCfg(project).handLimit) || 99);
   let v = b.total + 0.5 * botPotential(project, st, pid, ctx, safeZ) + 0.2 * hand;
@@ -3037,7 +3078,8 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
   };
   // A card put into another player's zone that takes no set is a gift to them:
   // only worth it as the first half of a set the next action takes from them.
-  const gift = (o) => o.kind === 'give' && !o.combo;
+  // (Not a penalty card, the Tanner: passing that on is the point.)
+  const gift = (o) => o.kind === 'give' && !o.combo && !penaltyOf(project, st.cards[o.action.card]?.defId);
   for (const o of options(lm, st)) {
     let s1;
     try { s1 = botSim(project, st, pid, o.action); } catch { continue; }
@@ -3101,7 +3143,7 @@ function deepChoice(project, st, pid, ctx, lm, value) {
       return true;
     });
   };
-  const gift = (o) => o.kind === 'give' && !o.combo;
+  const gift = (o) => o.kind === 'give' && !o.combo && !penaltyOf(project, st.cards[o.action.card]?.defId);
   const mine = (s) => s.status === 'playing' && activePlayer(s).id === pid && !s.hand.discarding && !s.hand.retiring;
   const depth = Math.min(3, lm.actionsLeft);
   const leaves = [{ first: { type: 'endTurn' }, v: ctx.mustAct ? -Infinity : value(st), s: st }];
