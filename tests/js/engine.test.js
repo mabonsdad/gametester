@@ -1546,6 +1546,17 @@ test('Weirdwolves spirits: the Sun Spirit - sun cards +2; a set with a moon card
   assert.equal(matchGroup(C, ['villager', 'villager', 'villager', 'villager']).points, 12, 'Execution 4, +2 for each Villager');
 });
 
+test('Weirdwolves spirits: the Guardian Spirit - Defenders +1 and no Lovers', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 1 });
+  st.powers = { p1: 'guardian', p2: 'trust', p3: 'moon', p4: 'hunger' };
+  const mine = setsCompiled(p, st, 'p1.day');
+  const theirs = setsCompiled(p, st, 'p3.day');
+  assert.equal(matchGroup(mine, ['defender', 'villager']).points - matchGroup(theirs, ['defender', 'villager']).points, 1, 'a Defend scores 1 more');
+  assert.equal(matchGroup(mine, ['cupid', 'witch', 'sister']), null, 'no Lovers');
+  assert.ok(matchGroup(theirs, ['cupid', 'witch', 'sister']), 'others still can');
+});
+
 test('Weirdwolves: a card taken from the middle is replaced in its own slot; the others stay put', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4, seed: 5 });

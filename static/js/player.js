@@ -1870,6 +1870,8 @@ function trickGroups(zid, { compact = false } = {}) {
   const arranging = own && myTurn() && !compact && ['manual', 'auto'].includes(setsCfg(game).arrange) && canStack(game, st, zid);
   // Somewhere to drop a card into your Day sets without aiming at a set:
   // the sets then sort themselves (a drop onto a set puts it in that set).
+  // Behind walls (the Guardian Spirit) no one else can use the lone cards.
+  const walled = isSets(game) && !cfg?.secret && !!st.powers && !!playerPower(game, st, z.owner)?.walls;
   const dayDrop = own && !compact && isSets(game) && st.status === 'playing' && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}`;
   const card = (u) => {
     if (compact) return chipCard(u);
@@ -1929,8 +1931,8 @@ function trickGroups(zid, { compact = false } = {}) {
           h('span', { class: 'pv-tg-calc' }, pts(t)), h('span', { class: 'pv-tg-total' }, String(Math.round(t.points * m * 100) / 100)), open && !o ? ' · not stacked' : ''),
         o ? h('button', { class: 'btn small pv-stack-btn', onclick: (e) => { e.stopPropagation(); act(o.action); }, title: o.label }, '🔒 Stack') : null);
     }),
-    r.loose.length ? h('div', { class: `pv-tg loose ${cfg?.secret ? '' : 'risk'}` }, h('div', { class: 'pv-tg-cards' }, r.loose.map(card)),
-      h('div', { class: 'pv-tg-label' }, cfg?.secret ? 'not in a set yet' : own ? 'lone - others can use these' : 'lone')) : null,
+    r.loose.length ? h('div', { class: `pv-tg loose ${cfg?.secret || walled ? '' : 'risk'}` }, h('div', { class: 'pv-tg-cards' }, r.loose.map(card)),
+      h('div', { class: 'pv-tg-label' }, cfg?.secret ? 'not in a set yet' : walled ? 'lone - safe, but not scoring' : own ? 'lone - others can use these' : 'lone')) : null,
     !z.cards.length && !dayDrop ? h('div', { class: 'pv-empty' }, compact ? '-' : 'empty') : null,
     dayDrop ? h('div', { class: 'pv-day-drop', dataset: { dayDrop: zid }, title: 'Drop a card here to add it to your Day sets: they sort themselves into the best sets' },
       h('b', {}, 'Drop here'), h('small', {}, 'your sets sort themselves')) : null,
@@ -2649,6 +2651,8 @@ function askAboutLone(action) {
     go(fix);
     return true;
   }
+  // Behind walls (the Guardian Spirit) no one can take lone cards: no question.
+  if (playerPower(game, st, HUMAN)?.walls) return false;
   const safe = outs.filter((o) => safer(o, mine)).sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
   const rich = outs.filter((o) => richer(o, mine)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
   // The safest grouping, and the best-scoring one only when it scores more

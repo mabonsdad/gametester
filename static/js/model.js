@@ -673,9 +673,10 @@ export const WEREWOLF_SPIRITS = [
     voidWith: MOON_CARDS,
     bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })) },
   { id: 'guardian', name: 'Guardian Spirit', card: 'defender', ...spiritArt('guardian'),
-    text: 'No one else can put cards into your Day sets, so no one can take your sets or lone cards from them. Every Defender in a set scores +2. You start with a Defender.',
+    text: 'No one else can put cards into your Day sets, so no one can take your sets or lone cards from them. Every Defender in a set scores +1. You cannot make Lovers sets. You start with a Defender.',
     walls: true,
-    bonus: [{ card: 'defender', points: 2, perCard: true }],
+    bonus: [{ card: 'defender', points: 1, perCard: true }],
+    combos: { lovers: { off: true } },
     start: ['defender'] },
 ];
 
