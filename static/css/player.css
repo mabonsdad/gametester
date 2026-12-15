@@ -927,6 +927,17 @@ body.pv-dragging .pv-mpile:not(.placing) .pv-under-card { translate: none; }
 /* ---------- how to play: the tour (tour.js) */
 .pv-howto-row { display: flex; }
 .pv-howto-btn { font-weight: 600; }
+.pv-howto-row { gap: 8px; flex-wrap: wrap; align-items: center; }
+/* The language picker (welcome, join screen and menus). */
+.pv-lang-wrap { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.pv-lang { font: inherit; font-size: .9em; padding: 4px 6px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; max-width: 10em; }
+.pv-lang option { color: #222; background: #fff; }
+.pv-lang-row { display: flex; align-items: center; gap: 6px; }
+.pv-lang-row .pv-lang { flex: 1; max-width: none; }
+/* Long words (Welsh, the test language): break rather than spill out. */
+html:not([data-locale="en"]) body { overflow-wrap: break-word; hyphens: auto; }
+/* (Headings and buttons may break a very long word anywhere rather than push the page wider.) */
+html:not([data-locale="en"]) :is(h1, h2, h3, button, .btn, .pv-tour-label) { overflow-wrap: anywhere; }
 .pv-tour { position: fixed; inset: 0; z-index: 58; display: grid; place-items: center; padding: 16px;
   background: rgba(6, 8, 18, .72); backdrop-filter: blur(3px); }
 .pv-tour-box { width: min(820px, 100%); height: min(620px, 100%); display: flex; flex-direction: column; overflow: hidden;
@@ -1262,7 +1273,7 @@ body.pv-dragging .pv-peek { transform: none !important; }
 /* ---------- spirits are earned: locked pickers on the setup screen ---------- */
 .pv-common-note { margin: 2px 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; line-height: 1.35;
   color: #f5efe0; background: linear-gradient(170deg, rgba(30,34,68,.92), rgba(12,15,34,.92)); border: 1px solid rgba(242,193,78,.45); }
-.pv-common-note small { color: #f2c14e; white-space: nowrap; }
+.pv-common-note small { color: #f2c14e; display: inline-block; }
 .pv-spirit-btn.locked { cursor: not-allowed; opacity: .6; filter: grayscale(.8); }
 .pv-spirit-btn.locked .pv-caret { transform: none; }
 .pv-spirit-menu button.locked { filter: grayscale(.9); opacity: .55; }

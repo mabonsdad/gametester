@@ -20,10 +20,11 @@ import { showReloadBar, watchVersion } from './version.js';
 import { roomSeat, rooms } from './roomapi.js';
 import { applyTheme, themeLoaded, themeOf } from './themes.js';
 import { matchGroup, tricksUsing } from './sets.js';
-import { ordinal, scoreEntries } from './highscores.js';
+import { scoreEntries } from './highscores.js';
 import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
+import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
 import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
 const app = document.getElementById('app');
@@ -43,18 +44,20 @@ let feedSeen = 0;
 // Who can sit in a seat. The quick bots run in the page; Claude needs the
 // server (or a share link that allows it).
 // (hidden: not offered for now - testers play the bots.)
-const SEAT_TYPES = [
-  { id: 'human', label: 'You', short: 'You', icon: '🙂', controller: 'human', note: 'You play this seat (only one seat can be you)' },
+const SEAT_SOURCE = [
+  { id: 'human', label: N_('You'), short: N_('You'), icon: '🙂', controller: 'human', note: N_('You play this seat (only one seat can be you)') },
   // Online rooms only: a seat another person takes with the room code.
-  { id: 'open', label: 'A friend', short: 'Friend', icon: '👥', online: true, note: 'A friend: someone who joins with the room code' },
+  { id: 'open', label: N_('A friend'), short: N_('Friend'), icon: '👥', online: true, note: N_('A friend: someone who joins with the room code') },
   // Random: one of these bots, picked when the game starts (you are not told which).
-  { id: 'random', label: 'Random AI', short: 'Random', icon: '🎲', pick: ['basic', 'mean', 'bold'], note: 'Random AI: a Basic, Mean or Bold AI, picked at random' },
-  { id: 'basic', label: 'Basic AI', short: 'Basic', icon: '🤖', controller: 'ai-random', note: 'Basic AI: sound, simple tactics' },
-  { id: 'mean', label: 'Mean AI', short: 'Mean', icon: '😈', controller: 'ai-spoiler', note: 'Mean AI: also plays to spoil your sets' },
-  { id: 'bold', label: 'Bold AI', short: 'Bold', icon: '🎯', controller: 'ai-bold', note: 'Bold AI: a Mean AI that takes more risks in its Day sets' },
-  { id: 'slow', label: 'Slow AI', short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: 'Claude: thinks for a few seconds each turn' },
-  { id: 'none', label: 'Empty', icon: '✕', controller: null },
+  { id: 'random', label: N_('Random AI'), short: N_('Random'), icon: '🎲', pick: ['basic', 'mean', 'bold'], note: N_('Random AI: a Basic, Mean or Bold AI, picked at random') },
+  { id: 'basic', label: N_('Basic AI'), short: N_('Basic'), icon: '🤖', controller: 'ai-random', note: N_('Basic AI: sound, simple tactics') },
+  { id: 'mean', label: N_('Mean AI'), short: N_('Mean'), icon: '😈', controller: 'ai-spoiler', note: N_('Mean AI: also plays to spoil your sets') },
+  { id: 'bold', label: N_('Bold AI'), short: N_('Bold'), icon: '🎯', controller: 'ai-bold', note: N_('Bold AI: a Mean AI that takes more risks in its Day sets') },
+  { id: 'slow', label: N_('Slow AI'), short: 'Claude', icon: '🧠', controller: 'ai-anthropic', needs: 'anthropic', hidden: true, note: N_('Claude: thinks for a few seconds each turn') },
+  { id: 'none', label: N_('Empty'), icon: '✕', controller: null },
 ];
+// (In the player's language.)
+const seatTypes = () => SEAT_SOURCE.map((x) => ({ ...x, label: t(x.label), short: x.short && t(x.short), note: x.note && t(x.note) }));
 const PREFS_KEY = 'cgtb.player';
 
 let base = null; // the project as defined
@@ -95,10 +98,11 @@ const me = () => player(st, HUMAN);
 const myTurn = () => st.status === 'playing' && !st.pending && activePlayer(st).id === HUMAN;
 const isMate = (pid) => pid === HUMAN || (teamOf(st, HUMAN)?.players || []).includes(pid);
 // A card's name, as you know it (a face-down card you cannot see is not named).
-const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? 'face-down card' : cardDef(game, st, u)?.name || u);
+const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? t('face-down card') : cardDef(game, st, u)?.name || u);
 
 // ================================================================ boot
 async function boot() {
+  setLocale(detectLocale());
   const hash = location.hash.replace(/^#/, '');
   let token = (hash.match(/(?:^|&)s=([\w-]+)/) || [])[1];
   const pid = (hash.match(/(?:^|&)p=([\w-]+)/) || [])[1];
@@ -116,16 +120,16 @@ async function boot() {
       await loadSharedGame(token, ready);
     } else if (pid) {
       await ready;
-      if (api.needsLogin()) return message('Please log in to the test bench first', h('a', { class: 'btn primary', href: './' }, 'Go to the test bench'));
-      base = normalizeProject(await api.getProject(pid));
+      if (api.needsLogin()) return message(t('Please log in to the test bench first'), h('a', { class: 'btn primary', href: './' }, t('Go to the test bench')));
+      base = localizeProject(normalizeProject(await api.getProject(pid)));
       const ai = api.serverInfo()?.ai || {};
       providers = ['random', ai.anthropic?.keySet && ai.anthropic?.sdkInstalled ? 'anthropic' : null, ai.openai?.keySet && ai.openai?.model ? 'openai' : null].filter(Boolean);
     } else {
-      return message('No game selected', h('div', {}, h('p', {}, 'Open this page from a game link (or a project in the test bench), or paste a game link or room code here.'), pasteLink()));
+      return message(t('No game selected'), h('div', {}, h('p', {}, t('Open this page from a game link (or a project in the test bench), or paste a game link or room code here.')), pasteLink()));
     }
   } catch (e) {
-    return message('This game is not available', h('div', {},
-      h('p', {}, isOnline() ? e.message : 'You are offline, and this game has not been opened on this device before. Open it once while online and it will work offline after that.'),
+    return message(t('This game is not available'), h('div', {},
+      h('p', {}, isOnline() ? e.message : t('You are offline, and this game has not been opened on this device before. Open it once while online and it will work offline after that.')),
       pasteLink()));
   }
   document.title = base.name;
@@ -170,12 +174,12 @@ async function loadingTable(project) {
     if (!img) { img = new Image(); img.src = url; warm.set(url, img); }
     const fin = () => {
       done += 1;
-      label.textContent = done < urls.length ? `Shuffling the cards… ${done} of ${urls.length}` : 'Dealing…';
+      label.textContent = done < urls.length ? t('Shuffling the cards… {done} of {total}', { done, total: urls.length }) : t('Dealing…');
       resolve();
     };
     (img.decode ? img.decode() : new Promise((ok, no) => { img.onload = ok; img.onerror = no; })).then(fin, fin);
   });
-  label.textContent = 'Shuffling the cards…';
+  label.textContent = t('Shuffling the cards…');
   await Promise.race([Promise.all(urls.map(one)), new Promise((r) => setTimeout(r, 12000))]);
 }
 
@@ -189,7 +193,7 @@ async function loadSharedGame(token, ready = null) {
   // (The server check is not needed for a share link: it finishes on its own.)
   ready?.catch?.(() => {});
   const r = await sharedGameFast(token);
-  base = sharedImages(normalizeProject(r.project), token);
+  base = localizeProject(sharedImages(normalizeProject(r.project), token));
   shareInfo = r.share;
   providers = r.share.providers?.length ? r.share.providers : ['random'];
   rememberLink(token);
@@ -235,32 +239,32 @@ function rememberLook(project) {
 // Join a friend's online game by its room code (a link opens in Safari, not
 // in the Home Screen app).
 function joinByCode() {
-  const input = h('input', { type: 'text', class: 'pv-join-code', placeholder: 'ABCD-1234', maxlength: 12, 'aria-label': 'Room code', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false' });
+  const input = h('input', { type: 'text', class: 'pv-join-code', placeholder: 'ABCD-1234', maxlength: 12, 'aria-label': t('Room code'), autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false' });
   const note = h('small', { class: 'pv-seat-problem', role: 'status' });
   const go = () => {
     const l = parseLink(input.value);
-    if (!l?.room) { note.textContent = 'Type the room code your friend sent, like ABCD-1234.'; return; }
+    if (!l?.room) { note.textContent = t('Type the room code your friend sent, like ABCD-1234.'); return; }
     location.hash = `room=${l.room}`;
     location.reload();
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  return h('details', { class: 'pv-join-box' }, h('summary', {}, '👥 Join a friend\'s game'),
-    h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn', onclick: go }, 'Join')), note);
+  return h('details', { class: 'pv-join-box' }, h('summary', {}, `👥 ${t('Join a friend\'s game')}`),
+    h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn', onclick: go }, t('Join'))), note);
 }
 
 // A box to paste a game link or room code into (the Home Screen app has no
 // address bar).
 function pasteLink() {
-  const input = h('input', { type: 'text', class: 'pv-paste-link', placeholder: 'Game link or room code', 'aria-label': 'Game link or room code', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const input = h('input', { type: 'text', class: 'pv-paste-link', placeholder: t('Game link or room code'), 'aria-label': t('Game link or room code'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const note = h('p', { class: 'pv-seat-problem', role: 'status' });
   const go = () => {
     const l = parseLink(input.value);
-    if (!l) { note.textContent = 'That does not look like a game link or a room code (like ABCD-1234).'; return; }
+    if (!l) { note.textContent = t('That does not look like a game link or a room code (like ABCD-1234).'); return; }
     location.hash = l.room ? `room=${l.room}` : `s=${l.token}`;
     location.reload();
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  return h('div', { class: 'pv-paste' }, h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn primary', onclick: go }, 'Open')), note);
+  return h('div', { class: 'pv-paste' }, h('div', { class: 'pv-paste-row' }, input, h('button', { type: 'button', class: 'btn primary', onclick: go }, t('Open'))), note);
 }
 
 // Games saved while offline go to the server once it can be reached.
@@ -285,12 +289,30 @@ function message(title, body) {
 }
 
 // ================================================================ welcome & options
-const COMMON_NOTE = `You play as a common spirit, until you have proven yourself worthy by winning ${SPIRIT_WINS} games.`;
+const ADD_NTH = [N_('Add a first player'), N_('Add a second player'), N_('Add a third player'), N_('Add a fourth player'), N_('Add a fifth player'), N_('Add a sixth player')];
+const PLAYS_NTH = [N_('Seat 1: plays first'), N_('Seat 2: plays second'), N_('Seat 3: plays third'), N_('Seat 4: plays fourth'), N_('Seat 5: plays fifth'), N_('Seat 6: plays sixth')];
+// A translated message with *bold* parts: the pieces for h().
+const bold = (s) => String(s).split(/\*([^*]+)\*/).map((x, i) => (i % 2 ? h('b', {}, x) : x)).filter((x) => x !== '');
+
+// The language menu (welcome screen and the in-game menu). Changing it
+// reloads the page: everything, the game's own words too, is redrawn in it.
+function languagePicker({ inMenu = false } = {}) {
+  if (LANGUAGES.length < 2) return null;
+  const sel = h('select', { class: 'pv-lang', 'aria-label': t('Language'), title: t('Language') },
+    LANGUAGES.map((l) => h('option', { value: l.code, selected: l.code === locale(), lang: l.code }, l.name)));
+  sel.addEventListener('change', () => {
+    setLocale(sel.value, { remember: true });
+    location.hash = location.hash.replace(/(^#?|&)lang=[\w-]+/, '');
+    location.reload();
+  });
+  return inMenu ? h('label', { class: 'pv-lang-row' }, h('span', { 'aria-hidden': 'true' }, '🌐 '), sel) : h('label', { class: 'pv-lang-wrap' }, h('span', { 'aria-hidden': 'true' }, '🌐'), sel);
+}
+const commonNote = () => tn(SPIRIT_WINS, 'You play as a common spirit, until you have proven yourself worthy by winning {n} game.', 'You play as a common spirit, until you have proven yourself worthy by winning {n} games.');
 // "2 wins so far. Next: the Cannibal joins the deck after 4 wins."
 function winsSoFar() {
   const n = totalWins(readProgress(base.id));
   const next = nextUnlock(base.id, base);
-  return `${n} win${n === 1 ? '' : 's'} so far.${next ? ` Next: ${next}.` : ''}`;
+  return `${tn(n, '{n} win so far.', '{n} wins so far.')}${next ? ` ${t('Next: {what}.', { what: next })}` : ''}`;
 }
 // This player's deck: the game with the cards they have not earned yet left out.
 const myDeck = (project) => withoutCards(project, heldBack(base.id, base));
@@ -309,32 +331,32 @@ function countResult(iWon) {
 function announceUnlocks(steps) {
   if (!steps.length || document.querySelector('.pv-tour')) return;
   const spirits = setsCfg(base).powers?.list || [];
-  const name = (x) => x.name.replace(/ Spirit$/, '');
-  const and = (xs) => xs.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const name = (x) => x.shortName || x.name.replace(/ Spirit$/, '');
+  const and = (xs) => list(xs);
   const n = totalWins(readProgress(base.id));
   // The deck as it is now (with these cards in), for the pages' examples.
   const deck = myDeck(base);
   const pages = steps.flatMap((step) => {
     if (step.cards) {
       return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
-        title: `New card: the ${card.name}`,
-        intro: step.winAsEach ? `And the ${card.name} joins the deck.` : `${step.wins} wins! The ${card.name} joins the deck.`,
-        story: step.story,
+        title: t('New card: the {card}', { card: card.name }),
+        intro: step.winAsEach ? t('And the {card} joins the deck.', { card: card.name }) : tn(step.wins, '{n} win! The {card} joins the deck.', '{n} wins! The {card} joins the deck.', { card: card.name }),
+        story: t(step.story),
       }));
     }
-    const list = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
+    const news = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
     const intro = step.winAsEach
-      ? `You have won as ${and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name))}, and won ${n} games. ${['No', 'One', 'Two', 'Three', 'Four'][list.length] || list.length} more ${list.length === 1 ? 'spirit joins' : 'spirits join'} them.`
-      : `You have proven yourself worthy: ${step.wins} wins. You can now play as a spirit, each with a power that bends the rules for its own sets.`;
-    return [spiritUnlockPage(base, list, { title: step.winAsEach ? `New spirits: ${and(list.map(name))}` : 'You can now play as a Spirit', intro })];
+      ? `${tn(n, 'You have won as {spirits}, and won {n} game.', 'You have won as {spirits}, and won {n} games.', { spirits: and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name)) })} ${tn(news.length, '{n} more spirit joins them.', '{n} more spirits join them.')}`
+      : tn(step.wins, 'You have proven yourself worthy: {n} win. You can now play as a spirit, each with a power that bends the rules for its own sets.', 'You have proven yourself worthy: {n} wins. You can now play as a spirit, each with a power that bends the rules for its own sets.');
+    return [spiritUnlockPage(base, news, { title: step.winAsEach ? t('New spirits: {spirits}', { spirits: and(news.map(name)) }) : t('You can now play as a Spirit'), intro })];
   });
   if (!pages.length) return;
   tele('unlocked', { steps: steps.map((x) => x.id) });
   const spiritNews = steps.some((x) => x.spirits);
   showTour({
-    label: spiritNews ? 'New spirits' : 'New card',
+    label: spiritNews ? t('New spirits') : t('New card'),
     pages,
-    finish: spiritNews ? 'Choose my spirit' : 'Got it',
+    finish: spiritNews ? t('Choose my spirit') : t('Got it'),
     tele,
     onClose: () => steps.forEach((x) => markNewsShown(base.id, x.id)),
   });
@@ -359,20 +381,20 @@ function welcome() {
   const saved = choices?.seats || p.seats;
   const seats = Array.from({ length: maxP }, (_, i) => {
     const o = saved?.[i];
-    const type = typeOk(SEAT_TYPES.find((t) => t.id === o?.type)) ? o.type : i === 0 ? 'human' : i < defCount ? 'basic' : 'none';
+    const type = typeOk(seatTypes().find((y) => y.id === o?.type)) ? o.type : i === 0 ? 'human' : i < defCount ? 'basic' : 'none';
     return { type, spirit: spiritOk(o?.spirit) ? o.spirit : 'none' };
   });
   if (seats.filter((x) => x.type === 'human').length > 1) seats.forEach((x, i) => { if (x.type === 'human' && i !== seats.findIndex((y) => y.type === 'human')) x.type = 'basic'; });
-  const nameIn = h('input', { type: 'text', class: 'pv-seat-name', value: choices?.name || p.name || '', placeholder: 'Your name', maxlength: 20, 'aria-label': 'Your name' });
+  const nameIn = h('input', { type: 'text', class: 'pv-seat-name', value: choices?.name || p.name || '', placeholder: t('Your name'), maxlength: 20, 'aria-label': t('Your name') });
   const powerVariant = (v) => v.choices.some((c) => Object.keys(c.set || {}).some((k) => k.startsWith('automation.sets.powers')));
   const variantSels = (base.variants || []).filter((v) => !(spirits.length && powerVariant(v))).map((v) => {
     const sel = h('select', {}, v.choices.map((c, i) => h('option', { value: String(i), selected: i === (choices?.picks?.[v.id] ?? v.default ?? 0) }, c.label)));
     return { v, sel };
   });
   const teams = automation(base).teams === 'partners';
-  const seatBox = h('div', { class: 'pv-seats', role: 'group', 'aria-label': 'Players' });
+  const seatBox = h('div', { class: 'pv-seats', role: 'group', 'aria-label': t('Players') });
   const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
-  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, theme.start);
+  const startBtn = h('button', { class: 'btn primary pv-start', onclick: () => go() }, t(theme.start));
   const startNote = h('p', { class: 'pv-start-note' });
   const online = () => canOnline && seats.some((x) => x.type === 'open');
   const count = () => seats.filter((x) => x.type !== 'none').length;
@@ -380,12 +402,12 @@ function welcome() {
     const humans = seats.filter((x) => x.type === 'human').length;
     const n = count();
     const small = seats.map((x) => x.type !== 'none' && spirits.find((s) => s.id === x.spirit)).find((s) => s && (Number(s.minPlayers) || 0) > n);
-    const why = !humans ? 'Choose a seat for yourself ("You").' : n < minP ? `This game needs at least ${minP} players.` : n > maxP ? `At most ${maxP} players.`
-      : small ? `The ${small.name} needs at least ${small.minPlayers} players.` : '';
+    const why = !humans ? t('Choose a seat for yourself ("You").') : n < minP ? tn(minP, 'This game needs at least {n} player.', 'This game needs at least {n} players.') : n > maxP ? tn(maxP, 'At most {n} player.', 'At most {n} players.')
+      : small ? tn(Number(small.minPlayers), 'The {spirit} needs at least {n} player.', 'The {spirit} needs at least {n} players.', { spirit: small.name }) : '';
     problem.textContent = why;
     startBtn.disabled = !!why;
     const friends = seats.filter((x) => x.type === 'open').length;
-    startNote.textContent = online() ? `🌐 ${friends > 1 ? `${friends} friends are` : 'A friend is'} playing: this opens a waiting room with a code for them to join on their own device.` : '';
+    startNote.textContent = online() ? `🌐 ${tn(friends, 'A friend is playing: this opens a waiting room with a code for them to join on their own device.', '{n} friends are playing: this opens a waiting room with a code for them to join on their own device.')}` : '';
   };
   // The colour each seat will have in the game (its avatar there).
   const hueOf = (i) => {
@@ -399,12 +421,11 @@ function welcome() {
   const lookOf = (i) => (hoods ? seatLook(base, seats[i].spirit, placeOf(i)) : null);
   let open = null; // the menu that is open: { i, what: 'who' | 'spirit' }
   const isOpen = (i, what) => open?.i === i && open.what === what;
-  const spiritLabel = (id) => (id === 'random' ? ['✨', 'Random spirit'] : id === 'none' || !id ? [null, 'No spirit'] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
+  const spiritLabel = (id) => (id === 'random' ? ['✨', t('Random spirit')] : id === 'none' || !id ? [null, t('No spirit')] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
   const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(spiritDef(base, x)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
-  const ord = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
   const drawSeats = () => {
     let ai = 0;
-    const kinds = SEAT_TYPES.filter((x) => x.id !== 'none' && typeOk(x));
+    const kinds = seatTypes().filter((x) => x.id !== 'none' && typeOk(x));
     const tiles = seats.map((seat, i) => {
       const on = seat.type !== 'none';
       const mine = seat.type === 'human';
@@ -413,8 +434,8 @@ function welcome() {
       const optional = i >= minP;
       const sw = optional ? h('button', {
         type: 'button', role: 'switch', class: `pv-seat-switch ${on ? 'on' : ''}`, 'aria-checked': String(on),
-        'aria-label': `Seat ${i + 1}: ${on ? 'playing' : 'empty'}`, disabled: mine,
-        title: mine ? 'You sit here (choose You on another seat to move)' : on ? 'Leave this seat empty' : 'Add a player here',
+        'aria-label': on ? t('Seat {n}: playing', { n: i + 1 }) : t('Seat {n}: empty', { n: i + 1 }), disabled: mine,
+        title: mine ? t('You sit here (choose You on another seat to move)') : on ? t('Leave this seat empty') : t('Add a player here'),
         onclick: () => {
           if (on) { seat.type = 'none'; seat.spirit = 'none'; } else seat.type = 'basic';
           if (open?.i === i) open = null;
@@ -423,13 +444,13 @@ function welcome() {
       }, h('span', { class: 'pv-switch-knob', 'aria-hidden': 'true' })) : null;
       if (!on) {
         return h('div', { class: 'pv-seat-tile off', style: { '--hue': hueOf(i) } },
-          h('div', { class: 'pv-tile-head' }, h('span', { class: 'pv-tile-no' }, String(i + 1)), h('b', { class: 'pv-tile-name' }, 'Empty seat'), sw),
-          h('button', { type: 'button', class: 'pv-seat-add', onclick: () => sw.click() }, h('span', { 'aria-hidden': 'true' }, '＋'), ` Add a ${ord[i]} player`));
+          h('div', { class: 'pv-tile-head' }, h('span', { class: 'pv-tile-no' }, String(i + 1)), h('b', { class: 'pv-tile-name' }, t('Empty seat')), sw),
+          h('button', { type: 'button', class: 'pv-seat-add', onclick: () => sw.click() }, h('span', { 'aria-hidden': 'true' }, '＋'), ` ${t(ADD_NTH[i])}`));
       }
       const opp = mine || friend ? null : theme.opponents[ai++ % theme.opponents.length];
       const taken = (id) => seats.some((y, j) => j !== i && y.type !== 'none' && y.spirit === id);
       const [sIcon, sName] = spiritLabel(seat.spirit);
-      const kind = SEAT_TYPES.find((x) => x.id === seat.type);
+      const kind = kinds.find((x) => x.id === seat.type) || seatTypes().find((x) => x.id === seat.type);
       const pickSpirit = (id) => () => {
         if (id !== 'none' && id !== 'random') seats.forEach((y, j) => { if (j !== i && y.spirit === id) y.spirit = 'random'; }); // one of each spirit
         // You as a spirit against common spirits is a lopsided game: the others
@@ -449,46 +470,46 @@ function welcome() {
       const look = lookOf(i);
       return h('div', { class: `pv-seat-tile ${mine ? 'me' : ''} ${friend ? 'friend' : ''} ${look ? 'has-seat' : ''}`, style: { '--hue': hueOf(i), '--seat': look?.colour } },
         h('div', { class: 'pv-tile-head' },
-          h('span', { class: 'pv-tile-no', title: `Seat ${i + 1}: plays ${ord[i]}` }, String(i + 1)),
+          h('span', { class: 'pv-tile-no', title: t(PLAYS_NTH[i]) }, String(i + 1)),
           look ? look.icon : h('span', { class: 'pv-avatar small' }, mine ? '🙂' : friend ? '👥' : opp[1]),
-          mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? 'Friend' : opp[0]),
+          mine ? nameIn : h('b', { class: 'pv-tile-name' }, friend ? t('Friend') : opp[0]),
           sw),
         h('div', { class: 'pv-spirit-pick' },
           h('button', {
             type: 'button', class: `pv-spirit-btn pv-who-btn set ${isOpen(i, 'who') ? 'open' : ''}`, 'aria-expanded': String(isOpen(i, 'who')),
-            'aria-label': `Seat ${i + 1}: who plays - ${kind?.label}`, title: kind?.note, onclick: toggle('who'),
+            'aria-label': t('Seat {n}: who plays - {who}', { n: i + 1, who: kind?.label }), title: kind?.note, onclick: toggle('who'),
           }, h('span', { class: 'pv-spirit-icon' }, kind?.icon), h('span', {}, kind?.label), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')),
-          isOpen(i, 'who') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: who plays` },
+          isOpen(i, 'who') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': t('Seat {n}: who plays', { n: i + 1 }) },
             kinds.map((x) => h('button', {
               type: 'button', role: 'option', 'aria-selected': String(seat.type === x.id), class: seat.type === x.id ? 'on' : '', onclick: pickWho(x.id),
             }, h('span', { class: 'pv-spirit-icon' }, x.icon), h('span', {}, h('b', {}, x.label), h('small', {}, x.note.replace(/^[^:]*: /, '')))))) : null,
           spirits.length && !unlocked.size ? h('button', {
-            type: 'button', class: 'pv-spirit-btn locked', disabled: true, 'aria-disabled': 'true', title: COMMON_NOTE,
-          }, spiritIcon(null), h('span', {}, 'Common spirit'), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '🔒')) : null,
+            type: 'button', class: 'pv-spirit-btn locked', disabled: true, 'aria-disabled': 'true', title: commonNote(),
+          }, spiritIcon(null), h('span', {}, t('Common spirit')), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '🔒')) : null,
           spirits.length && unlocked.size ? h('button', {
             type: 'button', class: `pv-spirit-btn ${isOpen(i, 'spirit') ? 'open' : ''} ${seat.spirit && seat.spirit !== 'none' ? 'set' : ''}`, 'aria-expanded': String(isOpen(i, 'spirit')),
-            title: seat.spirit && seat.spirit !== 'none' && seat.spirit !== 'random' ? spirits.find((x) => x.id === seat.spirit)?.text : 'Choose a spirit power',
+            title: seat.spirit && seat.spirit !== 'none' && seat.spirit !== 'random' ? spirits.find((x) => x.id === seat.spirit)?.text : t('Choose a spirit power'),
             onclick: toggle('spirit'),
           }, spiritIcon(sIcon), h('span', {}, sName), h('span', { class: 'pv-caret', 'aria-hidden': 'true' }, '▾')) : null,
-          spirits.length && isOpen(i, 'spirit') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': `Seat ${i + 1}: spirit` },
-            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: pickSpirit('none') }, spiritIcon(null), h('span', {}, h('b', {}, 'No spirit'))),
-            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, 'Random spirit'), h('small', {}, tiered ? 'A different one of yours for each seat' : 'A different one for each seat'))),
+          spirits.length && isOpen(i, 'spirit') ? h('div', { class: 'pv-spirit-menu', role: 'listbox', 'aria-label': t('Seat {n}: spirit', { n: i + 1 }) },
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'none'), class: seat.spirit === 'none' ? 'on' : '', onclick: pickSpirit('none') }, spiritIcon(null), h('span', {}, h('b', {}, t('No spirit')))),
+            h('button', { type: 'button', role: 'option', 'aria-selected': String(seat.spirit === 'random'), class: seat.spirit === 'random' ? 'on' : '', onclick: pickSpirit('random') }, spiritIcon('✨'), h('span', {}, h('b', {}, t('Random spirit')), h('small', {}, tiered ? t('A different one of yours for each seat') : t('A different one for each seat')))),
             // The ones you can play first, then those still to earn.
             [...spirits.filter((sp) => unlocked.has(sp.id)), ...spirits.filter((sp) => !unlocked.has(sp.id))].map((sp) => {
               // A spirit not used with this few players (Foresight: 3 or more) can't be picked.
-              const few = (Number(sp.minPlayers) || 0) > count() ? `Only with ${sp.minPlayers} or more players.` : '';
+              const few = (Number(sp.minPlayers) || 0) > count() ? tn(Number(sp.minPlayers), 'Only with {n} or more player.', 'Only with {n} or more players.') : '';
               // Nor one not earned yet.
-              const lock = unlocked.has(sp.id) ? '' : lockNote(base.id, base, sp.id) || 'Locked: keep winning to unlock it.';
+              const lock = unlocked.has(sp.id) ? '' : lockNote(base.id, base, sp.id) || t('Locked: keep winning to unlock it.');
               const why = lock || few;
               return h('button', {
                 type: 'button', role: 'option', 'aria-selected': String(seat.spirit === sp.id), class: `${seat.spirit === sp.id ? 'on' : ''} ${taken(sp.id) ? 'taken' : ''} ${why ? 'off' : ''} ${lock ? 'locked' : ''}`,
                 title: why || sp.text, disabled: !!why, 'aria-disabled': String(!!why),
                 onclick: pickSpirit(sp.id),
-              }, spiritIcon(sp), h('span', {}, h('b', {}, `${lock ? '🔒 ' : ''}${sp.name.replace(/ Spirit$/, '')}`), h('small', {}, why || sp.text)));
+              }, spiritIcon(sp), h('span', {}, h('b', {}, `${lock ? '🔒 ' : ''}${sp.shortName || sp.name.replace(/ Spirit$/, '')}`), h('small', {}, why || sp.text)));
             })) : null));
     });
     seatBox.replaceChildren(h('div', { class: 'pv-seat-tiles' }, tiles));
-    countLabel.textContent = `${count()} players`;
+    countLabel.textContent = tn(count(), '{n} player', '{n} players');
     check();
   };
   const countLabel = h('span', { class: 'pv-players-count' });
@@ -507,14 +528,14 @@ function welcome() {
       }
     }
     choices = {
-      name: nameIn.value.trim() || 'You',
+      name: nameIn.value.trim() || t('You'),
       seats: resolved,
       picks: Object.fromEntries(variantSels.map(({ v, sel }) => [v.id, parseInt(sel.value, 10)])),
       online: online(),
     };
-    savePrefs({ name: choices.name === 'You' ? '' : choices.name, seats: seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
+    savePrefs({ name: nameIn.value.trim(), seats: seats.map((x) => ({ ...x, type: x.type === 'open' ? 'basic' : x.type })) });
     if (!choices.online) return start();
-    if (!nameIn.value.trim()) { problem.textContent = 'Type your name, so your friends know who you are.'; nameIn.focus(); return; }
+    if (!nameIn.value.trim()) { problem.textContent = t('Type your name, so your friends know who you are.'); nameIn.focus(); return; }
     startBtn.disabled = true;
     try {
       const res = await rooms.create({ shareToken: api.shareToken(), name: choices.name, seats: choices.seats.map(({ type, spirit }) => ({ type, spirit })), picks: choices.picks, leaveOut: heldBack(base.id, base) });
@@ -531,22 +552,22 @@ function welcome() {
     h('div', { class: 'pv-panel wide pv-setup' },
       h('div', { class: 'pv-setup-head' },
         h('h1', {}, base.name),
-        h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(myDeck(base), 'welcome') }, '? How to play')),
+        h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(myDeck(base), 'welcome') }, `? ${t('How to play')}`), languagePicker()),
       h('div', { class: 'pv-form' },
         h('div', { class: 'field' },
-          h('div', { class: 'pv-players-head' }, h('span', { class: 'field-label' }, 'Players'), countLabel,
-            canOnline ? h('small', { class: 'pv-players-tip' }, 'Choose Friend for anyone playing on their own device.') : null),
-          usesUnlocks(base) && heldBack(base.id, base).length + (spirits.length - unlocked.size) > 0 ? h('p', { class: 'pv-common-note' }, h('span', { 'aria-hidden': 'true' }, '🔒 '), unlocked.size ? '' : `${COMMON_NOTE} `, h('small', {}, winsSoFar())) : null,
+          h('div', { class: 'pv-players-head' }, h('span', { class: 'field-label' }, t('Players')), countLabel,
+            canOnline ? h('small', { class: 'pv-players-tip' }, t('Choose Friend for anyone playing on their own device.')) : null),
+          usesUnlocks(base) && heldBack(base.id, base).length + (spirits.length - unlocked.size) > 0 ? h('p', { class: 'pv-common-note' }, h('span', { 'aria-hidden': 'true' }, '🔒 '), unlocked.size ? '' : `${commonNote()} `, h('small', {}, winsSoFar())) : null,
           seatBox,
-          teams ? h('small', { class: 'hint' }, 'Partners sit opposite each other (seats 1 & 3 against 2 & 4).') : null),
-        variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, 'Advanced settings'),
+          teams ? h('small', { class: 'hint' }, t('Partners sit opposite each other (seats 1 & 3 against 2 & 4).')) : null),
+        variantSels.length ? h('details', { class: 'pv-advanced' }, h('summary', {}, t('Advanced settings')),
           h('div', { class: 'pv-form' }, variantSels.map(({ v, sel }) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, v.label), sel, v.description ? h('small', { class: 'hint' }, v.description) : null)))) : null,
         problem,
         h('div', { class: 'pv-start-row' }, startBtn, startNote),
-        shareInfo && !isOnline() ? h('p', { class: 'pv-offline-note' }, '📴 You are offline. Play against the bots: your games are saved when you are back online.') : null,
+        shareInfo && !isOnline() ? h('p', { class: 'pv-offline-note' }, `📴 ${t('You are offline. Play against the bots: your games are saved when you are back online.')}`) : null,
         canOnline ? joinByCode() : null),
       shareInfo ? highScores() : null,
-      shareInfo ? h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.') : null)));
+      shareInfo ? h('p', { class: 'muted small pv-fine' }, t('Games are recorded to help improve this game while it is being designed.')) : null)));
   drawSeats();
   if (seats.some((x) => x.type === 'human')) nameIn.focus();
   // Spirits earned but not announced yet (e.g. the results were closed at once).
@@ -557,32 +578,44 @@ function welcome() {
 // ================================================================ high scores (per share link)
 // The link's best scores so far (filled in when they arrive). `mine`: entry
 // ids to pick out (the game just played); `rows`: how many to show at first.
-function highScores({ mine = [], rows = 10, title = 'High scores', token = room?.shareToken || api.shareToken(), retry = false, onMine = null } = {}) {
-  const body = h('div', { class: 'pv-hs-body' }, h('p', { class: 'muted small' }, 'Loading…'));
+// Who a high score was played against, as stored ("2 people, 1 AI"), in the
+// player's language.
+function vsText(vs) {
+  if (locale() === 'en') return vs;
+  const people = Number(String(vs).match(/(\d+) (?:person|people)/)?.[1] || 0);
+  const bots = Number(String(vs).match(/(\d+) AI/)?.[1] || 0);
+  if (!people && !bots) return vs;
+  return list([people ? tn(people, '{n} person', '{n} people') : '', bots ? tn(bots, '{n} AI', '{n} AI') : '']);
+}
+
+function highScores({ mine = [], rows = 10, title = t('High scores'), token = room?.shareToken || api.shareToken(), retry = false, onMine = null } = {}) {
+  const body = h('div', { class: 'pv-hs-body' }, h('p', { class: 'muted small' }, t('Loading…')));
   const box = h('details', { class: 'pv-hs', open: true }, h('summary', {}, `🏆 ${title}`), body);
   let shown = rows;
   const fill = (entries) => {
-    if (!entries.length) { body.replaceChildren(h('p', { class: 'muted small' }, 'No scores yet: finish a game to be the first on the table.')); return; }
+    if (!entries.length) { body.replaceChildren(h('p', { class: 'muted small' }, t('No scores yet: finish a game to be the first on the table.'))); return; }
     const rank = (e) => 1 + entries.findIndex((x) => x.id === e.id);
     const mineRows = entries.filter((e) => mine.includes(e.id));
     const top = entries.slice(0, shown);
     const extra = mineRows.filter((e) => !top.includes(e)); // your game, further down
-    const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const when = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
     const row = (e) => h('tr', { class: mine.includes(e.id) ? 'mine' : '' },
       h('td', { class: 'pv-hs-rank' }, String(rank(e))),
-      h('td', { class: 'pv-hs-name' }, e.name, e.won ? h('span', { class: 'pv-hs-won', title: 'Won that game' }, ' 🏆') : null),
+      h('td', { class: 'pv-hs-name' }, e.name, e.won ? h('span', { class: 'pv-hs-won', title: t('Won that game') }, ' 🏆') : null),
       h('td', { class: 'pv-hs-score' }, String(e.score)),
-      h('td', { class: 'pv-hs-place' }, e.won ? `Won (of ${e.of})` : `${ordinal(e.place)} of ${e.of}`),
-      h('td', { class: 'pv-hs-spirit' }, e.spirit || '–'),
-      h('td', { class: 'pv-hs-vs' }, e.vs ? `vs ${e.vs}` : ''),
+      h('td', { class: 'pv-hs-place' }, e.won ? t('Won (of {of})', { of: e.of }) : t('{place} of {of}', { place: ordinal(e.place), of: e.of })),
+      h('td', { class: 'pv-hs-spirit' }, e.spirit ? t(e.spirit) : '–'),
+      h('td', { class: 'pv-hs-vs' }, e.vs ? t('vs {who}', { who: vsText(e.vs) }) : ''),
       h('td', { class: 'pv-hs-when' }, when(e.when)));
     body.replaceChildren(...[
-      mineRows.length ? h('p', { class: 'pv-hs-you' }, mineRows.map((e) => `${mineRows.length > 1 ? `${e.name}: ` : 'Your '}${e.score} points ${rank(e) === 1 ? 'is the best score on this link!' : `is ${ordinal(rank(e))} of ${entries.length} on this link.`}`).join(' ')) : null,
+      mineRows.length ? h('p', { class: 'pv-hs-you' }, mineRows.map((e) => (mineRows.length > 1
+        ? (rank(e) === 1 ? tn(e.score, '{name}: {n} point is the best score on this link!', '{name}: {n} points is the best score on this link!', { name: e.name }) : tn(e.score, '{name}: {n} point is {place} of {of} on this link.', '{name}: {n} points is {place} of {of} on this link.', { name: e.name, place: ordinal(rank(e)), of: entries.length }))
+        : (rank(e) === 1 ? tn(e.score, 'Your {n} point is the best score on this link!', 'Your {n} points is the best score on this link!') : tn(e.score, 'Your {n} point is {place} of {of} on this link.', 'Your {n} points is {place} of {of} on this link.', { place: ordinal(rank(e)), of: entries.length })))).join(' ')) : null,
       h('table', { class: 'pv-hs-table' },
-        h('thead', {}, h('tr', {}, ['#', 'Name', 'Points', 'Result', 'Spirit', 'Against', 'When'].map((t, i) => h('th', { class: ['pv-hs-rank', 'pv-hs-name', 'pv-hs-score', 'pv-hs-place', 'pv-hs-spirit', 'pv-hs-vs', 'pv-hs-when'][i] }, t)))),
+        h('thead', {}, h('tr', {}, ['#', t('Name'), t('Points'), t('Result'), t('Spirit'), t('Against'), t('When')].map((label, i) => h('th', { class: ['pv-hs-rank', 'pv-hs-name', 'pv-hs-score', 'pv-hs-place', 'pv-hs-spirit', 'pv-hs-vs', 'pv-hs-when'][i] }, label)))),
         h('tbody', {}, top.map(row), extra.length ? [h('tr', { class: 'pv-hs-gap' }, h('td', { colspan: 7 }, '…')), extra.map(row)] : null)),
-      entries.length > shown ? h('button', { type: 'button', class: 'btn small', onclick: () => { shown += 20; fill(entries); } }, `Show more (${entries.length - shown} more)`) : null,
-      h('p', { class: 'muted small' }, 'Scores from games played with this link: you against the bots, and online rooms.'),
+      entries.length > shown ? h('button', { type: 'button', class: 'btn small', onclick: () => { shown += 20; fill(entries); } }, tn(entries.length - shown, 'Show more ({n} more)', 'Show more ({n} more)')) : null,
+      h('p', { class: 'muted small' }, t('Scores from games played with this link: you against the bots, and online rooms.')),
     ].filter(Boolean));
   };
   const load = async (tries) => {
@@ -595,10 +628,10 @@ function highScores({ mine = [], rows = 10, title = 'High scores', token = room?
       const e = onMine && entries.find((x) => mine.includes(x.id));
       if (e) onMine({ rank: 1 + entries.indexOf(e), of: entries.length, score: e.score, entries, entry: e });
     } catch (e) {
-      body.replaceChildren(h('p', { class: 'muted small' }, `High scores are not available: ${e.message}`));
+      body.replaceChildren(h('p', { class: 'muted small' }, t('High scores are not available: {why}', { why: e.message })));
     }
   };
-  if (token) load(retry ? 3 : 0); else body.replaceChildren(h('p', { class: 'muted small' }, 'High scores are kept for share links.'));
+  if (token) load(retry ? 3 : 0); else body.replaceChildren(h('p', { class: 'muted small' }, t('High scores are kept for share links.')));
   return box;
 }
 
@@ -618,12 +651,12 @@ function rulesContent(project, brief = false, { intro = true, key = true } = {})
   return h('div', { class: `pv-rules ${brief ? 'brief' : ''}` },
     // The welcome screen shows the story at the top instead.
     !brief && intro && r.intro?.trim() ? h('p', { class: 'pre pv-rules-intro' }, r.intro) : null,
-    brief ? (r.overview?.trim() ? h('p', { class: 'pre' }, r.overview) : null) : sec('The game', r.overview),
+    brief ? (r.overview?.trim() ? h('p', { class: 'pre' }, r.overview) : null) : sec(t('The game'), r.overview),
     key ? symbolKey(project) : null,
-    sec('Set-up', r.setup), sec('How to win', r.objective), sec('On your turn', [r.turnRules, r.turnEnd].filter((x) => x?.trim()).join('\n')),
-    [sec('End of the game', r.endGame), named('Scoring', r.scoring)],
-    !any ? h('p', { class: 'muted' }, 'This game has no written rules yet.') : null,
-    !brief && auto.length ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
+    sec(t('Set-up'), r.setup), sec(t('How to win'), r.objective), sec(t('On your turn'), [r.turnRules, r.turnEnd].filter((x) => x?.trim()).join('\n')),
+    [sec(t('End of the game'), r.endGame), named(t('Scoring'), r.scoring)],
+    !any ? h('p', { class: 'muted' }, t('This game has no written rules yet.')) : null,
+    !brief && auto.length && locale() === 'en' ? h('details', { class: 'pv-exact' }, h('summary', {}, 'Exact rules the app uses'),
       h('ul', {}, auto.map((l) => h('li', { class: l.startsWith('  ') ? 'sub' : '' }, l.trim())))) : null);
 }
 
@@ -640,24 +673,24 @@ function quickRules(project, { brief = false, C = null, pw = null } = {}) {
     h('div', { class: 'pv-qr-act-head' }, h('span', { class: 'pv-qr-ico', 'aria-hidden': 'true' }, icon), h('b', {}, name)),
     h('p', { class: 'pv-qr-from' }, sub),
     h('ul', {}, opts.filter(Boolean).map((o) => h('li', {}, o))));
-  const market = zoneDef(project, S.marketZone)?.name?.toLowerCase() || 'face-up cards';
+  const market = zoneDef(project, S.marketZone)?.name?.toLowerCase() || t('face-up cards');
   const takeTo = S.takeTo || [];
   const pick = takeTo.length || S.swap || S.draw !== false
-    ? act('⤴', 'Pick up', `one of the ${market}; the deck fills the gap`,
-      ...takeTo.map((z) => (z === 'hand' ? h('span', {}, 'into your ', h('b', {}, 'hand')) : h('span', {}, 'straight into your ', h('b', {}, zl(z))))),
-      S.draw !== false ? h('span', {}, 'or draw the top card of the deck') : null)
+    ? act('⤴', t('Pick up'), t('one of the {cards}; the deck fills the gap', { cards: market }),
+      ...takeTo.map((z) => (z === 'hand' ? h('span', {}, ...bold(t('into your *hand*'))) : h('span', {}, ...bold(t('straight into your *{zone}*', { zone: zl(z) }))))),
+      S.draw !== false ? h('span', {}, t('or draw the top card of the deck')) : null)
     : null;
-  const play = act('⤵', 'Play', 'a card from your hand',
+  const play = act('⤵', t('Play'), t('a card from your hand'),
     ...(S.zones || []).filter((z) => zoneDef(project, z.zone)).map((z) => {
       const def = zoneDef(project, z.zone);
-      const how = def.faceUp === false || z.secret ? 'face down, safe' : S.giveZone === z.zone ? 'face up: lone cards can be stolen' : 'face up';
-      return h('span', {}, 'to your ', h('b', {}, zl(z.zone)), ` - ${how}`);
+      const how = def.faceUp === false || z.secret ? t('face down, safe') : S.giveZone === z.zone ? t('face up: lone cards can be stolen') : t('face up');
+      return h('span', {}, ...bold(t('to your *{zone}* - {how}', { zone: zl(z.zone), how })));
     }));
   const own = (S.giveFrom || ['hand']).includes(S.giveZone);
-  const steal = S.giveZone ? act('⇄', S.captureZone ? 'Steal' : 'Give',
-    `a card from your hand${own ? ` or one of your lone ${zoneDef(project, S.giveZone)?.name || ''}` : ''}, into another player's ${zl(S.giveZone)}`,
-    S.captureZone ? h('span', {}, 'if it completes a set with their lone cards, ', h('b', {}, `claim the set into your ${zl(S.captureZone)}`)) : null,
-    S.giveNeedsTrick === false ? h('span', {}, 'if not, it stays there as their lone card') : h('span', {}, 'only when it completes a set')) : null;
+  const steal = S.giveZone ? act('⇄', S.captureZone ? t('Steal') : t('Give'),
+    own ? t('a card from your hand or one of your lone {cards}, into another player\'s {zone}', { cards: zoneDef(project, S.giveZone)?.name || '', zone: zl(S.giveZone) }) : t('a card from your hand, into another player\'s {zone}', { zone: zl(S.giveZone) }),
+    S.captureZone ? h('span', {}, ...bold(t('if it completes a set with their lone cards, *claim the set into your {zone}*', { zone: zl(S.captureZone) }))) : null,
+    S.giveNeedsTrick === false ? h('span', {}, t('if not, it stays there as their lone card')) : h('span', {}, t('only when it completes a set'))) : null;
   const n = Number(S.actions) || 1;
   const limit = Number(S.handLimit) || 0;
   const lead = String(r.overview || '').trim().split('\n')[0];
@@ -665,20 +698,20 @@ function quickRules(project, { brief = false, C = null, pw = null } = {}) {
   return h('div', { class: `pv-qr ${brief ? 'brief' : ''}` },
     lead ? h('p', { class: 'pv-qr-lead' }, lead) : null,
     symbolKey(project),
-    r.setup?.trim() ? sec('Set-up', h('p', {}, r.setup)) : null,
-    sec(`On your turn: ${n} action${n > 1 ? 's' : ''}`,
+    r.setup?.trim() ? sec(t('Set-up'), h('p', {}, r.setup)) : null,
+    sec(tn(n, 'On your turn: {n} action', 'On your turn: {n} actions'),
       h('div', { class: 'pv-qr-acts' }, pick, play, steal),
-      h('p', { class: 'pv-qr-note' }, [n > 1 ? 'Any mix of actions - the same one twice is fine.' : null,
-        auto ? `Your ${zoneDef(project, S.giveZone).name} sort themselves into sets; a card in no set is a lone card.` : null,
-        limit ? `End your turn with at most ${limit} cards in your hand: ${S.marketDiscard && S.marketDiscard !== 'off' ? `put the rest on top of face-up cards. Taking a covered card ${S.marketDiscard === 'reveal' ? 'uncovers the one under it' : 'takes the cards under it too (hand or Night, your choice)'}.` : 'discard the rest.'}` : null].filter(Boolean).join(' '))),
-    sec('Scoring',
+      h('p', { class: 'pv-qr-note' }, [n > 1 ? t('Any mix of actions - the same one twice is fine.') : null,
+        auto ? t('Your {zone} sort themselves into sets; a card in no set is a lone card.', { zone: zoneDef(project, S.giveZone).name }) : null,
+        limit ? `${tn(limit, 'End your turn with at most {n} card in your hand:', 'End your turn with at most {n} cards in your hand:')} ${S.marketDiscard && S.marketDiscard !== 'off' ? (S.marketDiscard === 'reveal' ? t('put the rest on top of face-up cards. Taking a covered card uncovers the one under it.') : t('put the rest on top of face-up cards. Taking a covered card takes the cards under it too (hand or Night, your choice).')) : t('discard the rest.')}` : null].filter(Boolean).join(' '))),
+    sec(t('Scoring'),
       h('ul', { class: 'pv-cs-notes' },
         multiplierNotes(project).map((x) => h('li', { class: 'pv-cs-mult' }, x)),
-        h('li', {}, S.cardsScore ? 'Every card scores its value, in a set or not; a set adds its bonus on top.' : 'Only cards in a set score; each card counts in one set.')),
-      pw ? powerBox(project, pw, `Your spirit: the ${pw.name}`) : null,
+        h('li', {}, S.cardsScore ? t('Every card scores its value, in a set or not; a set adds its bonus on top.') : t('Only cards in a set score; each card counts in one set.'))),
+      pw ? powerBox(project, pw, t('Your spirit: the {spirit}', { spirit: pw.name })) : null,
       setsGuide(project, C || setsCompiled(project, null, null))),
-    r.endGame?.trim() ? sec('End of the game', h('p', {}, r.endGame)) : null,
-    h('details', { class: 'pv-qr-full' }, h('summary', {}, 'The full written rules'), rulesContent(project, false, { intro: !brief, key: false })));
+    r.endGame?.trim() ? sec(t('End of the game'), h('p', {}, r.endGame)) : null,
+    h('details', { class: 'pv-qr-full' }, h('summary', {}, t('The full written rules')), rulesContent(project, false, { intro: !brief, key: false })));
 }
 
 // ================================================================ online rooms
@@ -697,32 +730,32 @@ async function openRoom(code) {
     lob = await rooms.lobby(code);
     await loadSharedGame(lob.shareToken);
   } catch (e) {
-    return message('Room not found', h('p', {}, e.message));
+    return message(t('Room not found'), h('p', {}, e.message));
   }
   document.title = base.name;
   theme = applyTheme(base);
   const mine = roomSeat.get(code);
   room = { code, secret: mine?.secret || null, seat: mine?.seat ?? null, version: 0, shareToken: lob.shareToken };
-  if (lob.status === 'closed') return message('This room has closed', h('a', { class: 'btn primary', href: `#s=${lob.shareToken}`, onclick: () => setTimeout(() => location.reload()) }, 'Start a new game'));
+  if (lob.status === 'closed') return message(t('This room has closed'), h('a', { class: 'btn primary', href: `#s=${lob.shareToken}`, onclick: () => setTimeout(() => location.reload()) }, t('Start a new game')));
   if (room.secret) {
     try {
       const v = await rooms.view(code, room.secret, '');
       return v.status === 'waiting' ? lobbyScreen(v.lobby) : enterRoomGame();
     } catch (e) {
-      if (e.status !== 403) return message('Could not reach the room', h('p', {}, e.message));
+      if (e.status !== 403) return message(t('Could not reach the room'), h('p', {}, e.message));
       roomSeat.clear(code);
       room.secret = null;
     }
   }
   if (lob.status === 'waiting') return joinScreen(lob);
-  return message('This game has already started', h('p', {}, 'Ask the host to start a new room for you.'));
+  return message(t('This game has already started'), h('p', {}, t('Ask the host to start a new room for you.')));
 }
 
-const seatKind = (s) => ({ human: s.host ? 'Host' : 'Player', open: 'Waiting for a friend…', basic: 'Basic AI', mean: 'Mean AI', bold: 'Bold AI', random: 'Random AI' }[s.type] || s.type);
+const seatKind = (s) => ({ human: s.host ? t('Host') : t('Player'), open: t('Waiting for a friend…'), basic: t('Basic AI'), mean: t('Mean AI'), bold: t('Bold AI'), random: t('Random AI') }[s.type] || s.type);
 const seatIcon = (s) => ({ open: '👥', basic: '🤖', mean: '😈', random: '🎲' }[s.type] || (s.seat === room?.seat ? '🙂' : '🧑'));
 function spiritName(id) {
   if (!id || id === 'none') return '';
-  if (id === 'random') return 'Random spirit';
+  if (id === 'random') return t('Random spirit');
   return (setsCfg(base).powers?.list || []).find((x) => x.id === id)?.name || id;
 }
 
@@ -733,7 +766,7 @@ const hoodHue = (i) => HOOD_HUES[(Number(i) || 0) % HOOD_HUES.length];
 const usesHoods = (project) => isSets(project) && !!project.cardBack?.thumb;
 function hoodChip(project, i) {
   const b = project.cardBack || {};
-  return h('span', { class: 'pv-chipcard pv-hood', style: { '--hood': `url("${absUrl(b.thumb)}")`, '--hue': hoodHue(i) }, title: 'No spirit' });
+  return h('span', { class: 'pv-chipcard pv-hood', style: { '--hood': `url("${absUrl(b.thumb)}")`, '--hue': hoodHue(i) }, title: t('No spirit') });
 }
 // A seat's picture and colour, from its spirit (an id, or 'random' / 'none').
 function seatLook(project, spiritId, i) {
@@ -751,9 +784,9 @@ function roomSeatTile(s, i, extra = null) {
       h('span', { class: 'pv-tile-no' }, String(s.seat + 1)),
       look ? look.icon : h('span', { class: 'pv-avatar small' }, seatIcon(s)),
       h('span', { class: 'pv-tile-who' },
-        h('b', { class: 'pv-tile-name' }, s.type === 'human' ? `${s.name}${me ? ' (you)' : ''}` : seatKind(s)),
-        h('small', {}, s.type === 'human' ? [s.host ? '👑 Host · ' : '', s.ready ? '✓ Ready' : 'Not ready yet'] : s.type === 'open' ? 'Share the code' : 'Bot')),
-      s.type === 'human' ? h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? 'Online' : 'Not seen recently' }) : null),
+        h('b', { class: 'pv-tile-name' }, s.type === 'human' ? (me ? t('{name} (you)', { name: s.name }) : s.name) : seatKind(s)),
+        h('small', {}, s.type === 'human' ? [s.host ? `👑 ${t('Host')} · ` : '', s.ready ? `✓ ${t('Ready')}` : t('Not ready yet')] : s.type === 'open' ? t('Share the code') : t('Bot'))),
+      s.type === 'human' ? h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? t('Online') : t('Not seen recently') }) : null),
     spiritName(s.spirit) ? h('div', { class: 'pv-tile-spirit small' }, '✨ ', spiritName(s.spirit)) : null,
     extra);
 }
@@ -762,10 +795,10 @@ function roomHeader(lob, subtitle) {
   return [
     h('div', { class: 'pv-title' }, h('div', {}, h('h1', {}, base.name), h('p', { class: 'pv-tagline' }, subtitle))),
     h('div', { class: 'pv-room-code-box' },
-      h('div', {}, h('span', { class: 'field-label' }, 'Room code'), h('div', { class: 'pv-room-code' }, lob.code)),
+      h('div', {}, h('span', { class: 'field-label' }, t('Room code')), h('div', { class: 'pv-room-code' }, lob.code)),
       h('div', { class: 'pv-room-share' },
-        h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(roomLink(lob.code)); toast('Link copied'); } catch { toast(roomLink(lob.code), 'info', 8000); } } }, '🔗 Copy link'),
-        navigator.share ? h('button', { class: 'btn', onclick: () => navigator.share({ title: base.name, text: `Join my game of ${base.name}: room ${lob.code}`, url: roomLink(lob.code) }).catch(() => {}) }, '📤 Share') : null)),
+        h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(roomLink(lob.code)); toast(t('Link copied')); } catch { toast(roomLink(lob.code), 'info', 8000); } } }, `🔗 ${t('Copy link')}`),
+        navigator.share ? h('button', { class: 'btn', onclick: () => navigator.share({ title: base.name, text: t('Join my game of {game}: room {code}', { game: base.name, code: lob.code }), url: roomLink(lob.code) }).catch(() => {}) }, `📤 ${t('Share')}`) : null)),
   ];
 }
 
@@ -773,9 +806,9 @@ function roomHeader(lob, subtitle) {
 function joinScreen(lob) {
   const open = lob.seats.filter((s) => s.type === 'open');
   let pick = open[0]?.seat;
-  const nameIn = h('input', { type: 'text', class: 'pv-join-name', value: prefs().name || '', placeholder: 'Your name', maxlength: 20, 'aria-label': 'Your name' });
+  const nameIn = h('input', { type: 'text', class: 'pv-join-name', value: prefs().name || '', placeholder: t('Your name'), maxlength: 20, 'aria-label': t('Your name') });
   const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
-  const btn = h('button', { class: 'btn primary pv-start', disabled: !open.length }, open.length ? 'Join the game' : 'The room is full');
+  const btn = h('button', { class: 'btn primary pv-start', disabled: !open.length }, open.length ? t('Join the game') : t('The room is full'));
   const seatsBox = h('div', { class: 'pv-seat-tiles' });
   const draw = () => seatsBox.replaceChildren(...lob.seats.filter((s) => s.type !== 'none').map((s, i) => {
     const el = roomSeatTile(s, i);
@@ -783,14 +816,14 @@ function joinScreen(lob) {
       el.classList.add('pickable');
       el.classList.toggle('picked', s.seat === pick);
       el.setAttribute('role', 'button');
-      el.title = 'Sit here';
+      el.title = t('Sit here');
       el.onclick = () => { pick = s.seat; draw(); };
     }
     return el;
   }));
   btn.onclick = async () => {
     const name = nameIn.value.trim();
-    if (!name) { problem.textContent = 'Type your name'; nameIn.focus(); return; }
+    if (!name) { problem.textContent = t('Type your name'); nameIn.focus(); return; }
     btn.disabled = true;
     try {
       const res = await rooms.join(lob.code, { name, seat: pick });
@@ -806,11 +839,11 @@ function joinScreen(lob) {
   };
   draw();
   app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room pv-setup' },
-    ...roomHeader(lob, 'You have been invited to an online game'),
-    h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'join') }, '? How to play')),
+    ...roomHeader(lob, t('You have been invited to an online game')),
+    h('div', { class: 'pv-howto-row' }, h('button', { class: 'btn pv-howto-btn', onclick: () => openTour(base, 'join') }, `? ${t('How to play')}`), languagePicker()),
     h('div', { class: 'pv-form' },
-      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Your name'), nameIn),
-      h('div', { class: 'field' }, h('span', { class: 'field-label' }, open.length > 1 ? 'Choose a free seat' : 'Players'), seatsBox),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, t('Your name')), nameIn),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, open.length > 1 ? t('Choose a free seat') : t('Players')), seatsBox),
       problem, btn))));
   nameIn.focus();
   if (!tourSeen(tourKeyNow(), base)) openTour(base, 'join');
@@ -825,32 +858,32 @@ function lobbyScreen(lob) {
     const host = !!me?.host;
     const openSeats = l.seats.filter((s) => s.type === 'open');
     const notReady = l.seats.filter((s) => s.type === 'human' && !s.ready).map((s) => s.name);
-    const why = openSeats.length ? `${openSeats.length} seat${openSeats.length > 1 ? 's are' : ' is'} still waiting for a friend - share the code, or give ${openSeats.length > 1 ? 'them' : 'it'} to a bot.` : notReady.length ? `Waiting for ${notReady.join(' and ')} to be ready.` : '';
+    const why = openSeats.length ? tn(openSeats.length, '{n} seat is still waiting for a friend - share the code, or give it to a bot.', '{n} seats are still waiting for a friend - share the code, or give them to a bot.') : notReady.length ? t('Waiting for {names} to be ready.', { names: list(notReady) }) : '';
     const problem = h('p', { class: 'pv-seat-problem', role: 'status' });
     const seatControls = (s) => {
       if (!host || s.host || s.type === 'none') return null;
-      const types = [['open', 'Friend', '👥'], ['random', 'Random', '🎲'], ['basic', 'Basic', '🤖'], ['mean', 'Mean', '😈'], ['bold', 'Bold', '🎯']];
+      const types = [['open', t('Friend'), '👥'], ['random', t('Random'), '🎲'], ['basic', t('Basic'), '🤖'], ['mean', t('Mean'), '😈'], ['bold', t('Bold'), '🎯']];
       const set = (type) => async () => { try { draw(await rooms.seat(l.code, room.secret, { seat: s.seat, type })); } catch (e) { problem.textContent = e.message; } };
-      if (s.type === 'human') return h('button', { class: 'btn small pv-remove', onclick: set('open') }, `Remove ${s.name}`);
-      return h('div', { class: 'pv-seg many' }, types.map(([t, label, icon]) => h('button', { type: 'button', class: s.type === t ? 'on' : '', onclick: set(t) }, h('span', { class: 'pv-seg-icon' }, icon), h('span', { class: 'pv-seg-label' }, label))),
-        h('button', { type: 'button', title: 'Leave this seat empty', onclick: set('none') }, h('span', { class: 'pv-seg-icon' }, '✕'), h('span', { class: 'pv-seg-label' }, 'Empty')));
+      if (s.type === 'human') return h('button', { class: 'btn small pv-remove', onclick: set('open') }, t('Remove {name}', { name: s.name }));
+      return h('div', { class: 'pv-seg many' }, types.map(([type, label, icon]) => h('button', { type: 'button', class: s.type === type ? 'on' : '', onclick: set(type) }, h('span', { class: 'pv-seg-icon' }, icon), h('span', { class: 'pv-seg-label' }, label))),
+        h('button', { type: 'button', title: t('Leave this seat empty'), onclick: set('none') }, h('span', { class: 'pv-seg-icon' }, '✕'), h('span', { class: 'pv-seg-label' }, t('Empty'))));
     };
     const startBtn = host ? h('button', {
       class: 'btn primary pv-start', disabled: !!why,
       onclick: async () => { startBtn.disabled = true; try { await rooms.start(l.code, room.secret); enterRoomGame(); } catch (e) { problem.textContent = e.message; startBtn.disabled = false; } },
-    }, 'Start the game') : null;
+    }, t('Start the game')) : null;
     const readyBtn = !host && me ? h('button', {
       class: `btn ${me.ready ? '' : 'primary'} pv-start`,
       onclick: async () => { try { draw((await rooms.ready(l.code, room.secret, !me.ready))); } catch (e) { problem.textContent = e.message; } },
-    }, me.ready ? 'Not ready after all' : "I'm ready ✓") : null;
+    }, me.ready ? t('Not ready after all') : `${t("I'm ready")} ✓`) : null;
     problem.textContent = why && host ? why : '';
     app.replaceChildren(h('div', { class: 'pv-welcome' }, h('div', { class: 'pv-panel wide pv-room pv-setup' },
-      ...roomHeader(l, host ? 'Send the room code or link to your friends' : 'Waiting for the host to start the game'),
-      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Players'),
+      ...roomHeader(l, host ? t('Send the room code or link to your friends') : t('Waiting for the host to start the game')),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Players')),
         h('div', { class: 'pv-seat-tiles' }, l.seats.filter((s) => s.type !== 'none').map((s, i) => roomSeatTile(s, i, seatControls(s))))),
       problem,
-      h('div', { class: 'pv-room-actions' }, startBtn, readyBtn, h('button', { class: 'btn', onclick: () => leaveRoom() }, host ? 'Close the room' : 'Leave')),
-      h('p', { class: 'muted small pv-fine' }, 'Games are recorded to help improve this game while it is being designed.'))));
+      h('div', { class: 'pv-room-actions' }, startBtn, readyBtn, h('button', { class: 'btn', onclick: () => leaveRoom() }, host ? t('Close the room') : t('Leave'))),
+      h('p', { class: 'muted small pv-fine' }, t('Games are recorded to help improve this game while it is being designed.')))));
   };
   draw(lob);
   room.timer = setInterval(async () => {
@@ -861,12 +894,12 @@ function lobbyScreen(lob) {
       } else if (v.status === 'closed') {
         stopRoomPoll();
         roomSeat.clear(room.code);
-        message('The host closed the room', h('a', { class: 'btn primary', href: `#s=${room.shareToken || api.shareToken()}`, onclick: () => setTimeout(() => location.reload()) }, 'Start your own game'));
+        message(t('The host closed the room'), h('a', { class: 'btn primary', href: `#s=${room.shareToken || api.shareToken()}`, onclick: () => setTimeout(() => location.reload()) }, t('Start your own game')));
       } else {
         enterRoomGame();
       }
     } catch (e) {
-      if (e.status === 403) { stopRoomPoll(); roomSeat.clear(room.code); message('You are no longer in this room', h('p', {}, 'The host gave your seat to someone else.')); }
+      if (e.status === 403) { stopRoomPoll(); roomSeat.clear(room.code); message(t('You are no longer in this room'), h('p', {}, t('The host gave your seat to someone else.'))); }
     }
   }, 3000);
 }
@@ -875,8 +908,8 @@ function lobbyScreen(lob) {
 async function enterRoomGame() {
   stopRoomPoll();
   let v;
-  try { v = await rooms.view(room.code, room.secret, '', true); } catch (e) { return message('Could not reach the game', h('p', {}, e.message)); }
-  game = sharedImages(normalizeProject(v.game), v.shareToken);
+  try { v = await rooms.view(room.code, room.secret, '', true); } catch (e) { return message(t('Could not reach the game'), h('p', {}, e.message)); }
+  game = localizeProject(sharedImages(normalizeProject(v.game), v.shareToken));
   warmImages(game);
   room.shareToken = v.shareToken;
   HUMAN = v.pid;
@@ -888,7 +921,7 @@ async function enterRoomGame() {
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; sel = null; selMarket = null; stackSel = [];
   moves = {}; dayCache = null;
   session = null;
-  pushFeed({ text: `Online game ${room.code}: ${st.players.map((p) => (p.id === HUMAN ? 'you' : p.name)).join(', ')}.`, kind: 'sys' });
+  pushFeed({ text: t('Online game {code}: {players}.', { code: room.code, players: st.players.map((p) => (p.id === HUMAN ? t('you') : p.name)).join(', ') }), kind: 'sys' });
   catchUp(0, true);
   feedSeen = feedTotal;
   render();
@@ -905,7 +938,7 @@ async function pollRoom() {
     const v = await rooms.view(room.code, room.secret, room.version);
     if (!v.unchanged && !room.acting) applyRoomView(v);
   } catch (e) {
-    if (e.status === 403) { stopRoomPoll(); message('You are no longer in this game', h('p', {}, e.message)); }
+    if (e.status === 403) { stopRoomPoll(); message(t('You are no longer in this game'), h('p', {}, e.message)); }
   } finally {
     room.busy = false;
   }
@@ -920,12 +953,12 @@ function applyRoomView(v) {
   Object.assign(room, { version: v.version, lobby: v.lobby, seatOf: v.seatOf || room.seatOf });
   catchUp(from);
   render();
-  if (!wasMine && st.status === 'playing' && myTurn()) toast('🔔 Your turn', 'info', 3000);
+  if (!wasMine && st.status === 'playing' && myTurn()) toast(`🔔 ${t('Your turn')}`, 'info', 3000);
   turnTitle();
   if (st.status === 'ended') { stopRoomPoll(); gameOver(); }
 }
 
-const turnTitle = () => { document.title = room && st?.status === 'playing' && myTurn() ? `● Your turn · ${game.name}` : (game || base).name; };
+const turnTitle = () => { document.title = room && st?.status === 'playing' && myTurn() ? `● ${t('Your turn')} · ${game.name}` : (game || base).name; };
 
 // Online, the move shows at once (played on a copy of this seat's view) while
 // the server saves it, so the card does not vanish until the reply comes. The
@@ -976,7 +1009,7 @@ function roomPresence(pid) {
   if (!room?.lobby) return null;
   const s = room.lobby.seats?.[room.seatOf?.[pid]];
   if (!s || s.type !== 'human' || pid === HUMAN) return null;
-  return h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? 'Online' : s.left ? 'Left the game: a Basic AI plays for them' : 'Away: after 2 minutes a Basic AI plays their turn' });
+  return h('span', { class: `pv-online ${s.online ? 'on' : ''}`, title: s.online ? t('Online') : s.left ? t('Left the game: a Basic AI plays for them') : t('Away: after 2 minutes a Basic AI plays their turn') });
 }
 
 async function leaveRoom() {
@@ -987,10 +1020,10 @@ async function leaveRoom() {
 
 function backToShare() {
   stopRoomPoll();
-  const t = room?.shareToken || api.shareToken();
+  const token = room?.shareToken || api.shareToken();
   if (room) roomSeat.clear(room.code);
   room = null;
-  location.hash = t ? `s=${t}` : '';
+  location.hash = token ? `s=${token}` : '';
   location.reload();
 }
 
@@ -1021,8 +1054,8 @@ function start() {
   let k = 0;
   // A Random AI seat becomes one of its bots now (kept for the session record).
   const kindOf = (x) => {
-    const t = SEAT_TYPES.find((y) => y.id === x.type);
-    return t?.pick ? t.pick[Math.floor(Math.random() * t.pick.length)] : x.type;
+    const kind = SEAT_SOURCE.find((y) => y.id === x.type);
+    return kind?.pick ? kind.pick[Math.floor(Math.random() * kind.pick.length)] : x.type;
   };
   live.forEach((x) => { x.plays = kindOf(x); });
   live.forEach((x, j) => {
@@ -1033,7 +1066,7 @@ function start() {
       avatars[pid] = '🙂';
     } else {
       const [name, emoji] = theme.opponents[k++ % theme.opponents.length];
-      players.push({ name, controller: SEAT_TYPES.find((t) => t.id === x.plays)?.controller || 'ai-random' });
+      players.push({ name, controller: SEAT_SOURCE.find((y) => y.id === x.plays)?.controller || 'ai-random' });
       avatars[pid] = emoji;
     }
   });
@@ -1053,13 +1086,13 @@ function start() {
   try {
     st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true } });
   } catch (e) {
-    return message('This game cannot start yet', h('p', {}, e.message));
+    return message(t('This game cannot start yet'), h('p', {}, e.message));
   }
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
   moves = {}; dayCache = null;
   const picksText = Object.fromEntries((base.variants || []).filter((v) => v.id in choices.picks).map((v) => [v.label, v.choices[choices.picks[v.id] ?? v.default ?? 0]?.label]));
-  const label = (id) => SEAT_TYPES.find((t) => t.id === id)?.label;
+  const label = (id) => SEAT_SOURCE.find((y) => y.id === id)?.label; // (the record is in English)
   const seatsText = live.map((x, j) => `${j + 1}: ${label(x.type)}${x.plays !== x.type ? ` = ${label(x.plays)}` : ''}${x.spirit && x.spirit !== 'none' ? ` (${x.spirit})` : ''}`).join(', ');
   session = {
     id: uid('v_'),
@@ -1072,7 +1105,7 @@ function start() {
     state: st,
   };
   tele('start', { opponents: n - 1, seats: seatsText, choices: picksText, viewport: `${innerWidth}x${innerHeight}`, browser: navigator.userAgent });
-  pushFeed({ text: `New game: ${choices.name} against ${opp.map((o) => o[0]).join(', ')}.`, kind: 'sys' });
+  pushFeed({ text: t('New game: {name} against {others}.', { name: choices.name, others: opp.map((o) => o[0]).join(', ') }), kind: 'sys' });
   catchUp(0, true);
   feedSeen = feedTotal;
   save(true);
@@ -1103,8 +1136,8 @@ function save(now = false) {
       // Offline (or the server out of reach): kept on this device and sent later.
       const kept = shareInfo && (!isOnline() || e instanceof TypeError) && queueSave(api.shareToken(), { ...session, updated: Date.now() });
       if (kept) {
-        if (!saveFailed) toast('Offline: this game is kept on this device and saved when you are back online.', 'info', 5000);
-      } else if (!saveFailed) toast(`Could not save this game: ${e.message}`, 'warn', 6000);
+        if (!saveFailed) toast(t('Offline: this game is kept on this device and saved when you are back online.'), 'info', 5000);
+      } else if (!saveFailed) toast(t('Could not save this game: {why}', { why: e.message }), 'warn', 6000);
       saveFailed = true;
     }
   };
@@ -1128,16 +1161,16 @@ function catchUp(from, quiet = false) {
     if (e.type === 'setup' || e.type === 'shuffle' || e.type === 'pause') continue;
     if (e.actor === 'system' && e.type === 'note') continue; // harness warnings stay in the test bench log
     // Your own moves in full. The engine names you "You", so "You's" reads as "your".
-    let text = symbolize((e.actor === HUMAN ? e.text : e.publicText).replace(/\bYou's\b/g, 'your'));
-    if (e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
+    let text = symbolize(logLine(e));
+    if (locale() === 'en' && e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
     const kind = ['trick', 'hand', 'endGame', 'trump', 'score', 'steal'].includes(e.type) ? 'big' : ['penalty', 'announce', 'final'].includes(e.type) ? 'alert' : e.actor === HUMAN ? 'me' : 'play';
     pushFeed({ text, kind, actor: e.actor });
     if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'placeUnder', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
-    if (!quiet && e.type === 'stack' && e.actor === HUMAN) toast(`🔒 ${e.data.combo} stacked - nobody can take it now.`, 'info', 2500);
-    else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 You completed ${player(st, e.data.victim).name}'s ${e.data.combo} and took it!${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
-    else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${player(st, e.actor).name} completed your ${e.data.combo} and took it!`, 'warn', 4000);
-    else if (!quiet && e.type === 'play' && e.actor === HUMAN && e.data?.gain > 0) toast(e.data.combo ? `🎉 ${e.data.combo} complete! +${e.data.gain}` : `🎉 Your sets improved: +${e.data.gain}`, 'win', 3000);
-    else if (!quiet && e.type === 'final') toast(`🌕 ${e.text}`, 'moon', 7000);
+    if (!quiet && e.type === 'stack' && e.actor === HUMAN) toast(`🔒 ${t('{set} stacked - nobody can take it now.', { set: t(e.data.combo) })}`, 'info', 2500);
+    else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 ${t("You completed {who}'s {set} and took it!", { who: player(st, e.data.victim).name, set: t(e.data.combo) })}${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
+    else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${t('{who} completed your {set} and took it!', { who: player(st, e.actor).name, set: t(e.data.combo) })}`, 'warn', 4000);
+    else if (!quiet && e.type === 'play' && e.actor === HUMAN && e.data?.gain > 0) toast(e.data.combo ? `🎉 ${t('{set} complete!', { set: t(e.data.combo) })} +${e.data.gain}` : `🎉 ${t('Your sets improved:')} +${e.data.gain}`, 'win', 3000);
+    else if (!quiet && e.type === 'final') toast(`🌕 ${logLine(e)}`, 'moon', 7000);
   }
   if (!quiet) celebrate();
   // A turn another player has just finished pops up (a bot's turn in a local
@@ -1147,6 +1180,21 @@ function catchUp(from, quiet = false) {
     if (done.length && flashOnPanels()) done.forEach((pid) => flashMove(pid));
     else if (done.length) flashMove(done.at(-1));
   }
+}
+// A log entry as this player is told it, in their language: the engine keeps
+// each message as a template with its values (msg; publicMsg is what the
+// others are told; an online room sends others' entries with msg already the
+// public one). English, and entries with no template, use the engine's text.
+// The engine's option labels, reasons and summaries, in the player's language
+// (the engine gives each as a message too: see labelled in engine.js).
+const optLabel = (o) => (o?.msg && locale() !== 'en' ? renderMessage(o.msg) : o?.label || '');
+const lmSummary = (lm) => (lm?.summaryMsg && locale() !== 'en' ? renderMessage(lm.summaryMsg) : lm?.summary || '');
+const lmWhy = (lm, u) => (lm?.cardsMsg?.[u] && locale() !== 'en' ? renderMessage(lm.cardsMsg[u]) : lm?.cards?.[u] || '');
+function logLine(e) {
+  const own = e.actor === HUMAN;
+  const m = own || room ? e.msg : e.publicMsg;
+  if (locale() === 'en' || !m) return (own ? e.text : e.publicText ?? e.text).replace(/\bYou's\b/g, 'your');
+  return renderMessage(m, { context: own ? 'you' : null });
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1189,7 +1237,7 @@ function recordMoves(from) {
     let m = moves[e.actor];
     if (!m || m.turn !== e.turn) m = moves[e.actor] = { turn: e.turn, steps: [], before: before ? { ...before } : null, day: null };
     const name = player(st, e.actor).name;
-    let text = symbolize((e.actor === HUMAN ? e.text : e.publicText).replace(/\bYou's\b/g, 'your'));
+    let text = symbolize(logLine(e));
     text = text.replace(new RegExp(`^${escapeRe(name)}:?\\s*`), '').replace(/[.!]$/, '');
     m.steps.push({ text, cards: moveCards(e) });
     if (!touched.includes(e.actor)) touched.push(e.actor);
@@ -1221,18 +1269,18 @@ function moveParts(pid) {
   const m = moves[pid];
   const pw = playerPower(game, st, pid);
   const dz = setsCfg(game).zones.find((z) => !z.secret);
-  const dayName = dz ? [theme?.symbols?.[dz.zone], zoneDef(game, dz.zone)?.name.replace(/ sets$/i, '')].filter(Boolean).join(' ') : 'Day';
+  const dayName = dz ? [theme?.symbols?.[dz.zone], dayWord(game, dz.zone)].filter(Boolean).join(' ') : t('Day');
   const deltas = m?.day ? Object.entries(m.day) : [];
   const dayRow = deltas.length ? h('div', { class: 'pv-move-day' }, deltas.map(([k, v]) => {
     const d = v.now - v.was;
-    const who = k === HUMAN ? 'Your' : k === pid ? '' : `${player(st, k).name}'s`;
+    const label = k === HUMAN ? t('Your {day}', { day: dayName }) : k === pid ? dayName : t("{who}'s {day}", { who: player(st, k).name, day: dayName });
     return h('span', { class: `pv-move-pts ${d > 0 ? 'up' : d < 0 ? 'down' : ''}` },
-      `${who ? `${who} ` : ''}${dayName} `, d ? [`${v.was} → ${v.now}`, h('b', {}, d > 0 ? ` +${d}` : ` ${d}`)] : `${v.now} pts, no change`);
+      `${label} `, d ? [`${v.was} → ${v.now}`, h('b', {}, d > 0 ? ` +${d}` : ` ${d}`)] : tn(v.now, '{n} pt, no change', '{n} pts, no change'));
   })) : null;
   const steps = m?.steps.length ? h('ol', { class: 'pv-move-steps' }, m.steps.map((x) => h('li', {},
     x.cards.length ? h('span', { class: 'pv-move-cards' }, x.cards.map((id) => { const d = id && game.cards.find((c) => c.id === id); return d ? cardFace(d, { size: 38 }) : cardBack(game, { size: 38 }); })) : null,
     h('span', { class: 'pv-move-text' }, x.text))))
-    : h('p', { class: 'pv-move-none' }, 'No moves yet this game.');
+    : h('p', { class: 'pv-move-none' }, t('No moves yet this game.'));
   return { p, m, pw, dayRow, steps };
 }
 
@@ -1245,9 +1293,9 @@ function showMove(pid, { ms = 0 } = {}) {
     // round, the Day change), then one row per action, its cards beside the text.
     h('div', { class: 'pv-move-head' },
       pw ? defChip(spiritDef(game, pw)) : usesHoods(game) ? hoodChip(game, p.seat) : null,
-      h('div', { class: 'pv-move-who' }, h('b', {}, p.name), h('small', {}, [pw?.name, `round ${Math.ceil((m?.turn || 0) / st.players.length) || 1}`].filter(Boolean).join(' · '))),
+      h('div', { class: 'pv-move-who' }, h('b', {}, p.name), h('small', {}, [pw?.name, t('round {n}', { n: Math.ceil((m?.turn || 0) / st.players.length) || 1 })].filter(Boolean).join(' · '))),
       dayRow,
-      h('button', { class: 'pv-move-x', 'aria-label': 'Close', onclick: () => closeMove() }, '✕')),
+      h('button', { class: 'pv-move-x', 'aria-label': t('Close'), onclick: () => closeMove() }, '✕')),
     steps);
   document.body.append(moveBox);
   setTimeout(() => document.addEventListener('pointerdown', outsideMove, true));
@@ -1289,9 +1337,9 @@ function panelMove(pid) {
   const round = Math.ceil((m?.turn || 0) / st.players.length) || 1;
   return h('div', {
     class: `pv-opp-move ${now - f.at < 300 ? 'fresh' : ''} ${f.until - now <= 360 ? 'leaving' : ''}`,
-    role: 'status', 'aria-live': 'polite', title: 'Tap to put away',
+    role: 'status', 'aria-live': 'polite', title: t('Tap to put away'),
     onclick: (e) => { e.stopPropagation(); dropFlash(pid); },
-  }, h('div', { class: 'pv-opp-move-head' }, h('small', {}, `Their turn · round ${round}`), dayRow), steps);
+  }, h('div', { class: 'pv-opp-move-head' }, h('small', {}, t('Their turn · round {n}', { n: round })), dayRow), steps);
 }
 
 // "their Day sets" -> "their ☀️": the theme's symbols for zones, to keep messages short.
@@ -1314,7 +1362,7 @@ function symbolKey(project) {
     const def = zoneDef(project, id);
     const z = zones.find((x) => x.zone === id);
     if (!def) return null;
-    const how = [def.faceUp === false || z?.secret ? 'face down, secret until the end' : 'face up', z ? `scored ×${Number(z.multiplier) || 1}` : ''].filter(Boolean).join(', ');
+    const how = [def.faceUp === false || z?.secret ? t('face down, secret until the end') : t('face up'), z ? t('scored ×{n}', { n: Number(z.multiplier) || 1 }) : ''].filter(Boolean).join(', ');
     return h('span', { class: 'pv-symbol' }, h('b', {}, `${icon} ${def.name}`), `: ${how}`);
   }).filter(Boolean);
   return items.length ? h('p', { class: 'pv-symbols' }, items) : null;
@@ -1326,8 +1374,8 @@ function celebrate() {
     lastHandSeen = st.handsPlayed;
     const mine = st.lastHand.changes.find((c) => c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id);
     const gained = mine ? Object.values(mine.deltas).reduce((a, b) => a + Math.max(0, b), 0) : 0;
-    if (st.lastHand.winner === HUMAN) toast(`🎉 You went out first!${gained ? ` +${gained} points` : ''}`, 'win', 3500);
-    else if (gained) toast(`🎉 ${teamOf(st, HUMAN) ? 'Your team scores' : 'You score'} ${gained} point${gained > 1 ? 's' : ''}!`, 'win', 3500);
+    if (st.lastHand.winner === HUMAN) toast(`🎉 ${t('You went out first!')}${gained ? ` ${tn(gained, '+{n} point', '+{n} points')}` : ''}`, 'win', 3500);
+    else if (gained) toast(`🎉 ${teamOf(st, HUMAN) ? tn(gained, 'Your team scores {n} point!', 'Your team scores {n} points!') : tn(gained, 'You score {n} point!', 'You score {n} points!')}`, 'win', 3500);
   }
 }
 
@@ -1354,7 +1402,7 @@ async function advance() {
       } catch (e) {
         // Keep the game going: a quick bot plays this turn instead.
         tele('aiError', { player: p.name, error: e.message });
-        pushFeed({ text: `${p.name}'s AI could not answer (${e.message}) - a quick bot played this turn.`, kind: 'alert' });
+        pushFeed({ text: t("{who}'s AI could not answer ({why}) - a quick bot played this turn.", { who: p.name, why: e.message }), kind: 'alert' });
         if (st.status === 'playing' && activePlayer(st).id === p.id) {
           for (const a of randomBot(game, st, p.id).actions) { try { apply(game, st, { ...a, actor: p.id }); } catch { /* ignore */ } }
           finishTurn(game, st, p);
@@ -1391,7 +1439,7 @@ async function aiMayCatchHuman() {
     const from = st.log.length;
     apply(game, st, { type: 'catch', actor: catcher });
     catchUp(from);
-    toast(`😬 ${player(st, catcher).name} caught you - you didn't say "${C.label}"!`, 'warn', 4000);
+    toast(`😬 ${t('{who} caught you - you didn\'t say "{what}"!', { who: player(st, catcher).name, what: C.label })}`, 'warn', 4000);
     save();
     render();
   }
@@ -1406,7 +1454,7 @@ async function act(action) {
   const full = { actor: HUMAN, ...action };
   const why = checkAction(game, st, full);
   if (why && automation(game).enforce === 'strict') {
-    toast(`Not allowed: ${why}`, 'warn', 4000);
+    toast(t('Not allowed: {why}', { why }), 'warn', 4000);
     tele('blocked', { action: action.type, reason: why });
     return false;
   }
@@ -1457,20 +1505,20 @@ function playCard(u) {
     // Set collection: discard straight away when a discard is due; otherwise pick the card up.
     if (lm.discarding && coverDiscard(lm)) { sel = sel === u ? null : u; return render(); }
     if (lm.discarding) return act(lm.options.find((o) => o.card === u)?.action);
-    if (lm.cards[u]) { shake(u); return toast(lm.cards[u], 'warn', 3000); }
+    if (lm.cards[u]) { shake(u); return toast(lmWhy(lm, u), 'warn', 3000); }
     sel = sel === u ? null : u;
     return render();
   }
   if (lm.cards[u]) {
     tele('illegalClick', { card: cname(u), reason: lm.cards[u] });
     shake(u);
-    return toast(lm.cards[u], 'warn', 3000);
+    return toast(lmWhy(lm, u), 'warn', 3000);
   }
   if (isShedding(game) && cardEffects(game, st, u).wild) {
-    const dlg = modal('Choose the next colour', h('div', { class: 'colour-picker' }, lm.colours.map((c) => h('button', {
+    const dlg = modal(t('Choose the next colour'), h('div', { class: 'colour-picker' }, lm.colours.map((c) => h('button', {
       class: 'btn colour-btn', style: { background: colourHex(c) },
       onclick: () => { dlg.close(); act({ type: 'move', card: u, to: lm.target, choose: c }); },
-    }, c))), [{ label: 'Cancel' }]);
+    }, c))), [{ label: t('Cancel') }]);
     return;
   }
   act({ type: 'move', card: u, to: lm.target });
@@ -1490,8 +1538,10 @@ const placeLater = (a) => a?.type === 'take' && !a.under && isSets(game) && sets
 // The cards waiting to be placed (yours or another player's), top first.
 const placing = () => (st?.hand?.placing?.cards?.length ? st.hand.placing : null);
 let fanned = null; // a covered face-up card tapped to see the cards under it
-const zoneWord = (zid) => (st.zones[zid]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[zid]?.defId)?.name || zid);
-const takeWords = () => (setsCfg(game).takeTo || []).map((z) => (z === 'hand' ? 'hand' : zoneDef(game, z)?.name)).join(' or ');
+// "Day" for the Day sets (a zone's short name: see localizeProject).
+const dayWord = (project, id) => { const z = zoneDef(project, id); return z?.shortName || z?.name?.replace(/ sets$/i, '') || id; };
+const zoneWord = (zid) => (st.zones[zid]?.defId === 'hand' ? t('hand') : zoneDef(game, st.zones[zid]?.defId)?.name || zid);
+const takeWords = () => list((setsCfg(game).takeTo || []).map((z) => (z === 'hand' ? t('hand') : zoneDef(game, z)?.name)), 'disjunction');
 
 // A face-up card (el) with the cards under it (top first) behind it.
 function coveredPile(el, under, open) {
@@ -1516,11 +1566,11 @@ function placingPile(P) {
     if (i) { el.classList.add('pv-under-card'); el.style.setProperty('--i', i); el.style.zIndex = P.cards.length - i; }
     if (mine) {
       el.classList.add('pv-drawable', 'pv-draggable', 'pv-place');
-      el.title = `${cname(u)} (it was under ${cname(P.at)}): drag it to your ${takeWords()}, or tap it and then tap where it goes`;
+      el.title = t('{card} (it was under {under}): drag it to your {zones}, or tap it and then tap where it goes', { card: cname(u), under: cname(P.at), zones: takeWords() });
       if (selMarket === u) el.classList.add('picked');
       el.addEventListener('click', (e) => { e.stopPropagation(); selMarket = selMarket === u ? null : u; sel = null; stackSel = []; render(); });
       el.addEventListener('pointerdown', (e) => startPress(e, u, 'place', el));
-    } else el.title = `${cname(u)}: ${player(st, P.pid)?.name} took it from under ${cname(P.at)}`;
+    } else el.title = t('{card}: {who} took it from under {under}', { card: cname(u), who: player(st, P.pid)?.name, under: cname(P.at) });
     return el;
   });
   const [front, ...back] = cards;
@@ -1530,7 +1580,7 @@ function placingPile(P) {
 const takeOptions = (u) => (myTurn() ? (legalMoves(game, st, HUMAN)?.options || []).filter((o) => (o.kind === 'take' && o.with === u && !o.under) || (o.kind === 'place' && o.card === u)).map(takeLater) : []);
 // Taking a covered card: say that the cards under it are placed next.
 const takeLater = (o) => (o.kind === 'take' && placeLater(o.action)
-  ? { ...o, label: `Take ${cname(o.with)} into your ${zoneWord(o.to)} - then put the card${underOf(o.with).length === 1 ? '' : 's'} under it into your ${takeWords()}`, action: { ...o.action, under: 'later' } } : o);
+  ? { ...o, label: tn(underOf(o.with).length, 'Take {card} into your {zone} - then put the card under it into your {zones}', 'Take {card} into your {zone} - then put the cards under it into your {zones}', { card: cname(o.with), zone: zoneWord(o.to), zones: takeWords() }), action: { ...o.action, under: 'later' } } : o);
 
 // A tapped face-up card: arrows from it to where it can go (each a drop target
 // that can also be tapped).
@@ -1550,8 +1600,8 @@ function drawTakeArrows() {
   svg.innerHTML = '<defs><marker id="pv-arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f2c14e"/></marker></defs>';
   const a = from.getBoundingClientRect();
   const x0 = a.left + a.width / 2 + sx; const y0 = a.bottom + sy - 6;
-  for (const t of targets) {
-    const b = t.el.getBoundingClientRect();
+  for (const tg of targets) {
+    const b = tg.el.getBoundingClientRect();
     // Aim at the near edge of the target, towards its middle.
     const tx = Math.max(b.left + 30, Math.min(b.right - 30, x0 - sx)) + sx;
     const ty = b.top + sy + Math.min(40, b.height / 2);
@@ -1566,7 +1616,7 @@ function drawTakeArrows() {
     label.setAttribute('y', my);
     label.setAttribute('text-anchor', tx >= x0 ? 'start' : 'end');
     label.setAttribute('class', 'pv-arrow-label');
-    label.textContent = st.zones[t.o.to]?.defId === 'hand' ? 'Hand' : zoneDef(game, st.zones[t.o.to].defId)?.name || '';
+    label.textContent = st.zones[tg.o.to]?.defId === 'hand' ? t('Hand') : zoneDef(game, st.zones[tg.o.to].defId)?.name || '';
     svg.append(label);
   }
   document.body.append(svg);
@@ -1578,8 +1628,8 @@ function freeFormMenu(u) {
   const targets = st.zoneOrder.filter((z) => z !== st.cards[u].zone && (!st.zones[z].owner || st.zones[z].owner === HUMAN) && zoneDef(game, st.zones[z].defId)?.layout !== 'hand');
   const dlg = modal(cname(u), h('div', { class: 'stack' },
     h('div', { class: 'pv-menu-card' }, cardFace(cardDef(game, st, u), { size: 150 })),
-    targets.map((z) => h('button', { class: 'btn', onclick: () => { dlg.close(); act({ type: 'move', card: u, to: z }); } }, `Put on ${st.zones[z].owner ? 'your ' + zoneDef(game, st.zones[z].defId).name : st.zones[z].name}`))),
-  [{ label: 'Cancel' }]);
+    targets.map((z) => h('button', { class: 'btn', onclick: () => { dlg.close(); act({ type: 'move', card: u, to: z }); } }, st.zones[z].owner ? t('Put on your {zone}', { zone: zoneDef(game, st.zones[z].defId).name }) : t('Put on {zone}', { zone: st.zones[z].name })))),
+  [{ label: t('Cancel') }]);
 }
 
 function shake(u) {
@@ -1747,7 +1797,7 @@ function burgerMenu() {
   const unread = feedOpen ? 0 : feedTotal - feedSeen;
   const close = (then) => () => { burgerOpen = false; then?.(); render(); };
   const c0 = game.counters[0];
-  const btn = h('button', { class: `pv-burger ${burgerOpen ? 'open' : ''}`, title: 'Menu', 'aria-expanded': String(burgerOpen), onclick: () => { burgerOpen = !burgerOpen; render(); } },
+  const btn = h('button', { class: `pv-burger ${burgerOpen ? 'open' : ''}`, title: t('Menu'), 'aria-expanded': String(burgerOpen), onclick: () => { burgerOpen = !burgerOpen; render(); } },
     burgerOpen ? '✕' : '☰', !burgerOpen && unread > 0 ? h('span', { class: 'pv-unread' }, unread > 9 ? '9+' : String(unread)) : null);
   if (!burgerOpen) return btn;
   // (display: contents, so the open menu never takes a column of the table's grid)
@@ -1755,39 +1805,40 @@ function burgerMenu() {
     h('div', { class: 'pv-burger-shade', onclick: close() }),
     btn,
     h('nav', { class: 'pv-burger-menu' },
-      h('div', { class: 'pv-burger-title' }, h('b', {}, game.name), h('span', { class: 'muted small' }, `Turn ${st.turn.number}`)),
+      h('div', { class: 'pv-burger-title' }, h('b', {}, game.name), h('span', { class: 'muted small' }, t('Turn {n}', { n: st.turn.number }))),
       c0 && !(isSets(game) && st.status === 'playing') ? h('div', { class: 'pv-burger-scores' }, competitors(st).map((c) => {
         const mine = c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id;
-        return h('span', { class: `pv-score ${mine ? 'mine' : ''}` }, mine ? 'You' : c.name.split(' (')[0], ' ', h('b', {}, player(st, c.rep).counters[c0.id]));
+        return h('span', { class: `pv-score ${mine ? 'mine' : ''}` }, mine ? t('You') : c.name.split(' (')[0], ' ', h('b', {}, player(st, c.rep).counters[c0.id]));
       })) : null,
-      h('button', { class: `btn ${cheatOpen ? 'primary' : ''}`, onclick: close(() => { cheatOpen = !cheatOpen; if (cheatOpen) tele('cheatOpened'); }) }, '📜 Sets & scores'),
+      h('button', { class: `btn ${cheatOpen ? 'primary' : ''}`, onclick: close(() => { cheatOpen = !cheatOpen; if (cheatOpen) tele('cheatOpened'); }) }, `📜 ${t('Sets & scores')}`),
       h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
-        `📖 ${theme.feedTitle}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
-      h('button', { class: 'btn', onclick: close(openRules) }, '? Rules'),
-      isSets(game) ? h('button', { class: 'btn', onclick: close(toggleSetLayout), title: 'How your sets are laid out on the table' }, setLayout() === 'vertical' ? '↔ Lay sets side by side' : '↕ Stack sets in piles') : null,
-      room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, '🚪 Leave the online game') : [
-        h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, '↻ Restart with the same options'),
-        h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, 'Change options / quit')]));
+        `📖 ${t(theme.feedTitle)}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
+      h('button', { class: 'btn', onclick: close(openRules) }, `? ${t('Rules')}`),
+      isSets(game) ? h('button', { class: 'btn', onclick: close(toggleSetLayout), title: t('How your sets are laid out on the table') }, setLayout() === 'vertical' ? `↔ ${t('Lay sets side by side')}` : `↕ ${t('Stack sets in piles')}`) : null,
+      room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, `🚪 ${t('Leave the online game')}`) : [
+        h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, `↻ ${t('Restart with the same options')}`),
+        h('button', { class: 'btn', onclick: close(() => { tele('quit'); save(true); st = null; welcome(); }) }, t('Change options / quit'))],
+      languagePicker({ inMenu: true })));
 }
 
 function topBar() {
   const H = st.hand;
-  const where = isTricks(game) && H ? `Hand ${H.number} · trick ${Math.min(13, H.tricksPlayed + 1)}` : isShedding(game) && H ? `Round ${H.number}`
-    : isSets(game) && H ? `Turn ${st.turn.number} · ${st.zones[setsCfg(game).drawZone]?.name || 'draw pile'}: ${st.zones[setsCfg(game).drawZone]?.cards.length ?? 0} left` : `Turn ${st.turn.number}`;
+  const where = isTricks(game) && H ? t('Hand {n} · trick {trick}', { n: H.number, trick: Math.min(13, H.tricksPlayed + 1) }) : isShedding(game) && H ? t('Round {n}', { n: H.number })
+    : isSets(game) && H ? t('Turn {n} · {deck}: {left} left', { n: st.turn.number, deck: st.zones[setsCfg(game).drawZone]?.name || t('draw pile'), left: st.zones[setsCfg(game).drawZone]?.cards.length ?? 0 }) : t('Turn {n}', { n: st.turn.number });
   const c0 = game.counters[0];
   const scores = c0 ? competitors(st).map((c) => {
     const mine = c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id;
-    const label = mine ? (teamOf(st, HUMAN) ? 'Your team' : 'You') : c.name.split(' (')[0];
+    const label = mine ? (teamOf(st, HUMAN) ? t('Your team') : t('You')) : c.name.split(' (')[0];
     return h('span', { class: `pv-score ${mine ? 'mine' : ''}`, title: `${c.name}: ${game.counters.map((k) => `${k.name} ${player(st, c.rep).counters[k.id]}`).join(', ')}` }, label, ' ', h('b', {}, player(st, c.rep).counters[c0.id]));
   }) : null;
   return h('header', { class: 'pv-top' },
     h('div', { class: 'pv-top-title' }, h('b', {}, game.name), h('span', { class: 'muted' }, where)),
     h('div', { class: 'pv-scores', title: c0?.name }, c0 ? h('span', { class: 'muted small' }, `${c0.name}:`) : null, scores),
     h('div', { class: 'pv-top-btns' },
-      isSets(game) ? h('button', { class: `btn small ${cheatOpen ? 'primary' : ''}`, onclick: toggleCheat, title: 'Which cards make which sets, and what they score' }, '📜 Sets') : null,
+      isSets(game) ? h('button', { class: `btn small ${cheatOpen ? 'primary' : ''}`, onclick: toggleCheat, title: t('Which cards make which sets, and what they score') }, `📜 ${t('Sets')}`) : null,
       feedButton(),
-      h('button', { class: 'btn small', onclick: openRules, title: 'Rules' }, '? Rules'),
-      h('button', { class: 'btn small', onclick: menu, title: 'Menu' }, '☰')));
+      h('button', { class: 'btn small', onclick: openRules, title: t('Rules') }, `? ${t('Rules')}`),
+      h('button', { class: 'btn small', onclick: menu, title: t('Menu') }, '☰')));
 }
 
 function opponent(p, winners) {
@@ -1796,11 +1847,11 @@ function opponent(p, winners) {
   const team = teamOf(st, p.id);
   const partner = team && isMate(p.id);
   const chips = [];
-  if (st.hand && st.dealer === p.seat && !isSets(game)) chips.push(h('span', { class: 'pv-chip' }, 'Dealer'));
-  if (isTricks(game) && st.hand) chips.push(h('span', { class: 'pv-chip' }, `Tricks ${st.hand.tricksWon[p.id] || 0}`));
-  if (isShedding(game) && n === 1 && st.status === 'playing') chips.push(h('span', { class: 'pv-chip red' }, 'Last card!'));
-  if (st.catchable?.pid === p.id) chips.push(h('span', { class: 'pv-chip red' }, `didn't say "${st.catchable.label}"`));
-  if (winners.includes(p.id)) chips.push(h('span', { class: 'pv-chip gold' }, 'Winner'));
+  if (st.hand && st.dealer === p.seat && !isSets(game)) chips.push(h('span', { class: 'pv-chip' }, t('Dealer')));
+  if (isTricks(game) && st.hand) chips.push(h('span', { class: 'pv-chip' }, t('Tricks {n}', { n: st.hand.tricksWon[p.id] || 0 })));
+  if (isShedding(game) && n === 1 && st.status === 'playing') chips.push(h('span', { class: 'pv-chip red' }, t('Last card!')));
+  if (st.catchable?.pid === p.id) chips.push(h('span', { class: 'pv-chip red' }, t('didn\'t say "{what}"', { what: st.catchable.label })));
+  if (winners.includes(p.id)) chips.push(h('span', { class: 'pv-chip gold' }, t('Winner')));
   const fan = Math.min(n, 10);
   // Set collection: no emoji face; a spirit game shows the player's spirit
   // card instead, and points (Night sets are secret) only once the game ends.
@@ -1810,17 +1861,17 @@ function opponent(p, winners) {
   const face = pw ? h('span', { class: 'pv-opp-face' }, defChip(spiritDef(game, pw)))
     : sets ? (usesHoods(game) ? h('span', { class: 'pv-opp-face' }, hoodChip(game, p.seat)) : null) : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
   const said = bubbles[p.id] || '';
-  const last = sets ? { role: 'button', tabindex: '0', title: `${p.name}'s last turn`, 'aria-label': `Show ${p.name}'s last turn`,
+  const last = sets ? { role: 'button', tabindex: '0', title: t("{who}'s last turn", { who: p.name }), 'aria-label': t("Show {who}'s last turn", { who: p.name }),
     onclick: () => lastMove(p.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); lastMove(p.id); } } } : {};
   return h('div', { class: `pv-opp ${active ? 'turn' : ''} ${thinking === p.id ? 'thinking' : ''} ${partner ? 'partner' : ''}` },
     h('div', { class: `pv-opp-head ${sets ? 'pv-opp-last' : ''}`, ...last },
       face,
       h('div', { class: 'pv-opp-id' },
-        h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ' (partner)') : null,
+        h('div', { class: 'pv-opp-name' }, roomPresence(p.id), p.name, partner ? h('span', { class: 'muted small' }, ` (${t('partner')})`) : null,
           sets && thinking === p.id ? h('span', { class: 'pv-dots' }, h('span'), h('span'), h('span')) : null),
         pw ? h('button', { class: 'pv-opp-spirit small', title: `${pw.name}: ${pw.text}`, onclick: (e) => { e.stopPropagation(); showSpirits(p.id); } }, pw.name) : spiritChip(p.id),
         game.counters.length && (!sets || st.status !== 'playing') ? h('div', { class: 'pv-opp-score small' }, game.counters.map((c) => `${c.name} ${p.counters[c.id]}`).join(' · ')) : null),
-      h('div', { class: 'pv-opp-hand', title: `${n} card${n === 1 ? '' : 's'} in hand` },
+      h('div', { class: 'pv-opp-hand', title: tn(n, '{n} card in hand', '{n} cards in hand') },
         Array.from({ length: fan }, (_, i) => h('span', {
           class: `pv-mini ${game.cardBack.thumb ? 'thumb' : game.cardBack.image ? 'art' : ''}`,
           style: game.cardBack.thumb ? { '--i': i, '--n': fan, ...thumbStyle(game.cardBack) }
@@ -1862,7 +1913,6 @@ const thumbStyle = (o) => (o?.thumb ? { '--thumb': `url("${absUrl(o.thumb)}")`, 
 function spiritChip(pid, { icon = true } = {}) {
   const pw = st && playerPower(game, st, pid);
   if (!pw) return null;
-  const who = pid === HUMAN ? 'Your power' : `${player(st, pid).name}'s power`;
   return h('button', {
     class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
     onclick: (e) => { e.stopPropagation(); showSpirits(pid); },
@@ -1873,7 +1923,7 @@ function spiritChip(pid, { icon = true } = {}) {
 // card back when you have no spirit.
 function myFace() {
   const pw = st && playerPower(game, st, HUMAN);
-  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': `Your spirit: ${pw.name}`, onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(spiritDef(game, pw)));
+  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': t('Your spirit: {spirit}', { spirit: pw.name }), onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(spiritDef(game, pw)));
   const b = game.cardBack || {};
   return h('span', { class: 'pv-opp-face pv-me-face' }, b.thumb ? hoodChip(game, player(st, HUMAN).seat) : h('span', { class: 'pv-chipcard', style: { background: b.color || '#2d4f7c' } }));
 }
@@ -1892,17 +1942,17 @@ function showSpirits(first = HUMAN, starting = false) {
     h('div', { class: 'pv-res-hero', style: { '--spirit': sc?.color || '#c9a227', '--art': sc?.image ? `url("${absUrl(sc.image)}")` : 'none' } },
       sc ? cardFace(sc, { size: 96, extraClass: 'pv-res-card' }) : null,
       h('div', { class: 'pv-res-head' },
-        h('div', { class: 'pv-res-meta' }, starting ? 'This game uses spirit powers' : 'Spirit power'),
-        h('div', { class: 'pv-res-title' }, mine ? `You are the ${pw.name}` : `${player(st, first).name} is the ${pw.name}`),
+        h('div', { class: 'pv-res-meta' }, starting ? t('This game uses spirit powers') : t('Spirit power')),
+        h('div', { class: 'pv-res-title' }, mine ? t('You are the {spirit}', { spirit: pw.name }) : t('{who} is the {spirit}', { who: player(st, first).name, spirit: pw.name })),
         h('p', { class: 'pv-spirit-power' }, pw.text))),
     others.length ? h('div', { class: 'pv-spirit-others' },
-      h('div', { class: 'pv-spirit-others-title' }, mine ? 'Your rivals' : 'The other spirits'),
+      h('div', { class: 'pv-spirit-others-title' }, mine ? t('Your rivals') : t('The other spirits')),
       others.map(({ id, pw: o }) => h('button', {
-        class: `pv-spirit-other ${id === HUMAN ? 'mine' : ''}`, title: 'Show this spirit',
+        class: `pv-spirit-other ${id === HUMAN ? 'mine' : ''}`, title: t('Show this spirit'),
         onclick: (e) => { e.currentTarget.closest('.modal-overlay')?.remove(); showSpirits(id, starting); },
-      }, defChip(cardOf(o)), h('span', {}, h('b', {}, id === HUMAN ? 'You' : player(st, id).name), h('small', {}, o.name)), h('span', { class: 'pv-spirit-other-text' }, o.text)))) : null,
-    h('p', { class: 'pv-spirit-foot' }, 'Each spirit changes the rules for its own sets. Tap a spirit by any name during the game to see it again.'));
-  const dlg = modal(starting ? 'Your spirit' : 'Spirit powers', body, [{ label: starting ? 'Start playing ▶' : 'Back to the game', kind: 'primary' }]);
+      }, defChip(cardOf(o)), h('span', {}, h('b', {}, id === HUMAN ? t('You') : player(st, id).name), h('small', {}, o.name)), h('span', { class: 'pv-spirit-other-text' }, o.text)))) : null,
+    h('p', { class: 'pv-spirit-foot' }, t('Each spirit changes the rules for its own sets. Tap a spirit by any name during the game to see it again.')));
+  const dlg = modal(starting ? t('Your spirit') : t('Spirit powers'), body, [{ label: starting ? `${t('Start playing')} ▶` : t('Back to the game'), kind: 'primary' }]);
   dlg.el.classList.add('pv-modal', 'pv-results-modal', 'pv-spirit-modal');
 }
 
@@ -1910,9 +1960,9 @@ function showSpirits(first = HUMAN, starting = false) {
 function spiritsSection() {
   if (!st?.powers) return null;
   const list = setsCfg(game).powers?.list || [];
-  const holder = (id) => st.players.filter((x) => st.powers[x.id] === id).map((x) => (x.id === HUMAN ? 'you' : x.name));
-  return [h('h4', {}, 'Spirit powers'),
-    h('p', { class: 'small muted' }, 'Each player is a spirit with a power over their own sets. To take a set from another player you use your own power.'),
+  const holder = (id) => st.players.filter((x) => st.powers[x.id] === id).map((x) => (x.id === HUMAN ? t('you') : x.name));
+  return [h('h4', {}, t('Spirit powers')),
+    h('p', { class: 'small muted' }, t('Each player is a spirit with a power over their own sets. To take a set from another player you use your own power.')),
     h('div', { class: 'pv-spirit-list' }, list.map((pw) => {
       const who = holder(pw.id);
       return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, defChip(spiritDef(game, pw)),
@@ -1938,7 +1988,7 @@ function pickedInfo(d) {
   return h('div', { class: 'pv-picked' },
     defChip(d),
     h('b', {}, d.name),
-    v != null ? h('span', { class: 'pv-chip gold' }, /^(same|wild|copy|match)$/i.test(String(v)) ? 'wild' : `value ${v}`) : null,
+    v != null ? h('span', { class: 'pv-chip gold' }, /^(same|wild|copy|match)$/i.test(String(v)) ? t('wild') : t('value {n}', { n: v })) : null,
     d.rules ? h('span', {}, d.rules) : null);
 }
 
@@ -1960,21 +2010,21 @@ function tipAbout(el, d) {
   render();
 }
 // The tip without the card's name in front (the panel's heading names it).
-const unnamed = (t) => (t ? t.replace(/^[^:]{1,40}: /, '').replace(/^./, (c) => c.toUpperCase()) : t);
+const unnamed = (s) => (s ? s.replace(/^[^:]{1,40}: /, '').replace(/^./, (c) => c.toUpperCase()) : s);
 function coachFor(context, lm, tip) {
-  const more = (d) => ({ label: 'More about it', onclick: () => showCardInfo(d) });
+  const more = (d) => ({ label: t('More about it'), onclick: () => showCardInfo(d) });
   if (sel && st.cards[sel] && myTurn()) {
     const d = cardDef(game, st, sel);
-    return { at: `.pv-hand [data-card="${sel}"]`, card: d, text: unnamed(context), buttons: [{ label: 'Put it back', onclick: () => { sel = null; render(); } }, more(d)] };
+    return { at: `.pv-hand [data-card="${sel}"]`, card: d, text: unnamed(context), buttons: [{ label: t('Put it back'), onclick: () => { sel = null; render(); } }, more(d)] };
   }
   if (selMarket && myTurn()) {
     const seen = isVisibleTo(game, st, selMarket, HUMAN);
     const d = seen ? cardDef(game, st, selMarket) : null;
     // (Above the piles: the arrows to where it can go run down from them.)
-    return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : 'A face-down card', text: unnamed(context), buttons: [{ label: 'Leave it', onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
+    return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : t('A face-down card'), text: unnamed(context), buttons: [{ label: t('Leave it'), onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
   }
-  if (myTurn() && lm?.options && (lm.placing || lm.retiring) && context) return { at: '.pv-turnbar', title: lm.retiring ? 'Move a set' : 'Place your cards', text: context };
-  if (helpOpen && myTurn() && lm?.options && tip) return { at: '.pv-turnbar .pv-whose', title: 'What you can do', text: tip, buttons: [{ label: 'Got it', onclick: () => { helpOpen = false; render(); } }] };
+  if (myTurn() && lm?.options && (lm.placing || lm.retiring) && context) return { at: '.pv-turnbar', title: lm.retiring ? t('Move a set') : t('Place your cards'), text: context };
+  if (helpOpen && myTurn() && lm?.options && tip) return { at: '.pv-turnbar .pv-whose', title: t('What you can do'), text: tip, buttons: [{ label: t('Got it'), onclick: () => { helpOpen = false; render(); } }] };
   return null;
 }
 function coachPanel() {
@@ -1982,18 +2032,18 @@ function coachPanel() {
   if (!spec && cardTip) {
     const c = st.cards[cardTip.uid];
     const d = c && isVisibleTo(game, st, cardTip.uid, HUMAN) ? cardDef(game, st, cardTip.uid) : null;
-    if (d) spec = { at: `.pv [data-card="${cardTip.uid}"]`, card: d, buttons: [{ label: 'More about it', onclick: () => { cardTip = null; render(); showCardInfo(d); } }], closable: true };
+    if (d) spec = { at: `.pv [data-card="${cardTip.uid}"]`, card: d, buttons: [{ label: t('More about it'), onclick: () => { cardTip = null; render(); showCardInfo(d); } }], closable: true };
     else cardTip = null;
   }
   if (!spec) return null;
   const d = spec.card;
   const v = d?.stats?.[setsCfg(game)?.valueStat || 'value'];
-  const close = spec.closable ? h('button', { class: 'pv-coach-x', title: 'Close', 'aria-label': 'Close', onclick: () => { cardTip = null; render(); } }, '✕') : null;
+  const close = spec.closable ? h('button', { class: 'pv-coach-x', title: t('Close'), 'aria-label': t('Close'), onclick: () => { cardTip = null; render(); } }, '✕') : null;
   const panel = h('div', { class: 'pv-coach', role: 'dialog', 'aria-live': 'polite', dataset: { at: spec.at, side: spec.side || '' } },
     h('div', { class: 'pv-coach-head' },
       d ? defChip(d) : null,
       h('b', {}, spec.title || d?.name || ''),
-      d && v != null ? h('span', { class: 'pv-chip gold' }, /^(same|wild|copy|match)$/i.test(String(v)) ? 'wild' : `value ${v}`) : null,
+      d && v != null ? h('span', { class: 'pv-chip gold' }, /^(same|wild|copy|match)$/i.test(String(v)) ? t('wild') : t('value {n}', { n: v })) : null,
       close),
     d?.rules ? h('p', { class: 'pv-coach-rules' }, d.rules) : null,
     spec.text ? h('p', { class: 'pv-coach-text' }, spec.text) : null,
@@ -2035,38 +2085,38 @@ function showCardInfo(d) {
   const wildWord = (v) => /^(same|wild|copy|match)$/i.test(String(v));
   // (A set collection game says it in words; other games list the card's stats.)
   const stats = facts ? [] : Object.entries(d.stats || {});
-  const B = (t) => h('b', {}, t);
+  const B = (s) => h('b', {}, s);
   const dlg = modal(d.name, h('div', { class: 'pv-cardinfo' },
     h('div', { class: 'pv-cardinfo-art' },
       h('div', { class: 'pv-cardinfo-card' }, cardFace(d)),
       facts ? factsSetArt(game, facts, 'pv-cardinfo-set') : null),
     h('div', { class: 'pv-cardinfo-text' },
-      facts?.value ? h('p', { class: 'pv-cardinfo-value' }, h('span', { class: 'pv-chip gold' }, facts.wild ? 'Wild' : `Value ${facts.value.replace(/^worth /, '')}`),
-        facts.wild ? ' worth as much as the best other card in its set' : null) : null,
-      stats.length ? h('p', { class: 'pv-cardinfo-stats' }, stats.map(([k, v]) => h('span', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `, B(wildWord(v) ? 'wild (worth the best card it is with)' : String(v))))) : null,
+      facts?.value ? h('p', { class: 'pv-cardinfo-value' }, h('span', { class: 'pv-chip gold' }, facts.wild ? t('Wild') : t('Value {n}', { n: facts.points ?? facts.value.replace(/^\D+/, '') })),
+        facts.wild ? ` ${t('worth as much as the best other card in its set')}` : null) : null,
+      stats.length ? h('p', { class: 'pv-cardinfo-stats' }, stats.map(([k, v]) => h('span', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `, B(wildWord(v) ? t('wild (worth the best card it is with)') : String(v))))) : null,
       facts?.sets.length ? [
-        h('h4', {}, facts.sets.length > 1 ? 'Sets it is in' : 'The set it makes'),
+        h('h4', {}, facts.sets.length > 1 ? t('Sets it is in') : t('The set it makes')),
         h('ul', { class: 'pv-cardinfo-sets' }, facts.sets.map((x) => h('li', {}, B(`${x.cb.label}`), h('span', {}, x.parts.join(' + ')),
-          x.pts && !x.alts && !x.varies ? h('small', {}, `${x.pts} points`) : null))),
+          x.pts && !x.alts && !x.varies ? h('small', {}, tn(x.pts, '{n} point', '{n} points')) : null))),
       ] : null,
       facts?.range ? h('p', { class: 'pv-cardinfo-range' }, `${facts.range[0]}; ${facts.range[1]}.`) : null,
       facts?.sets.length ? (() => {
         // The points above are a set's own; say which zones multiply them.
         const extra = (setsCfg(game).zones || []).filter((z) => Number(z.multiplier) > 1 && zoneDef(game, z.zone))
-          .map((z) => `${[theme?.symbols?.[z.zone], zoneDef(game, z.zone).name.replace(/ sets?$/i, '')].filter(Boolean).join(' ')} sets score ×${Number(z.multiplier)}`);
-        return extra.length ? h('p', { class: 'pv-cardinfo-note' }, `Points for one set; ${extra.join(', ')}.`) : null;
+          .map((z) => t('{zone} sets score ×{n}', { zone: [theme?.symbols?.[z.zone], dayWord(game, z.zone)].filter(Boolean).join(' '), n: Number(z.multiplier) }));
+        return extra.length ? h('p', { class: 'pv-cardinfo-note' }, t('Points for one set; {notes}.', { notes: extra.join(', ') })) : null;
       })() : null,
       !facts?.sets.length && d.rules ? h('p', { class: 'pv-cardinfo-rules' }, d.rules) : null,
-      d.description && !/^Value \d+$/.test(d.description) && !(facts && /^(value|wild|worth)\b/i.test(d.description)) ? h('p', { class: 'muted' }, d.description) : null)),
-  [{ label: 'Close', kind: 'primary' }]);
+      d.description && !d.valueOnly && !/^Value \d+$/.test(d.description) && !(facts && /^(value|wild|worth)\b/i.test(d.description)) ? h('p', { class: 'muted' }, d.description) : null)),
+  [{ label: t('Close'), kind: 'primary' }]);
   dlg.el.classList.add('pv-modal', 'pv-cardinfo-modal');
 }
 const infoOnClick = (el, d) => {
   el.addEventListener('click', (e) => {
-    const t = e.currentTarget;
-    if (e.defaultPrevented || t.closest('.pv-target') || t.classList.contains('pv-drawable')) return; // a click that does something else
+    const el2 = e.currentTarget;
+    if (e.defaultPrevented || el2.closest('.pv-target') || el2.classList.contains('pv-drawable')) return; // a click that does something else
     e.stopPropagation();
-    tipAbout(t, d);
+    tipAbout(el2, d);
   });
   el.classList.add('pv-info');
   return el;
@@ -2105,7 +2155,7 @@ function trickGroups(zid, { compact = false } = {}) {
       el.classList.add('pv-stackable', 'pv-draggable');
       el.addEventListener('pointerdown', (e) => startPress(e, u, 'day', el));
       if (stackSel.includes(u)) el.classList.add('pv-stack-pick');
-      el.title = `${cardText(d)}\n${stackSel.includes(u) ? 'Tap to leave it out of the stack' : 'Tap to add it to a stack, or drag it onto a set'}`;
+      el.title = `${cardText(d)}\n${stackSel.includes(u) ? t('Tap to leave it out of the stack') : t('Tap to add it to a stack, or drag it onto a set')}`;
       el.addEventListener('click', (e) => { e.stopPropagation(); stackSel = stackSel.includes(u) ? stackSel.filter((x) => x !== u) : [...stackSel, u]; sel = null; selMarket = null; render(); });
       return el;
     }
@@ -2134,24 +2184,25 @@ function trickGroups(zid, { compact = false } = {}) {
     return flat ? `${(all - flat) / m} ×${m} +${flat} = ${all}` : `${t.points} ×${m} = ${all}`;
   };
   const vertical = !compact && setLayout() === 'vertical';
+  const tl = t; // (t is a set below)
   return h('div', { class: `pv-sets ${compact ? 'compact' : ''} ${vertical ? 'vertical' : ''}` },
     r.tricks.map((t) => {
       const o = stackOpts.find((x) => x.cards.length === t.cards.length && x.cards.every((u) => t.cards.includes(u)));
       const open = !t.stacked && canStackHere;
       const gi = t.stacked ? r.stacks.indexOf(t) : -1;
-      return h('div', { class: `pv-tg ${t.stacked ? 'stacked' : ''} ${open ? 'open' : ''}`, dataset: { ...(gi >= 0 && own ? { group: gi } : {}), n: t.cards.length }, title: t.stacked ? 'Stacked: safe, and it always scores as this set' : open ? 'Not stacked: other players can use these cards' : '' },
+      return h('div', { class: `pv-tg ${t.stacked ? 'stacked' : ''} ${open ? 'open' : ''}`, dataset: { ...(gi >= 0 && own ? { group: gi } : {}), n: t.cards.length }, title: t.stacked ? tl('Stacked: safe, and it always scores as this set') : open ? tl('Not stacked: other players can use these cards') : '' },
         h('div', { class: 'pv-tg-cards' }, (vertical || compact ? keyCardLast(t) : t.cards).map((u, k) => { const el = card(u); el.style.setProperty('--k', k); return el; })),
         h('div', { class: 'pv-tg-label' }, `${t.stacked ? '🔒 ' : ''}${t.label} `,
-          h('span', { class: 'pv-tg-calc' }, pts(t)), h('span', { class: 'pv-tg-total' }, String(Math.round(t.points * m * 100) / 100)), open && !o ? ' · not stacked' : ''),
-        o ? h('button', { class: 'btn small pv-stack-btn', onclick: (e) => { e.stopPropagation(); act(o.action); }, title: o.label }, '🔒 Stack') : null);
+          h('span', { class: 'pv-tg-calc' }, pts(t)), h('span', { class: 'pv-tg-total' }, String(Math.round(t.points * m * 100) / 100)), open && !o ? ` · ${tl('not stacked')}` : ''),
+        o ? h('button', { class: 'btn small pv-stack-btn', onclick: (e) => { e.stopPropagation(); act(o.action); }, title: optLabel(o) }, `🔒 ${tl('Stack')}`) : null);
     }),
     r.loose.length ? h('div', { class: `pv-tg loose ${cfg?.secret || walled ? '' : 'risk'}` }, h('div', { class: 'pv-tg-cards' }, r.loose.map(card)),
-      h('div', { class: 'pv-tg-label' }, cfg?.secret ? 'not in a set yet' : walled ? 'lone - safe, but not scoring' : own ? 'lone - others can use these' : 'lone')) : null,
-    !z.cards.length && !dayDrop ? h('div', { class: 'pv-empty' }, compact ? '-' : 'empty') : null,
-    dayDrop ? h('div', { class: 'pv-day-drop', dataset: { dayDrop: zid }, title: 'Drop a card here to add it to your Day sets: they sort themselves into the best sets' },
-      h('b', {}, 'Drop here'), h('small', {}, 'your sets sort themselves')) : null,
+      h('div', { class: 'pv-tg-label' }, cfg?.secret ? t('not in a set yet') : walled ? t('lone - safe, but not scoring') : own ? t('lone - others can use these') : t('lone'))) : null,
+    !z.cards.length && !dayDrop ? h('div', { class: 'pv-empty' }, compact ? '-' : t('empty')) : null,
+    dayDrop ? h('div', { class: 'pv-day-drop', dataset: { dayDrop: zid }, title: t('Drop a card here to add it to your {zone}: they sort themselves into the best sets', { zone: zoneDef(game, z.defId)?.name }) },
+      h('b', {}, t('Drop here')), h('small', {}, t('your sets sort themselves'))) : null,
     choosing && stackSel.length ? stackChooser() : null,
-    choosing && !stackSel.length && r.lone.length + r.stacks.length > 1 ? h('div', { class: 'pv-stack-help' }, 'Tap lone cards to choose a set to stack, or drag a card onto a set to swap it in.') : null);
+    choosing && !stackSel.length && r.lone.length + r.stacks.length > 1 ? h('div', { class: 'pv-stack-help' }, t('Tap lone cards to choose a set to stack, or drag a card onto a set to swap it in.')) : null);
 }
 
 // Sets as vertical piles (each card's name showing above the next) or side by
@@ -2180,9 +2231,9 @@ function stackChooser() {
   const m = matchGroup(setsCompiled(game, st, st.cards[stackSel[0]]?.zone), stackSel.map((u) => st.cards[u].defId));
   const names = stackSel.map(cname).join(' + ');
   return h('div', { class: 'pv-stack-chooser' },
-    h('span', {}, names, ': ', m ? h('b', {}, m.label) : h('i', {}, 'not a set (yet)')),
-    m ? h('button', { class: 'btn small primary', onclick: (e) => { e.stopPropagation(); act({ type: 'stack', cards: stackSel.slice() }); } }, `🔒 Stack the ${m.label}`) : null,
-    h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); stackSel = []; render(); } }, 'Clear'));
+    h('span', {}, names, ': ', m ? h('b', {}, m.label) : h('i', {}, t('not a set (yet)'))),
+    m ? h('button', { class: 'btn small primary', onclick: (e) => { e.stopPropagation(); act({ type: 'stack', cards: stackSel.slice() }); } }, `🔒 ${t('Stack the {set}', { set: m.label })}`) : null,
+    h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); stackSel = []; render(); } }, t('Clear')));
 }
 
 // Every trick the human can take from this player right now: obvious buttons.
@@ -2199,8 +2250,8 @@ function stealButtons(p) {
     return true;
   }).sort((a, b) => b.gain - a.gain || a.cards.length - b.cards.length).slice(0, 2);
   return h('div', { class: 'pv-steals' }, uniq.map((o) => h('button', {
-    class: 'btn small pv-steal-btn', title: o.label, onclick: () => act(o.action),
-  }, `🗡 Take their ${o.combo || 'set'} with `, h('span', { class: 'pv-steal-cards' }, o.cards.map(chipCard)), ` +${o.gain}${o.cards.length > 1 ? ` · ${o.cards.length} actions` : ''}`)));
+    class: 'btn small pv-steal-btn', title: optLabel(o), onclick: () => act(o.action),
+  }, `🗡 ${o.combo ? t('Take their {set} with', { set: t(o.combo) }) : t('Take their set with')} `, h('span', { class: 'pv-steal-cards' }, o.cards.map(chipCard)), ` +${o.gain}${o.cards.length > 1 ? ` · ${tn(o.cards.length, '{n} action', '{n} actions')}` : ''}`)));
 }
 
 function oppSets(p) {
@@ -2210,14 +2261,14 @@ function oppSets(p) {
     const name = zoneDef(game, z.zone).name;
     if (z.secret && !st.revealed) {
       const n = st.zones[zid].cards.length;
-      return h('div', { class: `pv-opp-zone pv-zone-def-${z.zone}` }, h('span', { class: 'pv-zone-label' }, `${name}: ${n} card${n === 1 ? '' : 's'} face down`));
+      return h('div', { class: `pv-opp-zone pv-zone-def-${z.zone}` }, h('span', { class: 'pv-zone-label' }, tn(n, '{zone}: {n} card face down', '{zone}: {n} cards face down', { zone: name })));
     }
     const o = opts.find((x) => x.to === zid);
     return h('div', {
-      class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''}`, title: o ? o.label : '', dataset: { zone: zid },
+      class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''}`, title: o ? optLabel(o) : '', dataset: { zone: zid },
       onclick: o ? () => act(o.action) : null,
-    }, h('span', { class: 'pv-zone-label' }, h('b', {}, name), ` ×${Number(z.multiplier) || 1} · ${zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1)} pts`,
-      o ? h('b', { class: 'pv-target-hint' }, ` ← ${o.label}`) : null), trickGroups(zid, { compact: true }));
+    }, h('span', { class: 'pv-zone-label' }, h('b', {}, name), ` ×${Number(z.multiplier) || 1} · ${tn(zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1), '{n} pt', '{n} pts')}`,
+      o ? h('b', { class: 'pv-target-hint' }, ` ← ${optLabel(o)}`) : null), trickGroups(zid, { compact: true }));
   }));
 }
 
@@ -2228,9 +2279,9 @@ function mySets() {
     const o = opts.find((x) => x.kind === 'play' && x.to === zid);
     const def = zoneDef(game, z.zone);
     const points = zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1);
-    return h('div', { class: `pv-my-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''} ${o?.gain > 0 ? 'scores' : ''}`, dataset: { zone: zid }, onclick: o ? () => act(o.action) : null, title: o ? o.label : '' },
-      h('div', { class: 'pv-zone-label' }, h('b', {}, def.name), ` ×${Number(z.multiplier) || 1}`, h('span', { class: 'pv-zone-desc' }, def.faceUp === false ? ' · face down, secret until the end' : ' · face up'), ` · ${points} pts`,
-        o ? h('b', { class: 'pv-target-hint' }, o.gain > 0 ? ` ← tap to play: +${o.gain}` : ' ← tap to play here') : null),
+    return h('div', { class: `pv-my-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''} ${o?.gain > 0 ? 'scores' : ''}`, dataset: { zone: zid }, onclick: o ? () => act(o.action) : null, title: o ? optLabel(o) : '' },
+      h('div', { class: 'pv-zone-label' }, h('b', {}, def.name), ` ×${Number(z.multiplier) || 1}`, h('span', { class: 'pv-zone-desc' }, ` · ${def.faceUp === false ? t('face down, secret until the end') : t('face up')}`), ` · ${tn(points, '{n} pt', '{n} pts')}`,
+        o ? h('b', { class: 'pv-target-hint' }, o.gain > 0 ? ` ← ${t('tap to play: +{n}', { n: o.gain })}` : ` ← ${t('tap to play here')}`) : null),
       trickGroups(zid));
   }));
 }
@@ -2252,15 +2303,15 @@ function zoneView(zid) {
   if (trickZone) {
     const who = Object.fromEntries(H.trick.map((t) => [t.card, t.pid]));
     body = z.cards.length
-      ? z.cards.map((u) => h('div', { class: `pv-trick-play ${st.pending?.type === 'trick' && st.pending.winningCard === u ? 'win' : ''}` }, cardEl(u), h('span', {}, who[u] === HUMAN ? 'You' : player(st, who[u])?.name)))
-      : h('div', { class: 'pv-empty' }, st.status === 'playing' ? `${activePlayer(st).id === HUMAN ? 'You lead' : activePlayer(st).name + ' leads'}` : '');
+      ? z.cards.map((u) => h('div', { class: `pv-trick-play ${st.pending?.type === 'trick' && st.pending.winningCard === u ? 'win' : ''}` }, cardEl(u), h('span', {}, who[u] === HUMAN ? t('You') : player(st, who[u])?.name)))
+      : h('div', { class: 'pv-empty' }, st.status === 'playing' ? (activePlayer(st).id === HUMAN ? t('You lead') : t('{who} leads', { who: activePlayer(st).name })) : '');
   } else if (def.layout === 'stack') {
     const top = z.cards[z.cards.length - 1];
     const canDraw = (drawPile && lm?.canDraw) || (!isAutomated(game) && myTurn() && top);
     const el = top ? cardEl(top) : h('div', { class: 'card empty-slot' });
     if (canDraw && top) {
       el.classList.add('pv-drawable');
-      el.title = lm?.takeCount ? `Take ${lm.takeCount} cards` : 'Draw a card';
+      el.title = lm?.takeCount ? tn(lm.takeCount, 'Take {n} card', 'Take {n} cards') : t('Draw a card');
       el.addEventListener('click', () => (isAutomated(game) ? act({ type: 'draw' }) : act({ type: 'draw', from: zid })));
     }
     // A power that sees the top of the deck (Foresight Spirit): take it like a face-up card.
@@ -2268,17 +2319,17 @@ function zoneView(zid) {
     if (reserve) {
       el.dataset.card = top;
       el.classList.add('pv-drawable', 'pv-draggable', 'pv-reserve');
-      el.title = `${cname(top)} (top of the deck - only you can see it): ${dragHint(top, 'market')}`;
+      el.title = t('{card} (top of the deck - only you can see it): {hint}', { card: cname(top), hint: dragHint(top, 'market') });
       if (selMarket === top) el.classList.add('picked');
       el.addEventListener('click', () => { selMarket = selMarket === top ? null : top; sel = null; stackSel = []; render(); });
       el.addEventListener('pointerdown', (e) => startPress(e, top, 'market', el));
     } else if (drawPile && top && isSets(game) && isVisibleTo(game, st, top, HUMAN)) {
       el.classList.add('pv-reserve');
-      el.title = `${cname(top)}: the top of the deck (only you can see it)`;
+      el.title = t('{card}: the top of the deck (only you can see it)', { card: cname(top) });
     }
-    body = h('div', { class: 'pv-pile', style: { '--depth': Math.min(6, Math.ceil(z.cards.length / 8)) }, title: `${z.name}: ${z.cards.length} card${z.cards.length === 1 ? '' : 's'}` }, el,
-      isSets(game) && drawPile ? h('span', { class: 'pv-pile-count' }, h('b', {}, z.cards.length), h('small', {}, z.cards.length === 1 ? 'card left' : 'cards left')) : null,
-      discard ? h('span', { class: 'pv-pile-count pale' }, h('b', {}, z.cards.length), h('small', {}, 'discarded')) : null);
+    body = h('div', { class: 'pv-pile', style: { '--depth': Math.min(6, Math.ceil(z.cards.length / 8)) }, title: tn(z.cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: z.name }) }, el,
+      isSets(game) && drawPile ? h('span', { class: 'pv-pile-count' }, h('b', {}, z.cards.length), h('small', {}, tn(z.cards.length, 'card left', 'cards left'))) : null,
+      discard ? h('span', { class: 'pv-pile-count pale' }, h('b', {}, z.cards.length), h('small', {}, t('discarded'))) : null);
   } else if (market) {
     const swaps = selOptions().filter((o) => o.kind === 'swap');
     const takes = !sel && lm?.options && !lm.discarding ? lm.options.filter((o) => o.kind === 'take') : [];
@@ -2287,7 +2338,7 @@ function zoneView(zid) {
     body = z.cards.map((u) => {
       const el = cardEl(u);
       const o = swaps.find((x) => x.with === u);
-      const t = takes.filter((x) => x.with === u);
+      const tk = takes.filter((x) => x.with === u);
       const cover = covers.find((x) => x.onto === u);
       el.dataset.card = u;
       const under = underOf(u);
@@ -2295,41 +2346,41 @@ function zoneView(zid) {
         // Discards on top of it: a pile, with the cards under it named.
         el.classList.add('pv-covered');
         el.style.setProperty('--under', Math.min(3, under.length));
-        el.append(h('span', { class: 'pv-under', title: `Under it: ${under.map(cname).join(', ')}` }, h('b', {}, `+${under.length}`), h('small', {}, 'under')));
+        el.append(h('span', { class: 'pv-under', title: t('Under it: {cards}', { cards: under.map(cname).join(', ') }) }, h('b', {}, `+${under.length}`), h('small', {}, t('under'))));
       }
-      const pileNote = under.length ? `\nUnder it: ${under.map(cname).join(', ')}${S.marketDiscard === 'reveal' ? ' (the top one is uncovered when it is taken)' : ' (taken with it)'}` : '';
-      if (cover) { el.classList.add('pv-drawable', 'pv-drop'); el.title = `Discard your ${cname(sel)} on top of ${cname(u)}${pileNote}`; el.addEventListener('click', () => act(cover.action)); }
-      else if (o) { el.classList.add('pv-drawable'); el.title = `Swap your ${cname(sel)} for ${cname(u)}`; el.addEventListener('click', () => act(o.action)); }
-      else if (t.length) {
+      const pileNote = under.length ? `\n${S.marketDiscard === 'reveal' ? t('Under it: {cards} (the top one is uncovered when it is taken)', { cards: under.map(cname).join(', ') }) : t('Under it: {cards} (taken with it)', { cards: under.map(cname).join(', ') })}` : '';
+      if (cover) { el.classList.add('pv-drawable', 'pv-drop'); el.title = `${t('Discard your {card} on top of {onto}', { card: cname(sel), onto: cname(u) })}${pileNote}`; el.addEventListener('click', () => act(cover.action)); }
+      else if (o) { el.classList.add('pv-drawable'); el.title = t('Swap your {card} for {with}', { card: cname(sel), with: cname(u) }); el.addEventListener('click', () => act(o.action)); }
+      else if (tk.length) {
         el.classList.add('pv-drawable', 'pv-draggable');
-        el.title = isVisibleTo(game, st, u, HUMAN) ? `${cname(u)}: ${dragHint(u, 'market')}${pileNote}` : `A face-down card (turned up later in the first round): take it blind. ${dragHint(u, 'market')}`;
+        el.title = isVisibleTo(game, st, u, HUMAN) ? `${cname(u)}: ${dragHint(u, 'market')}${pileNote}` : `${t('A face-down card (turned up later in the first round): take it blind.')} ${dragHint(u, 'market')}`;
         if (selMarket === u) el.classList.add('picked');
         el.addEventListener('click', () => { selMarket = selMarket === u ? null : u; sel = null; stackSel = []; render(); });
         el.addEventListener('pointerdown', (e) => startPress(e, u, 'market', el));
       }
-      else if (myTurn() && swaps.length) el.title = 'To swap: tap a card in your hand, then tap this card';
+      else if (myTurn() && swaps.length) el.title = t('To swap: tap a card in your hand, then tap this card');
       else if (pileNote) el.title = `${cname(u)}${pileNote}`;
       if (!under.length) return el;
       // The cards under it pop up behind it (names and scores showing) on
       // mouse-over, or while it is tapped.
       const wrap = coveredPile(el, under, fanned === u || selMarket === u);
-      if (!cover && !o && !t.length) wrap.addEventListener('click', (e) => { e.stopPropagation(); fanned = fanned === u ? null : u; render(); });
+      if (!cover && !o && !tk.length) wrap.addEventListener('click', (e) => { e.stopPropagation(); fanned = fanned === u ? null : u; render(); });
       return wrap;
     });
     // Cards taken from under a face-up card, still to be placed: in its slot.
     const P = placing();
     if (P) body.splice(Math.min(P.index ?? body.length, body.length), 0, placingPile(P));
-    if (!body.length) body = h('div', { class: 'pv-empty' }, 'empty');
+    if (!body.length) body = h('div', { class: 'pv-empty' }, t('empty'));
   } else {
-    body = z.cards.length ? z.cards.map(cardEl) : h('div', { class: 'pv-empty' }, 'empty');
+    body = z.cards.length ? z.cards.map(cardEl) : h('div', { class: 'pv-empty' }, t('empty'));
   }
   const role = isSets(game) ? (drawPile ? 'pv-role-draw' : market ? 'pv-role-market' : discard ? 'pv-role-discard' : '') : '';
   const label = isSets(game) && (drawPile || market || discard) ? null : h('div', { class: 'pv-zone-label' }, z.name, def.layout === 'stack' ? h('span', { class: 'pv-count' }, z.cards.length) : null);
   const extra = isShedding(game) && H && zid === automation(game).shedding.discardZone && H.colour
-    ? h('div', { class: 'colour-chip', style: { background: colourHex(H.colour) } }, `Colour: ${H.colour}`) : null;
+    ? h('div', { class: 'colour-chip', style: { background: colourHex(H.colour) } }, t('Colour: {colour}', { colour: H.colour })) : null;
   // While others play, the cards to draw from are dimmed (and can't be dragged).
   const waiting = (drawPile || market) && isSets(game) && st.status === 'playing' && !myTurn();
-  return h('div', { class: `pv-zone pv-zone-def-${z.defId} layout-${def.layout || 'spread'} ${trickZone ? 'trick' : ''} ${role} ${waiting ? 'pv-wait' : ''}`, dataset: { zone: zid }, title: waiting ? 'Wait for your turn to take a card' : undefined },
+  return h('div', { class: `pv-zone pv-zone-def-${z.defId} layout-${def.layout || 'spread'} ${trickZone ? 'trick' : ''} ${role} ${waiting ? 'pv-wait' : ''}`, dataset: { zone: zid }, title: waiting ? t('Wait for your turn to take a card') : undefined },
     label,
     h('div', { class: 'pv-zone-cards' }, body), extra);
 }
@@ -2339,13 +2390,13 @@ function statusLine() {
   const bits = [];
   if (isTricks(game) && H) {
     const sym = SUITS.find((x) => x.name === H.trump)?.symbol || '';
-    bits.push(h('span', { class: `pv-trump ${['Hearts', 'Diamonds'].includes(H.trump) ? 'red' : ''}` }, H.trump ? `Trumps ${sym} ${H.trump}` : 'No trumps'));
-    if (H.led) bits.push(h('span', { class: 'muted' }, `${SUITS.find((x) => x.name === H.led)?.symbol || ''} ${H.led} led`));
+    bits.push(h('span', { class: `pv-trump ${['Hearts', 'Diamonds'].includes(H.trump) ? 'red' : ''}` }, H.trump ? t('Trumps {sym} {suit}', { sym, suit: t(H.trump) }) : t('No trumps')));
+    if (H.led) bits.push(h('span', { class: 'muted' }, t('{sym} {suit} led', { sym: SUITS.find((x) => x.name === H.led)?.symbol || '', suit: t(H.led) })));
   }
-  if (isShedding(game) && H) bits.push(h('span', { class: 'muted' }, st.dir === 1 ? '⟳ play goes clockwise' : '⟲ play is reversed'));
+  if (isShedding(game) && H) bits.push(h('span', { class: 'muted' }, st.dir === 1 ? `⟳ ${t('play goes clockwise')}` : `⟲ ${t('play is reversed')}`));
   if (st.status === 'playing' && !st.pending) {
     const a = activePlayer(st);
-    bits.unshift(h('span', { class: `pv-whose ${a.id === HUMAN ? 'me' : ''}` }, a.id === HUMAN ? theme.yourTurn : thinking ? `${a.name} is thinking…` : `${a.name}'s turn`));
+    bits.unshift(h('span', { class: `pv-whose ${a.id === HUMAN ? 'me' : ''}` }, a.id === HUMAN ? t(theme.yourTurn) : thinking ? t('{who} is thinking…', { who: a.name }) : t("{who}'s turn", { who: a.name })));
   }
   return h('div', { class: 'pv-status' }, bits);
 }
@@ -2366,28 +2417,27 @@ function pauseBanner() {
   if (!P) return null;
   if (P.type === 'trick') {
     const w = P.winner;
-    const msg = w === HUMAN ? '🎉 You win the trick!' : isMate(w) ? `👏 Your partner ${player(st, w).name} wins the trick` : `${player(st, w).name} wins the trick`;
-    return h('div', { class: 'pv-banner' }, h('p', { class: 'big' }, msg), h('p', { class: 'muted small' }, `with ${cname(P.winningCard)}`),
-      h('button', { class: 'btn primary', onclick: continuePlay, autofocus: true }, 'Next trick ▶'));
+    const msg = w === HUMAN ? `🎉 ${t('You win the trick!')}` : isMate(w) ? `👏 ${t('Your partner {who} wins the trick', { who: player(st, w).name })}` : t('{who} wins the trick', { who: player(st, w).name });
+    return h('div', { class: 'pv-banner' }, h('p', { class: 'big' }, msg), h('p', { class: 'muted small' }, t('with {card}', { card: cname(P.winningCard) })),
+      h('button', { class: 'btn primary', onclick: continuePlay, autofocus: true }, `${t('Next trick')} ▶`));
   }
   const L = st.lastHand;
-  const noun = isShedding(game) ? 'round' : 'hand';
-  const head = isShedding(game) && L?.winner ? (L.winner === HUMAN ? '🎉 You went out first!' : `${player(st, L.winner).name} went out first`) : `End of ${noun} ${L?.number ?? ''}`;
+  const head = isShedding(game) && L?.winner ? (L.winner === HUMAN ? `🎉 ${t('You went out first!')}` : t('{who} went out first', { who: player(st, L.winner).name })) : isShedding(game) ? t('End of round {n}', { n: L?.number ?? '' }) : t('End of hand {n}', { n: L?.number ?? '' });
   return h('div', { class: 'pv-banner wide' },
     h('p', { class: 'big' }, head),
     L ? standings(L) : null,
     L?.scoreLines?.length ? h('ul', { class: 'score-why' }, L.scoreLines.map((t) => h('li', {}, t.replace(/^Score: /, '')))) : null,
-    h('button', { class: 'btn primary', onclick: continuePlay }, `Deal the next ${noun} ▶`));
+    h('button', { class: 'btn primary', onclick: continuePlay }, `${isShedding(game) ? t('Deal the next round') : t('Deal the next hand')} ▶`));
 }
 
 function standings(L) {
   return h('table', { class: 'mini-table standings' },
-    h('thead', {}, h('tr', {}, h('th', {}, ''), L?.tricks ? h('th', {}, 'Tricks') : null, game.counters.map((c) => h('th', {}, c.name)))),
+    h('thead', {}, h('tr', {}, h('th', {}, ''), L?.tricks ? h('th', {}, t('Tricks')) : null, game.counters.map((c) => h('th', {}, c.name)))),
     h('tbody', {}, competitors(st).map((c) => {
       const ch = L?.changes?.find((x) => x.id === c.id);
       const mine = c.id === HUMAN || c.id === teamOf(st, HUMAN)?.id;
       return h('tr', { class: mine ? 'mine' : '' },
-        h('td', {}, mine ? (teamOf(st, HUMAN) ? `Your team (${c.name.split('(')[1]?.replace(')', '') || ''})` : 'You') : c.name),
+        h('td', {}, mine ? (teamOf(st, HUMAN) ? t('Your team ({names})', { names: c.name.split('(')[1]?.replace(')', '') || '' }) : t('You')) : c.name),
         L?.tricks ? h('td', {}, L.tricks[c.id]) : null,
         game.counters.map((k) => h('td', {}, player(st, c.rep).counters[k.id], ch?.deltas?.[k.id] ? h('span', { class: 'delta' }, ` +${ch.deltas[k.id]}`) : null)));
     })));
@@ -2406,45 +2456,45 @@ function myArea() {
   const handTake = selMarket ? takeOptions(selMarket).find((o) => o.to === handZ) : null;
   const actions = [];
   if (myTurn() && sets && lm?.options && lm.retiring) {
-    for (const o of lm.options.filter((x) => x.kind === 'retire')) actions.push(h('button', { class: 'btn', onclick: () => act(o.action) }, `🌙 ${o.label}`));
+    for (const o of lm.options.filter((x) => x.kind === 'retire')) actions.push(h('button', { class: 'btn', onclick: () => act(o.action) }, `🌙 ${optLabel(o)}`));
   } else if (myTurn() && sets && lm?.options) {
     if (!lm.discarding) {
       // Where a picked-up card can go is shown on the zones themselves (tap one, or drag the card there).
-      if (sel && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { sel = null; render(); } }, 'Put it back'));
-      if (selMarket && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { selMarket = null; render(); } }, 'Leave it'));
-      if (lm.canDraw) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'draw' }) }, `Draw from the ${st.zones[setsCfg(game).drawZone]?.name || 'pile'}`));
-      if (!sel && !selMarket && !lm.placing) actions.push(h('button', { class: `btn ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => act({ type: 'endTurn' }) }, lm.actionsLeft ? 'End turn early' : 'End turn'));
+      if (sel && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { sel = null; render(); } }, t('Put it back')));
+      if (selMarket && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { selMarket = null; render(); } }, t('Leave it')));
+      if (lm.canDraw) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'draw' }) }, t('Draw from the {deck}', { deck: st.zones[setsCfg(game).drawZone]?.name || t('pile') })));
+      if (!sel && !selMarket && !lm.placing) actions.push(h('button', { class: `btn pv-end-btn ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => act({ type: 'endTurn' }) }, lm.actionsLeft ? t('End turn early') : t('End turn')));
     }
   } else if (myTurn()) {
-    if (lm?.canDraw && isShedding(game)) actions.push(h('button', { class: `btn ${lm.legal.length ? '' : 'primary'}`, onclick: () => act({ type: 'draw' }) }, lm.takeCount ? `Take ${lm.takeCount} cards` : 'Draw a card'));
-    if (lm?.canPass) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'endTurn' }) }, 'Pass'));
+    if (lm?.canDraw && isShedding(game)) actions.push(h('button', { class: `btn ${lm.legal.length ? '' : 'primary'}`, onclick: () => act({ type: 'draw' }) }, lm.takeCount ? tn(lm.takeCount, 'Take {n} card', 'Take {n} cards') : t('Draw a card')));
+    if (lm?.canPass) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'endTurn' }) }, t('Pass')));
     for (const r of announcementRules(game)) {
       const said = st.announce?.pid === HUMAN && st.announce.ids.includes(r.id);
-      actions.push(h('button', { class: `btn announce-btn ${said ? 'said' : ''}`, disabled: said, onclick: () => act({ type: 'announce', id: r.id }) }, said ? `📣 "${r.label}" ✓` : `📣 Say "${r.label}"`));
+      actions.push(h('button', { class: `btn announce-btn ${said ? 'said' : ''}`, disabled: said, onclick: () => act({ type: 'announce', id: r.id }) }, said ? `📣 "${r.label}" ✓` : `📣 ${t('Say "{what}"', { what: r.label })}`));
     }
-    if (!isAutomated(game)) actions.push(h('button', { class: 'btn primary', onclick: () => act({ type: 'endTurn' }) }, 'End my turn'));
+    if (!isAutomated(game)) actions.push(h('button', { class: 'btn primary', onclick: () => act({ type: 'endTurn' }) }, t('End my turn')));
   }
   if (st.catchable && st.catchable.pid !== HUMAN && st.status === 'playing') {
-    actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, `Catch ${player(st, st.catchable.pid).name}! (didn't say "${st.catchable.label}")`));
+    actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, t('Catch {who}! (didn\'t say "{what}")', { who: player(st, st.catchable.pid).name, what: st.catchable.label })));
   }
   const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
-    ? (sets && lm?.options ? (lm.retiring ? lm.summary : lm.placing && !selMarket ? `${lm.summary} Drag each glowing card there (or tap it, then tap where it goes).` : lm.discarding ? '' : selMarket ? `${isVisibleTo(game, st, selMarket, HUMAN) ? cname(selMarket) : 'A face-down card'}: drag it along an arrow - or tap your ${takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? 'hand' : zoneDef(game, st.zones[o.to].defId)?.name)).join(' or ')} - to take it. Tap it again to leave it.` : lm.discarding ? `${lm.summary} ${coverDiscard(lm) ? (sel ? `Now tap the face-up card to put your ${cname(sel)} on.` : 'Drag a card onto one of the face-up cards (or tap it, then tap a face-up card).') : 'Tap the cards to discard.'}` : sel ? `${cname(sel)}: tap where it goes - one of your glowing zones${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? ' or a glowing opponent' : ''}${lm.options.some((o) => o.kind === 'swap') ? ', or a face-up card to swap' : ''}.` : `${lm.summary} Drag cards to where they go (or tap them).${lm.canStack ? ' You have an unstacked set: tap 🔒 Stack to protect it (free).' : ''}${lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? ' 🗡 You can complete a set in another player\'s Day sets and take it: drag a card there.' : ''}`)
-      : lm ? `${lm.summary}${lm.legal.length ? ' Tap a highlighted card to play it.' : ''}` : 'Tap a card to play it, or draw from a pile; then end your turn.')
-    : 'Waiting for the other players…';
+    ? (sets && lm?.options ? (lm.retiring ? lmSummary(lm) : lm.placing && !selMarket ? `${lmSummary(lm)} ${t('Drag each glowing card there (or tap it, then tap where it goes).')}` : lm.discarding ? '' : selMarket ? t('{card}: drag it along an arrow - or tap your {zones} - to take it. Tap it again to leave it.', { card: isVisibleTo(game, st, selMarket, HUMAN) ? cname(selMarket) : t('A face-down card'), zones: list(takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? t('hand') : zoneDef(game, st.zones[o.to].defId)?.name)), 'disjunction') }) : sel ? `${cname(sel)}: ${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? (lm.options.some((o) => o.kind === 'swap') ? t('tap where it goes - one of your glowing zones or a glowing opponent, or a face-up card to swap.') : t('tap where it goes - one of your glowing zones or a glowing opponent.')) : lm.options.some((o) => o.kind === 'swap') ? t('tap where it goes - one of your glowing zones, or a face-up card to swap.') : t('tap where it goes - one of your glowing zones.')}` : [lmSummary(lm), t('Drag cards to where they go (or tap them).'), lm.canStack ? t('You have an unstacked set: tap 🔒 Stack to protect it (free).') : '', lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? `🗡 ${t('You can complete a set in another player\'s Day sets and take it: drag a card there.')}` : ''].filter(Boolean).join(' '))
+      : lm ? `${lmSummary(lm)}${lm.legal.length ? ` ${t('Tap a highlighted card to play it.')}` : ''}` : t('Tap a card to play it, or draw from a pile; then end your turn.'))
+    : t('Waiting for the other players…');
   const chips = [];
-  if (st.hand && st.dealer === p.seat && !isSets(game)) chips.push(h('span', { class: 'pv-chip' }, 'Dealer'));
-  if (isTricks(game) && st.hand) chips.push(h('span', { class: 'pv-chip' }, `Tricks ${st.hand.tricksWon[HUMAN] || 0}`));
-  if (sets && myTurn() && lm?.options) chips.push(h('span', { class: 'pv-chip gold' }, lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Actions left: ${lm.actionsLeft} of ${lm.actionsPerTurn}`));
+  if (st.hand && st.dealer === p.seat && !isSets(game)) chips.push(h('span', { class: 'pv-chip' }, t('Dealer')));
+  if (isTricks(game) && st.hand) chips.push(h('span', { class: 'pv-chip' }, t('Tricks {n}', { n: st.hand.tricksWon[HUMAN] || 0 })));
+  if (sets && myTurn() && lm?.options) chips.push(h('span', { class: 'pv-chip gold' }, lm.retiring ? t('Move a set') : lm.discarding ? t('Discard') : t('Actions left: {n} of {of}', { n: lm.actionsLeft, of: lm.actionsPerTurn })));
   if (sets && !st.revealed) {
     const b = setsBreakdown(game, st, HUMAN);
-    if (b.hidden) chips.push(h('span', { class: 'pv-chip', title: 'Points in your face-down zones (and any Tanner in your hand): only you know about them until the end' }, `${b.hidden > 0 ? '+' : '−'}${Math.abs(b.hidden)} hidden`));
+    if (b.hidden) chips.push(h('span', { class: 'pv-chip', title: t('Points in your face-down zones (and any Tanner in your hand): only you know about them until the end') }, t('{n} hidden', { n: `${b.hidden > 0 ? '+' : '−'}${Math.abs(b.hidden)}` })));
   }
   const manualScore = !(automation(game).autoScore && automation(game).scoring.length);
   const handEl = h('div', {
     class: `pv-hand ${cards.length > 9 ? 'many' : ''} ${handTake ? 'pv-target' : ''} ${sets && myTurn() && lm?.discarding ? 'pv-discarding' : ''}`, dataset: { zone: handZ }, style: { '--n': cards.length },
     onclick: handTake ? (e) => { if (e.target === e.currentTarget) act(handTake.action); } : null,
-    title: handTake ? `${handTake.label}${overLimit(handTake) ? limitNote() : ''}` : '',
-  }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => handCard(u, lm, sets)));
+    title: handTake ? `${optLabel(handTake)}${overLimit(handTake) ? limitNote() : ''}` : '',
+  }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, t('Your hand')), cards.map((u) => handCard(u, lm, sets)));
   if (sets) {
     // Whose turn it is (and End turn) first, so it is never pushed out of view;
     // then your name, prompts that need you now, and the hand.
@@ -2458,12 +2508,12 @@ function myArea() {
       // just under the piles, in the notch of your part of the table.
       h('div', { class: 'pv-me-turn' },
         turnBar(lm, tip),
-        myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', 'Your last turn!', 'The deck is empty. After this turn, the Night sets are revealed.') : null,
+        myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', t('Your last turn!'), t('The deck is empty. After this turn, the Night sets are revealed.')) : null,
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
-        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
-        actions.filter((b) => !/End turn/.test(b.textContent)).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !/End turn/.test(b.textContent))) : null),
+        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
+        actions.filter((b) => !b.classList.contains('pv-end-btn')).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !b.classList.contains('pv-end-btn'))) : null),
       handEl);
   }
   return h('section', { class: `pv-me ${myTurn() ? 'turn' : ''} ${sets ? 'pv-me-sets' : ''}` },
@@ -2473,10 +2523,10 @@ function myArea() {
       game.counters.map((c) => h('span', { class: 'pv-chip' }, `${c.name} ${p.counters[c.id]}`,
         manualScore && !isAutomated(game) ? [h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: -1 }) }, '−'), h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: 1 }) }, '+')] : null)),
       chips,
-      others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, `${zoneDef(game, st.zones[z].defId).name}: ${st.zones[z].cards.length} card${st.zones[z].cards.length === 1 ? '' : 's'}`))),
+      others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, tn(st.zones[z].cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: zoneDef(game, st.zones[z].defId).name })))),
     sets ? mySets() : null,
     h('div', { class: 'pv-me-info' },
-      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
+      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
@@ -2534,7 +2584,7 @@ function handCard(u, lm, sets) {
   }
   if (sel === u) el.classList.add('picked');
   if (lm) {
-    if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lm.cards[u]}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${coverDiscard(lm) ? 'Drag onto a face-up card to discard it there (or tap it, then tap a face-up card)' : lm.discarding ? 'Tap to discard' : lm.options ? `${dragHint(u, 'hand')} (or tap, then choose)` : 'Tap to play'}`; }
+    if (lm.cards[u]) { el.classList.add('no'); el.title = `${cardText(d)}\n${lmWhy(lm, u)}`; } else { el.classList.add('ok'); el.title = `${cardText(d)}\n${coverDiscard(lm) ? t('Drag onto a face-up card to discard it there (or tap it, then tap a face-up card)') : lm.discarding ? t('Tap to discard') : lm.options ? t('{hint} (or tap, then choose)', { hint: dragHint(u, 'hand') }) : t('Tap to play')}`; }
   } else if (myTurn()) {
     el.classList.add('ok');
   }
@@ -2550,19 +2600,19 @@ function handCard(u, lm, sets) {
 
 // What to do with the cards over the hand limit.
 function discardHelp(n, lm) {
-  const what = n === 1 ? 'a card' : `${n} cards`;
-  if (!coverDiscard(lm)) return ` Tap ${what} in your hand to discard ${n === 1 ? 'it' : 'them'}.`;
+  if (!coverDiscard(lm)) return ` ${tn(n, 'Tap a card in your hand to discard it.', 'Tap {n} cards in your hand to discard them.')}`;
   const S = setsCfg(game);
-  return ` Put ${what} on top of the face-up cards: drag ${n === 1 ? 'it' : 'each one'} onto one (or tap it, then tap the face-up card). ${S.marketDiscard === 'reveal' ? 'It covers that card until someone takes it.' : 'Whoever takes it takes the cards under it too.'}`;
+  return ` ${tn(n, 'Put a card on top of the face-up cards: drag it onto one (or tap it, then tap the face-up card).', 'Put {n} cards on top of the face-up cards: drag each one onto one (or tap it, then tap the face-up card).')} ${S.marketDiscard === 'reveal' ? t('It covers that card until someone takes it.') : t('Whoever takes it takes the cards under it too.')}`;
 }
 
 // The deck may run out before your next turn: say so, so this turn counts.
 function lastTurnWarning(risk) {
-  const cards = `${risk.left} card${risk.left === 1 ? '' : 's'}`;
-  const when = setsCfg(game).endWhenEmpty === 'now' ? 'the game ends as soon as it runs out' : 'when it runs out, the game ends at the end of this round';
+  const detail = setsCfg(game).endWhenEmpty === 'now'
+    ? tn(risk.left, 'Only {n} card left in the deck, and the game ends as soon as it runs out.', 'Only {n} cards left in the deck, and the game ends as soon as it runs out.')
+    : tn(risk.left, 'Only {n} card left in the deck, and when it runs out, the game ends at the end of this round.', 'Only {n} cards left in the deck, and when it runs out, the game ends at the end of this round.');
   return risk.level === 'likely'
-    ? lastTurnNote('likely', '🌖', 'Probably your last turn', `Only ${cards} left in the deck, and ${when}.`)
-    : lastTurnNote('possible', '🌗', 'This could be your last turn', `Only ${cards} left in the deck, and ${when}.`);
+    ? lastTurnNote('likely', '🌖', t('Probably your last turn'), detail)
+    : lastTurnNote('possible', '🌗', t('This could be your last turn'), detail);
 }
 
 // The end-of-game notes: a moon, a heading and a line of detail.
@@ -2578,22 +2628,22 @@ function turnBar(lm, tip) {
   const playing = st.status === 'playing' && !st.pending;
   const a = playing ? activePlayer(st) : null;
   const mine = myTurn() && lm?.options;
-  const step = mine ? (lm.retiring ? 'Move a set' : lm.discarding ? 'Discard' : `Action ${lm.actionsPerTurn - lm.actionsLeft}/${lm.actionsPerTurn}`) : '';
+  const step = mine ? (lm.retiring ? t('Move a set') : lm.discarding ? t('Discard') : t('Action {n}/{of}', { n: lm.actionsPerTurn - lm.actionsLeft, of: lm.actionsPerTurn })) : '';
   const last = playing && lastTurnFor(game, st);
-  const whose = !playing ? (st.status === 'playing' ? '' : 'Game over')
-    : a.id === HUMAN ? `${last ? 'Your last turn' : theme.yourTurn}${step ? ` · ${step}` : ''}` : `${a.name}'s ${last ? 'last turn' : 'turn'}${thinking === a.id ? ' · thinking…' : ''}`;
+  const whose = !playing ? (st.status === 'playing' ? '' : t('Game over'))
+    : a.id === HUMAN ? `${last ? t('Your last turn') : t(theme.yourTurn)}${step ? ` · ${step}` : ''}` : `${last ? t("{who}'s last turn", { who: a.name }) : t("{who}'s turn", { who: a.name })}${thinking === a.id ? ` · ${t('thinking…')}` : ''}`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
   // On your turn the lozenge ends in a "?" that opens what you can do.
   return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
     whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${last ? 'last' : ''} ${help ? 'pv-help-wrap has-help' : ''}` }, whose,
       help ? h('button', {
-        class: `pv-whose-help ${helpOpen ? 'open' : ''}`, title: 'What can I do?', 'aria-label': 'Available actions', 'aria-expanded': String(helpOpen),
+        class: `pv-whose-help ${helpOpen ? 'open' : ''}`, title: t('What can I do?'), 'aria-label': t('Available actions'), 'aria-expanded': String(helpOpen),
         onclick: () => { helpOpen = !helpOpen; render(); },
       }, '?') : null,
       help && helpOpen && !isSets(game) ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
     // (Kept in its place, just unavailable, while a card is picked up: nothing shifts.)
     mine && !lm.discarding && !lm.retiring
-      ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'} ${lm.placing || sel || selMarket ? 'pv-unavailable' : ''}`, disabled: !!(lm.placing || sel || selMarket), onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
+      ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'} ${lm.placing || sel || selMarket ? 'pv-unavailable' : ''}`, disabled: !!(lm.placing || sel || selMarket), onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? t('End turn early') : t('End turn')) : null);
 }
 
 function sortHand(cards) {
@@ -2620,8 +2670,8 @@ function feedButton() {
   const unread = feedOpen ? 0 : feedTotal - feedSeen;
   return h('button', {
     class: `btn small pv-feed-btn ${feedOpen ? 'primary' : ''}`, onclick: toggleFeed, 'aria-expanded': String(feedOpen),
-    title: feedOpen ? `Hide the ${theme.feedTitle.toLowerCase()}` : `Show the ${theme.feedTitle.toLowerCase()}: what everyone has done`,
-  }, `📖 ${theme.feedShort}`, unread > 0 ? h('span', { class: 'pv-unread', title: `${unread} new` }, unread > 9 ? '9+' : String(unread)) : null);
+    title: feedOpen ? t('Hide the {feed}', { feed: t(theme.feedTitle).toLocaleLowerCase(locale()) }) : t('Show the {feed}: what everyone has done', { feed: t(theme.feedTitle).toLocaleLowerCase(locale()) }),
+  }, `📖 ${t(theme.feedShort)}`, unread > 0 ? h('span', { class: 'pv-unread', title: t('{n} new', { n: unread }) }, unread > 9 ? '9+' : String(unread)) : null);
 }
 
 function toggleFeed() {
@@ -2631,8 +2681,8 @@ function toggleFeed() {
 }
 
 function feedPanel() {
-  return h('aside', { class: 'pv-feed', 'aria-label': theme.feedTitle },
-    h('div', { class: 'pv-feed-head' }, h('h3', {}, theme.feedTitle), h('button', { class: 'icon-btn', onclick: toggleFeed, title: 'Close' }, '✕')),
+  return h('aside', { class: 'pv-feed', 'aria-label': t(theme.feedTitle) },
+    h('div', { class: 'pv-feed-head' }, h('h3', {}, t(theme.feedTitle)), h('button', { class: 'icon-btn', onclick: toggleFeed, title: t('Close') }, '✕')),
     h('ol', {}, feed.slice(0, 30).map((f) => h('li', { class: `pv-f-${f.kind}` }, f.text))));
 }
 
@@ -2688,10 +2738,10 @@ const zoneLabel = (project, id) => {
 // "☀️ Day sets score double (×2)." for each zone with a multiplier.
 function multiplierNotes(project) {
   const S = setsCfg(project);
-  const word = { 2: 'double', 3: 'triple' };
   return (S.zones || []).filter((z) => zoneDef(project, z.zone) && (Number(z.multiplier) || 1) !== 1).map((z) => {
     const m = Number(z.multiplier);
-    return h('span', {}, h('b', {}, `${zoneLabel(project, z.zone)} score ${word[m] || `×${m}`}`), word[m] ? ` (×${m})` : '', '.');
+    const zone = zoneLabel(project, z.zone);
+    return h('span', {}, ...bold(m === 2 ? t('*{zone} score double* (×2).', { zone }) : m === 3 ? t('*{zone} score triple* (×3).', { zone }) : t('*{zone} score ×{n}*.', { zone, n: m })));
   });
 }
 
@@ -2708,33 +2758,32 @@ function setsGuide(project, C) {
   const possible = (cb) => cb.slots.every((s) => !s.ids || [...s.ids].some((id) => !out.has(id)));
   const slotView = (s) => {
     const ids = s.ids ? [...s.ids].filter((id) => !out.has(id)) : null;
-    if (!ids) return h('span', { class: 'pv-cs-slot' }, Array.from({ length: Math.min(s.count, 3) }, () => h('span', { class: 'pv-chipcard any' }, '?')), h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : s.count === 1 ? 'any card' : `any ${s.count}`));
-    const one = ids.length === 1 ? chip(ids[0]) : h('span', { class: 'pv-cs-alt' }, ids.map((id, i) => [i ? h('span', { class: 'pv-cs-or' }, 'or') : null, chip(id)]));
+    if (!ids) return h('span', { class: 'pv-cs-slot' }, Array.from({ length: Math.min(s.count, 3) }, () => h('span', { class: 'pv-chipcard any' }, '?')), h('span', { class: 'pv-cs-x' }, s.distinct ? t('{n} different', { n: s.count }) : s.count === 1 ? t('any card') : t('any {n}', { n: s.count })));
+    const one = ids.length === 1 ? chip(ids[0]) : h('span', { class: 'pv-cs-alt' }, ids.map((id, i) => [i ? h('span', { class: 'pv-cs-or' }, t('or')) : null, chip(id)]));
     const many = slotRange(s);
     if (many) return h('span', { class: 'pv-cs-slot' }, one, h('span', { class: 'pv-cs-x' }, `×${many}`));
-    return h('span', { class: 'pv-cs-slot' }, one, s.count > 1 ? h('span', { class: 'pv-cs-x' }, s.distinct ? `${s.count} different` : `×${s.count}`) : null);
+    return h('span', { class: 'pv-cs-slot' }, one, s.count > 1 ? h('span', { class: 'pv-cs-x' }, s.distinct ? t('{n} different', { n: s.count }) : `×${s.count}`) : null);
   };
   const range = (r) => (r[2] ? `${r[0]}+` : r[0] === r[1] ? `${r[0]}` : `${r[0]}-${r[1]}`);
   const rows = C.combos.filter(possible).map((cb) => ({ cb, r: trickPoints(C, cb, project) }))
     .sort((a, b) => (a.r ? a.r[0] : 1e9) - (b.r ? b.r[0] : 1e9) || (a.r ? a.r[1] : 0) - (b.r ? b.r[1] : 0));
   const wild = cards.filter((c) => C.wild.has(c.id));
   return h('div', { class: 'pv-sets-guide' },
-    h('div', { class: 'pv-cs-values' }, h('span', { class: 'pv-cs-label' }, S.cardsScore ? 'Card values (every card scores)' : 'Card values'),
+    h('div', { class: 'pv-cs-values' }, h('span', { class: 'pv-cs-label' }, S.cardsScore ? t('Card values (every card scores)') : t('Card values')),
       cards.map((c) => h('span', { class: 'pv-cs-value' }, chip(c.id), h('b', {}, C.wild.has(c.id) ? '*' : String(C.values[c.id] ?? 0))))),
     wild.map((c) => {
       // The sets this wild card can be part of.
       const sets = rows.map((x) => x.cb).filter((cb) => cb.slots.some((sl) => !sl.ids || sl.ids.has(c.id))).map((cb) => cb.label);
-      const names = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0]);
       return h('p', { class: 'pv-cs-wild' }, h('b', {}, `* ${c.name}:`),
-        ' wild - worth as much as the best other card in its set.',
-        sets.length ? ` It can go in ${names(sets)}.` : '');
+        ` ${t('wild - worth as much as the best other card in its set.')}`,
+        sets.length ? ` ${t('It can go in {sets}.', { sets: list(sets, 'disjunction') })}` : '');
     }),
     h('table', { class: 'pv-cheat-table' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Set'), h('th', {}, 'Cards'), h('th', { class: 'num' }, S.cardsScore ? 'Bonus' : 'Points'))),
+      h('thead', {}, h('tr', {}, h('th', {}, t('Set')), h('th', {}, t('Cards')), h('th', { class: 'num' }, S.cardsScore ? t('Bonus') : t('Points')))),
       h('tbody', {}, rows.map(({ cb, r }) => h('tr', {},
         h('td', { class: 'pv-cs-name' }, cb.label),
         h('td', {}, h('span', { class: 'pv-cs-cards' }, cb.slots.map((s, i) => [i ? h('span', { class: 'pv-cs-plus' }, '+') : null, slotView(s)]))),
-        h('td', { class: 'num' }, r ? `${S.cardsScore ? '+' : ''}${range(r)}` : 'sum'))))));
+        h('td', { class: 'num' }, r ? `${S.cardsScore ? '+' : ''}${range(r)}` : t('sum')))))));
 }
 
 // A spirit's power, in a box of its own.
@@ -2750,14 +2799,14 @@ function cheatSheet() {
   const C = setsCompiled(game, st, HUMAN); // your sets: with your power, if you have one
   const pw = st && playerPower(game, st, HUMAN);
   const stackable = (Array.isArray(S.stackZones) ? S.stackZones : S.giveZone ? [S.giveZone] : []).map((z) => zoneDef(game, z)?.name).filter(Boolean);
-  return h('aside', { class: 'pv-cheat', role: 'dialog', 'aria-label': 'Sets and scores' },
-    h('div', { class: 'pv-cheat-head' }, h('b', {}, '📜 Sets & scores'), h('button', { class: 'icon-btn', onclick: toggleCheat, title: 'Close' }, '✕')),
-    pw ? powerBox(game, pw, `You are the ${pw.name}`) : null,
+  return h('aside', { class: 'pv-cheat', role: 'dialog', 'aria-label': t('Sets & scores') },
+    h('div', { class: 'pv-cheat-head' }, h('b', {}, `📜 ${t('Sets & scores')}`), h('button', { class: 'icon-btn', onclick: toggleCheat, title: t('Close') }, '✕')),
+    pw ? powerBox(game, pw, t('You are the {spirit}', { spirit: pw.name })) : null,
     setsGuide(game, C),
     h('ul', { class: 'pv-cs-notes' },
       multiplierNotes(game).map((n) => h('li', { class: 'pv-cs-mult' }, n)),
-      h('li', {}, S.cardsScore ? 'Every card scores its value, in a set or not; a set adds its bonus on top. Each card counts in one set.' : 'Only cards in a set score; each card counts in one set.'),
-      stackable.length && S.arrange !== 'auto' ? h('li', {}, `Stack a finished set in your ${stackable.join(' or ')} (free) so nobody can take it.`) : null));
+      h('li', {}, S.cardsScore ? t('Every card scores its value, in a set or not; a set adds its bonus on top. Each card counts in one set.') : t('Only cards in a set score; each card counts in one set.')),
+      stackable.length && S.arrange !== 'auto' ? h('li', {}, t('Stack a finished set in your {zones} (free) so nobody can take it.', { zones: list(stackable, 'disjunction') })) : null));
 }
 
 // ================================================================ drag and drop
@@ -2815,8 +2864,8 @@ function offSetWarning(action) {
   const C = { ...base, combos: base.combos.filter((c) => off.includes(c.id)), cache: new Map() };
   const defOf = (u) => st.cards[u].defId;
   const pool = st.zones[zid].cards.filter((u) => u !== x).map(defOf);
-  const t = tricksUsing(C, pool, [defOf(x)], 1)[0];
-  if (t) toast(`${pw.name}: you can't make ${t.label} sets, so your ${cname(x)} doesn't make one here.`, 'warn', 5000);
+  const made = tricksUsing(C, pool, [defOf(x)], 1)[0];
+  if (made) toast(t('{spirit}: you can\'t make {set} sets, so your {card} doesn\'t make one here.', { spirit: pw.name, set: made.label, card: cname(x) }), 'warn', 5000);
 }
 
 function askAboutLone(action) {
@@ -2867,7 +2916,7 @@ function askAboutLone(action) {
   const fix = outs.filter((o) => !o.lone.length).sort((p, q) => q.points - p.points)[0];
   if (fix) {
     tele('loneFix', { card: cname(x), lone: mine.lone.map(cname), points: [mine.points, fix.points] });
-    toast(`Your ${zoneWord(zid)} were regrouped so that no card is left on its own: ${fix.sets.map((t) => t.label).join(', ')}.`, 'info', 4500);
+    toast(t('Your {zone} were regrouped so that no card is left on its own: {sets}.', { zone: zoneWord(zid), sets: fix.sets.map((x) => x.label).join(', ') }), 'info', 4500);
     go(fix);
     return true;
   }
@@ -2879,24 +2928,23 @@ function askAboutLone(action) {
   // than that (otherwise the safest is better on both counts).
   const alts = [safe[0], rich[0] && (!safe[0] || rich[0].points > safe[0].points) ? rich[0] : null].filter(Boolean);
   if (!alts.length) return false;
-  const title = (o) => (safer(o, mine) && o.points >= mine.points ? 'Better option' : safer(o, mine) ? 'Fewer cards left out' : 'More points');
-  const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
-  const plural = (n) => (/f$/.test(n) ? `${n.slice(0, -1)}ves` : `${n}s`);
+  const title = (o) => (safer(o, mine) && o.points >= mine.points ? t('Better option') : safer(o, mine) ? t('Fewer cards left out') : t('More points'));
+  const plural = (n) => (locale() !== 'en' ? n : /f$/.test(n) ? `${n.slice(0, -1)}ves` : `${n}s`);
   const names = (us) => {
     const count = new Map();
     for (const u of us) count.set(cname(u), (count.get(cname(u)) || 0) + 1);
-    return and([...count].map(([n, k]) => (k > 1 ? `${k} ${plural(n)}` : `the ${n}`)));
+    return list([...count].map(([n, k]) => (k > 1 ? tn(k, '{n} {card}', '{n} {cards}', { card: n, cards: plural(n) }) : t('the {card}', { card: n }))));
   };
-  const setsText = (o) => o.sets.map((t) => `${t.label} (${t.cards.map(cname).join(', ')})`).join(' · ') || 'no sets';
-  const loneText = (o) => (o.lone.length ? `leaves ${names(o.lone)} on ${o.lone.length === 1 ? 'its' : 'their'} own` : 'every card is in a set');
+  const setsText = (o) => o.sets.map((x) => `${x.label} (${x.cards.map(cname).join(', ')})`).join(' · ') || t('no sets');
+  const loneText = (o) => (o.lone.length ? tn(o.lone.length, 'leaves {cards} on its own', 'leaves {cards} on their own', { cards: names(o.lone) }) : t('every card is in a set'));
   tele('loneAsk', { card: cname(x), lone: mine.lone.map(cname), better: alts[0].lone.map(cname), points: [mine.points, ...alts.map((o) => o.points)] });
-  const dlg = modal(`Leave ${names(mine.lone)} outside a set?`, h('div', { class: 'pv-lone-ask' },
-    h('p', {}, `This is your last action, so your turn ends with ${names(mine.lone)} on ${mine.lone.length === 1 ? 'its' : 'their'} own in your ${zoneWord(zid)}, where another player can take ${mine.lone.length === 1 ? 'it' : 'them'}.`),
-    h('div', { class: 'pv-lone-opt mine' }, h('b', {}, 'As you dropped it'), h('span', {}, setsText(mine)), h('small', {}, `${loneText(mine)} · ${mine.points} pts`)),
+  const dlg = modal(t('Leave {cards} outside a set?', { cards: names(mine.lone) }), h('div', { class: 'pv-lone-ask' },
+    h('p', {}, tn(mine.lone.length, 'This is your last action, so your turn ends with {cards} on its own in your {zone}, where another player can take it.', 'This is your last action, so your turn ends with {cards} on their own in your {zone}, where another player can take them.', { cards: names(mine.lone), zone: zoneWord(zid) })),
+    h('div', { class: 'pv-lone-opt mine' }, h('b', {}, t('As you dropped it')), h('span', {}, setsText(mine)), h('small', {}, `${loneText(mine)} · ${tn(mine.points, '{n} pt', '{n} pts')}`)),
     alts.slice(0, 2).map((o, i) => h('div', { class: 'pv-lone-opt' },
-      h('b', {}, title(o)), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${o.points} pts`),
-      h('button', { class: `btn ${i ? '' : 'primary'}`, onclick: () => { dlg.close(); tele('loneAnswer', { choice: `better${i + 1}` }); go(o); } }, 'Use these sets')))),
-  [{ label: 'Keep my sets', onClick: () => { tele('loneAnswer', { choice: 'mine' }); go(mine); } }]);
+      h('b', {}, title(o)), h('span', {}, setsText(o)), h('small', {}, `${loneText(o)} · ${tn(o.points, '{n} pt', '{n} pts')}`),
+      h('button', { class: `btn ${i ? '' : 'primary'}`, onclick: () => { dlg.close(); tele('loneAnswer', { choice: `better${i + 1}` }); go(o); } }, t('Use these sets'))))),
+  [{ label: t('Keep my sets'), onClick: () => { tele('loneAnswer', { choice: 'mine' }); go(mine); } }]);
   return true;
 }
 
@@ -2934,12 +2982,11 @@ function setTargets(x, from) {
     if (src < 0) return '';
     const rest = stacks[src].filter((u) => u !== x);
     const swapped = y ? valid([...rest, y]) : null;
-    if (swapped) { groups[src] = [...rest, y]; return ` (${cname(y)} goes into its ${swapped.label})`; }
+    if (swapped) { groups[src] = [...rest, y]; return ` ${t('({card} goes into its {set})', { card: cname(y), set: swapped.label })}`; }
     const kept = rest.length ? valid(rest) : null;
     groups[src] = kept ? rest : null;
-    return kept ? '' : ` (its ${r.stacks[src].label} breaks up)`;
+    return kept ? '' : ` ${t('(its {set} breaks up)', { set: r.stacks[src].label })}`;
   };
-  const verb = fromHand ? 'Play' : 'Move';
   const out = [];
   stacks.forEach((G, gi) => {
     if (gi === src) return;
@@ -2960,7 +3007,8 @@ function setTargets(x, from) {
       groups[gi] = o.newG;
       const note = fromSource(groups, o.y);
       return {
-        label: o.y ? `${verb} ${cname(x)} in for the ${cname(o.y)}: ${o.m.label}${note || `; the ${cname(o.y)} is left alone`}` : `${verb} ${cname(x)} into the set: ${o.m.label}${note}`,
+        label: o.y ? `${fromHand ? t('Play {card} in for the {out}: {set}', { card: cname(x), out: cname(o.y), set: o.m.label }) : t('Move {card} in for the {out}: {set}', { card: cname(x), out: cname(o.y), set: o.m.label })}${note || t('; the {card} is left alone', { card: cname(o.y) })}`
+          : `${fromHand ? t('Play {card} into the set: {set}', { card: cname(x), set: o.m.label }) : t('Move {card} into the set: {set}', { card: cname(x), set: o.m.label })}${note}`,
         action: action(groups, [gi, src]),
       };
     };
@@ -2969,7 +3017,7 @@ function setTargets(x, from) {
     // (every card of that kind is a target, so you choose which one is left alone).
     const swaps = opts.filter((o) => o.y);
     const addOpt = opts.find((o) => !o.y);
-    out.push({ el: groupEl, split: true, option: addOpt ? option(addOpt) : swaps.length === 1 ? option(swaps[0]) : { label: `${cname(x)} could replace ${swaps.map((o) => `the ${cname(o.y)}`).join(' or ')}: drop it on the one to swap out`, action: null } });
+    out.push({ el: groupEl, split: true, option: addOpt ? option(addOpt) : swaps.length === 1 ? option(swaps[0]) : { label: t('{card} could replace {cards}: drop it on the one to swap out', { card: cname(x), cards: list(swaps.map((o) => t('the {card}', { card: cname(o.y) })), 'disjunction') }), action: null } });
     for (const o of swaps) {
       for (const y of G.filter((u) => defOf(u) === defOf(o.y))) {
         const el = groupEl.querySelector(`[data-card="${y}"]`);
@@ -2986,7 +3034,7 @@ function setTargets(x, from) {
     const groups = stacks.map((g) => g.slice());
     const note = fromSource(groups, null);
     groups.push([x, y]);
-    out.push({ el, option: { label: `${verb} ${cname(x)} with the ${cname(y)}: ${m.label}${note}`, action: action(groups, [src]) } });
+    out.push({ el, option: { label: `${fromHand ? t('Play {card} with the {other}: {set}', { card: cname(x), other: cname(y), set: m.label }) : t('Move {card} with the {other}: {set}', { card: cname(x), other: cname(y), set: m.label })}${note}`, action: action(groups, [src]) } });
   }
   // Onto any other card: a set with the two of them, taking the other cards it
   // needs from the zone (engine dropGroups: the set that leaves the fewest lone
@@ -3001,11 +3049,12 @@ function setTargets(x, from) {
     const n = d.broken.length;
     const more = d.o.lone - loneNow;
     const notes = [
-      n ? `breaks up ${n === 1 ? `the ${d.broken[0]}` : `${n} sets: ${d.broken.join(', ')}`}` : '',
-      more > 0 ? `leaves ${more === 1 ? 'a card' : `${more} cards`} on ${more === 1 ? 'its' : 'their'} own` : '',
+      n ? (n === 1 ? t('breaks up the {set}', { set: d.broken[0] }) : t('breaks up {n} sets: {sets}', { n, sets: d.broken.join(', ') })) : '',
+      more > 0 ? tn(more, 'leaves a card on its own', 'leaves {n} cards on their own') : '',
     ].filter(Boolean);
+    const making = { card: cname(x), set: d.m.label, cards: d.set.map(cname).join(' + ') };
     return {
-      label: `${verb} ${cname(x)} to make a ${d.m.label}: ${d.set.map(cname).join(' + ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+      label: `${fromHand ? t('Play {card} to make {set}: {cards}', making) : t('Move {card} to make {set}: {cards}', making)}${notes.length ? ` (${notes.join('; ')})` : ''}`,
       action: fromHand ? { type: 'move', card: x, to: zid, groups: d.groups } : { type: 'arrange', zone: zid, groups: d.groups },
       lone: d.o.lone,
       points: d.o.points,
@@ -3032,7 +3081,7 @@ function setTargets(x, from) {
   if (!fromHand && src >= 0) {
     const groups = stacks.map((g) => g.slice());
     const note = fromSource(groups, null);
-    out.push({ el: zoneEl, option: { label: `Take ${cname(x)} out of the ${r.stacks[src].label}: it is left alone${note}`, action: action(groups, [src]) } });
+    out.push({ el: zoneEl, option: { label: `${t('Take {card} out of the {set}: it is left alone', { card: cname(x), set: r.stacks[src].label })}${note}`, action: action(groups, [src]) } });
   }
   return out;
 }
@@ -3043,32 +3092,34 @@ function dayDropTargets(u, from) {
   if (!isSets(game) || !['hand', 'market'].includes(from)) return [];
   const zid = `${HUMAN}.${setsCfg(game).giveZone}`;
   const el = app.querySelector(`.pv-day-drop[data-day-drop="${zid}"]`);
-  const t = el && dragOptions(u, from).find((x) => x.place === `zone:${zid}`);
-  return t ? [{ el, option: { ...t.option, label: `${t.option.label}: your sets sort themselves` } }] : [];
+  const to = el && dragOptions(u, from).find((x) => x.place === `zone:${zid}`);
+  return to ? [{ el, option: { ...to.option, label: `${optLabel(to.option)}: ${t('your sets sort themselves')}`, msg: null } }] : [];
 }
 
 function placeName(o) {
-  if (o.kind === 'swap') return `a ${st.zones[setsCfg(game).marketZone]?.name || 'face-up'} card to swap`;
-  if (o.kind === 'discard') return 'one of the face-up cards';
+  if (o.kind === 'swap') return t('a card from the {market} to swap', { market: st.zones[setsCfg(game).marketZone]?.name || t('face-up cards') });
+  if (o.kind === 'discard') return t('one of the face-up cards');
   const z = st.zones[o.to];
   if (!z) return '';
-  const name = z.defId === 'hand' ? 'hand' : zoneDef(game, z.defId)?.name || z.name;
-  return z.owner === HUMAN ? `your ${name}` : `${player(st, z.owner).name}'s ${name}`;
+  const name = z.defId === 'hand' ? t('hand') : zoneDef(game, z.defId)?.name || z.name;
+  return z.owner === HUMAN ? t('your {zone}', { zone: name }) : t("{who}'s {zone}", { who: player(st, z.owner).name, zone: name });
 }
 
 function dragHint(u, from) {
   if (from === 'day') {
     const manual = setsCfg(game).arrange === 'manual';
     const give = dragOptions(u, 'day').length;
-    return [manual ? 'Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space' : 'Drag onto another of your cards to make the best set with it (other sets are regrouped)',
-      give ? `or into another player's ${zoneDef(game, setsCfg(game).giveZone)?.name || 'zone'}: a set it completes there is yours, otherwise it stays with them` : ''].filter(Boolean).join(', ');
+    return [manual ? t('Drag onto one of your sets to swap it in, onto a lone card to pair them, or out of its set onto empty space') : t('Drag onto another of your cards to make the best set with it (other sets are regrouped)'),
+      give ? t("or into another player's {zone}: a set it completes there is yours, otherwise it stays with them", { zone: zoneDef(game, setsCfg(game).giveZone)?.name || t('zone') }) : ''].filter(Boolean).join(', ');
   }
   const opts = dragOptions(u, from).map((x) => x.option);
   if (!opts.length) return '';
   const mine = [...new Set(opts.filter((o) => o.kind !== 'give').map(placeName))];
   const theirs = opts.filter((o) => o.kind === 'give');
-  const list = mine.length > 1 ? `${mine.slice(0, -1).join(', ')} or ${mine[mine.length - 1]}` : mine[0] || '';
-  return `Drag to ${list}${theirs.length ? `${list ? ', or ' : ''}onto ${theirs.length === 1 ? placeName(theirs[0]) : 'a glowing opponent'} to complete their set and take it` : ''}`;
+  const places = list(mine, 'disjunction');
+  const them = theirs.length === 1 ? placeName(theirs[0]) : t('a glowing opponent');
+  if (!theirs.length) return t('Drag to {places}', { places });
+  return places ? t('Drag to {places}, or onto {them} to complete their set and take it', { places, them }) : t('Drag onto {them} to complete their set and take it', { them });
 }
 
 // A card taken into the hand would put it over the hand limit.
@@ -3076,7 +3127,7 @@ function overLimit(o) {
   const limit = Number(setsCfg(game).handLimit) || 0;
   return !!limit && o?.kind === 'take' && st.zones[o.to]?.defId === 'hand' && (st.zones[o.to].cards.length + 1) > limit;
 }
-const limitNote = () => ` - your hand would have ${st.zones[`${HUMAN}.hand`].cards.length + 1} cards: at the end of your turn you must discard down to ${setsCfg(game).handLimit}`;
+const limitNote = () => ` - ${tn(st.zones[`${HUMAN}.hand`].cards.length + 1, 'your hand would have {n} card: at the end of your turn you must discard down to {limit}', 'your hand would have {n} cards: at the end of your turn you must discard down to {limit}', { limit: setsCfg(game).handLimit })}`;
 
 // Which card picture an element was given (its art file, else its label).
 const shownCard = (el) => ((el?.querySelector('img.pv-art-img')?.getAttribute('src') || el?.style.backgroundImage || '').match(/([\w-]+)\.\w+"?\)?$/) || [])[1] || el?.getAttribute('aria-label')?.split(' (')[0] || '?';
@@ -3170,7 +3221,7 @@ function dragFrame() {
     for (const u of over?.option.taking || []) over.el.querySelector(`[data-card="${u}"]`)?.classList.add('pv-take-hl');
     drag.over = over;
   }
-  showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${over.option.label}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
+  showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${optLabel(over.option)}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
   drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
 }
 
@@ -3386,12 +3437,12 @@ function openTour(project = game || base, from = 'menu') {
   const inGame = !!st && from === 'menu';
   const pages = isSets(project)
     ? setsTourPages(project, { highScores: !!shareInfo, inGame })
-    : [{ id: 'rules', title: `How to play ${project.name}`, art: null, text: rulesContent(project, true) }];
+    : [{ id: 'rules', title: t('How to play {game}', { game: project.name }), art: null, text: rulesContent(project, true) }];
   showTour({
-    label: `How to play ${project.name}`,
+    label: t('How to play {game}', { game: project.name }),
     pages,
-    finish: inGame ? 'Back to the game' : from === 'join' ? 'Join the game ▶' : 'Set up a game ▶',
-    extra: isSets(project) ? { label: '📜 Quick reference: every set, card and rule', onClick: () => showRules(project) } : null,
+    finish: inGame ? t('Back to the game') : from === 'join' ? `${t('Join the game')} ▶` : `${t('Set up a game')} ▶`,
+    extra: isSets(project) ? { label: `📜 ${t('Quick reference: every set, card and rule')}`, onClick: () => showRules(project) } : null,
     onClose: () => markTourSeen(tourKeyNow(), base),
     tele: (type, d) => tele(type, { ...d, from }),
   });
@@ -3408,11 +3459,11 @@ function showRules(project = game) {
   const options = st && session?.options?.choices && Object.keys(session.options.choices).length ? session.options.choices : null;
   const cardList = cardTypes.length ? h('div', { class: 'pv-cardlist' }, cardTypes.map((c) => h('div', { class: 'pv-cardrow' }, cardFace(c, { size: 64 }), h('div', {}, h('b', {}, c.name), h('p', { class: 'small' }, c.rules || c.description))))) : null;
   if (!isSets(project)) {
-    modal(`${project.name}: rules`, h('div', {},
+    modal(t('{game}: rules', { game: project.name }), h('div', {},
       rulesContent(project),
-      options ? [h('h4', {}, 'Options in this game'), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${k}: ${v}`)))] : null,
-      cardList ? [h('h4', {}, 'Special cards'), cardList] : null),
-    [{ label: st ? 'Back to the game' : 'Close', kind: 'primary' }], { wide: true });
+      options ? [h('h4', {}, t('Options in this game')), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${t(k)}: ${t(v)}`)))] : null,
+      cardList ? [h('h4', {}, t('Special cards')), cardList] : null),
+    [{ label: st ? t('Back to the game') : t('Close'), kind: 'primary' }], { wide: true });
     return;
   }
   // Set games: styled like the spirit and results windows.
@@ -3422,25 +3473,26 @@ function showRules(project = game) {
     h('div', { class: 'pv-res-hero', style: { '--spirit': back.color || '#3b2a4a', '--art': back.image ? `url("${absUrl(back.image)}")` : 'none' } },
       cardBack(project, { size: 72, extraClass: 'pv-res-card' }),
       h('div', { class: 'pv-res-head' },
-        h('div', { class: 'pv-res-meta' }, 'How to play'),
+        h('div', { class: 'pv-res-meta' }, t('How to play')),
         h('div', { class: 'pv-res-title' }, project.name),
-        theme?.tagline ? h('div', { class: 'pv-res-sub' }, theme.tagline) : null)),
+        theme?.tagline ? h('div', { class: 'pv-res-sub' }, t(theme.tagline)) : null)),
     h('div', { class: 'pv-rules-body' },
       quickRules(project, { C: st ? setsCompiled(project, st, HUMAN) : null, pw }),
-      st?.powers ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Every spirit in this game'), spiritsSection()) : null,
-      cardList ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Every card'), cardList) : null,
-      options ? h('details', { class: 'pv-qr-more' }, h('summary', {}, 'Options in this game'), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${k}: ${v}`)))) : null));
-  const dlg = modal(`${project.name}: rules`, body, [{ label: st ? 'Back to the game' : 'Close', kind: 'primary' }], { wide: true });
+      st?.powers ? h('details', { class: 'pv-qr-more' }, h('summary', {}, t('Every spirit in this game')), spiritsSection()) : null,
+      cardList ? h('details', { class: 'pv-qr-more' }, h('summary', {}, t('Every card')), cardList) : null,
+      options ? h('details', { class: 'pv-qr-more' }, h('summary', {}, t('Options in this game')), h('ul', {}, Object.entries(options).map(([k, v]) => h('li', {}, `${t(k)}: ${t(v)}`)))) : null));
+  const dlg = modal(t('{game}: rules', { game: project.name }), body, [{ label: st ? t('Back to the game') : t('Close'), kind: 'primary' }], { wide: true });
   dlg.el.classList.add('pv-modal', 'pv-results-modal', 'pv-rules-modal');
 }
 
 function menu() {
-  modal('Menu', h('div', { class: 'stack' },
-    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); openRules(); } }, 'Rules'),
-    room ? h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); leaveRoom(); } }, 'Leave the online game') : [
-      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('restart'); save(true); start(); } }, 'Restart with the same options'),
-      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('quit'); save(true); st = null; welcome(); } }, 'Change options / quit')]),
-  [{ label: 'Close' }]);
+  modal(t('Menu'), h('div', { class: 'stack' },
+    h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); openRules(); } }, t('Rules')),
+    room ? h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); leaveRoom(); } }, t('Leave the online game')) : [
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('restart'); save(true); start(); } }, t('Restart with the same options')),
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.modal-overlay')?.remove(); tele('quit'); save(true); st = null; welcome(); } }, t('Change options / quit'))],
+    languagePicker({ inMenu: true })),
+  [{ label: t('Close') }]);
 }
 
 function gameOver() {
@@ -3451,27 +3503,28 @@ function gameOver() {
   save(true);
   const news = countResult(iWon);
   if (iWon) confetti({ colours: theme.confetti });
-  const names = winners.map((w) => (w === HUMAN ? 'You' : player(st, w).name));
+  const names = winners.map((w) => (w === HUMAN ? t('You') : player(st, w).name));
   // New spirits earned: the way to the setup screen to try them, pulsing.
   const newSpirits = news.some((x) => x.spirits);
-  const buttons = room ? [{ label: 'Back to the start', kind: 'primary', onClick: () => backToShare() }] : [
-    { label: newSpirits ? 'Try new Spirits' : 'Change options', kind: newSpirits ? 'pv-pulse' : '', onClick: () => { st = null; welcome(); } },
-    { label: 'Play again ▶', kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
+  const buttons = room ? [{ label: t('Back to the start'), kind: 'primary', onClick: () => backToShare() }] : [
+    { label: newSpirits ? t('Try new Spirits') : t('Change options'), kind: newSpirits ? 'pv-pulse' : '', onClick: () => { st = null; welcome(); } },
+    { label: `${t('Play again')} ▶`, kind: 'primary', onClick: () => { tele('playAgain'); start(); } },
   ];
+  const who = list(names) || t('Nobody');
   if (isSets(game)) {
     document.getElementById('toasts')?.replaceChildren(); // the last turn's news would cover the results
-    const dlg = modal(iWon ? 'You win!' : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'win' : 'wins'}!`, setsResults(winners, iWon, names), buttons);
+    const dlg = modal(iWon ? t('You win!') : winners.length > 1 ? t('{names} win!', { names: who }) : t('{name} wins!', { name: who }), setsResults(winners, iWon, names), buttons);
     dlg.el.classList.add('pv-modal', 'pv-results-modal');
     const before = personalBest(dlg, setsBreakdown(game, st, HUMAN).total);
     addHighScores(dlg, before);
     return;
   }
-  const dlg = modal(iWon ? '🏆 You win!' : 'Game over', h('div', { class: 'stack pv-results' },
-    h('p', { class: 'big' }, iWon ? (winners.length > 1 ? `Well played - ${names.join(' & ')} win the game!` : 'Congratulations - you won the game!') : `${names.join(' & ') || 'Nobody'} won the game.`),
-    st.result?.reason ? h('p', { class: 'muted small' }, st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '')) : null,
+  const dlg = modal(iWon ? `🏆 ${t('You win!')}` : t('Game over'), h('div', { class: 'stack pv-results' },
+    h('p', { class: 'big' }, iWon ? (winners.length > 1 ? t('Well played - {names} win the game!', { names: who }) : t('Congratulations - you won the game!')) : t('{names} won the game.', { names: who })),
+    st.result?.reason ? h('p', { class: 'muted small' }, st.result.reasonMsg && locale() !== 'en' ? renderMessage(st.result.reasonMsg) : st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '')) : null,
     standings(st.lastHand),
     isSets(game) && st.lastHand?.scoreLines?.length ? h('ul', { class: 'score-why small' }, st.lastHand.scoreLines.map((t) => h('li', {}, t))) : null,
-    h('p', { class: 'muted small' }, `${st.handsPlayed ? `${st.handsPlayed} ${isShedding(game) ? 'round' : 'hand'}${st.handsPlayed > 1 ? 's' : ''} · ` : ''}${st.turn.number} turns`)),
+    h('p', { class: 'muted small' }, `${st.handsPlayed ? `${isShedding(game) ? tn(st.handsPlayed, '{n} round', '{n} rounds') : tn(st.handsPlayed, '{n} hand', '{n} hands')} · ` : ''}${tn(st.turn.number, '{n} turn', '{n} turns')}`)),
   buttons);
   dlg.el.classList.add('pv-modal');
   addHighScores(dlg);
@@ -3511,7 +3564,7 @@ function personalBest(dlg, points) {
   if (before !== undefined && points > before) bestNotice(dlg, points, before);
   return before;
 }
-const bestNotice = (dlg, points, before) => resultNotice(dlg, 'best', `🎉 A new personal best: ${points} points, beating your best of ${before}.`);
+const bestNotice = (dlg, points, before) => resultNotice(dlg, 'best', `🎉 ${tn(points, 'A new personal best: {n} point, beating your best of {before}.', 'A new personal best: {n} points, beating your best of {before}.', { before })}`);
 
 // After a game through a share link: where it puts you on the link's high scores.
 // `before`: this player's best kept on this device (none yet: their earlier
@@ -3521,17 +3574,17 @@ function addHighScores(dlg, before) {
   const sid = room ? `v_room_${room.code}` : session?.id;
   if (!sid) return;
   const onMine = ({ rank, of, score, entries, entry }) => {
-    if (rank === 1 && of > 1) resultNotice(dlg, 'top', `🏆 A new high score on this link: ${score} points, the best of ${of} games!`);
+    if (rank === 1 && of > 1) resultNotice(dlg, 'top', `🏆 ${tn(score, 'A new high score on this link: {n} point, the best of {of} games!', 'A new high score on this link: {n} points, the best of {of} games!', { of })}`);
     if (before === undefined) {
       const earlier = entries.filter((x) => x !== entry && x.name === entry.name).map((x) => x.score);
       if (earlier.length && score > Math.max(...earlier)) bestNotice(dlg, score, Math.max(...earlier));
     }
   };
-  dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: 'High scores on this link', retry: true, onMine }));
+  dlg.el.querySelector('.modal-body')?.append(highScores({ mine: [`${sid}:${HUMAN}`], rows: 5, title: t('High scores on this link'), retry: true, onMine }));
 }
 
 // "Tanners": the cards that cost points when they end in no set.
-const penaltyNames = () => Object.keys(setsCfg(game).penalty || {}).map((d) => `${game.cards.find((c) => c.id === d)?.name || d}s`).join(' and ');
+const penaltyNames = () => list(Object.keys(setsCfg(game).penalty || {}).map((d) => game.cards.find((c) => c.id === d)?.name || d));
 
 // Set collection results: the winner (in their spirit's colours and picture),
 // then everyone's Day and Night points side by side, adding up to the total.
@@ -3542,25 +3595,25 @@ function setsResults(winners, iWon, names) {
   const spiritCard = pw ? spiritDef(game, pw) : null;
   const hue = spiritCard?.color || '#c9a227';
   const art = spiritCard?.image ? `url("${absUrl(spiritCard.image)}")` : 'none';
-  const who = (p) => (p.id === HUMAN ? 'You' : p.name);
+  const who = (p) => (p.id === HUMAN ? t('You') : p.name);
   // "Defend ×2, Dinner, Magic"
   const setNames = (z) => {
     const n = {};
     z.tricks.forEach((t) => { n[t.label] = (n[t.label] || 0) + 1; });
-    return Object.entries(n).map(([k, v]) => (v > 1 ? `${k} ×${v}` : k)).join(', ') || 'no sets';
+    return Object.entries(n).map(([k, v]) => (v > 1 ? `${k} ×${v}` : k)).join(', ') || t('no sets');
   };
   const zoneCell = (z, icon) => h('div', { class: `pv-res-zone ${z.secret ? 'night' : 'day'}` },
     h('span', { class: 'pv-res-zname' }, icon, ' ', z.name),
     h('b', { class: 'pv-res-pts' }, String(z.points)),
     h('small', {}, z.multiplier !== 1 ? `${z.raw} ×${z.multiplier}` : '\u00a0'));
-  const reason = st.result?.reason ? st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '') : '';
+  const reason = st.result?.reasonMsg && locale() !== 'en' ? renderMessage(st.result.reasonMsg) : st.result?.reason ? st.result.reason.replace(/ \([^)]*[<>=][^)]*\)$/, '') : '';
   return h('div', { class: 'pv-res' },
     h('div', { class: 'pv-res-hero', style: { '--spirit': hue, '--art': art } },
       spiritCard ? cardFace(spiritCard, { size: 96, extraClass: 'pv-res-card' }) : h('div', { class: 'pv-res-crown' }, '🏆'),
       h('div', { class: 'pv-res-head' },
-        h('div', { class: 'pv-res-title' }, iWon ? (winners.length > 1 ? `${names.join(' & ')} share the win!` : 'You win!') : `${names.join(' & ') || 'Nobody'} ${winners.length > 1 ? 'share the win' : 'wins'}`),
-        h('div', { class: 'pv-res-sub' }, `${top.b.total} points${pw ? ` as the ${pw.name}` : ''}`),
-        h('div', { class: 'pv-res-meta' }, [reason, `${st.turn.number} turns`].filter(Boolean).join(' · ')))),
+        h('div', { class: 'pv-res-title' }, iWon ? (winners.length > 1 ? t('{names} share the win!', { names: list(names) }) : t('You win!')) : winners.length > 1 ? t('{names} share the win', { names: list(names) }) : t('{name} wins', { name: list(names) || t('Nobody') })),
+        h('div', { class: 'pv-res-sub' }, pw ? tn(top.b.total, '{n} point as the {spirit}', '{n} points as the {spirit}', { spirit: pw.name }) : tn(top.b.total, '{n} point', '{n} points')),
+        h('div', { class: 'pv-res-meta' }, [reason, tn(st.turn.number, '{n} turn', '{n} turns')].filter(Boolean).join(' · ')))),
     h('div', { class: 'pv-res-table' },
       rows.map((r, i) => {
         const won = winners.includes(r.p.id);
@@ -3576,9 +3629,9 @@ function setsResults(winners, iWon, names) {
           h('span', { class: 'pv-res-op op1' }, '+'),
           night.map((z) => zoneCell(z, '🌙')),
           h('span', { class: 'pv-res-op op2' }, '='),
-          h('div', { class: 'pv-res-total' }, h('b', {}, String(r.b.total)), h('small', {}, 'points')),
+          h('div', { class: 'pv-res-total' }, h('b', {}, String(r.b.total)), h('small', {}, tn(r.b.total, 'point', 'points'))),
           h('div', { class: 'pv-res-sets' }, r.b.zones.map((z) => h('span', {}, z.secret ? '🌙 ' : '☀️ ', setNames(z))),
-            r.b.penalty ? h('span', { class: 'pv-res-pen' }, `−${r.b.penalty} for ${penaltyNames()} in no set (taken off the Day and Night points)`) : null));
+            r.b.penalty ? h('span', { class: 'pv-res-pen' }, t('−{n} for {cards} in no set (taken off the Day and Night points)', { n: r.b.penalty, cards: penaltyNames() })) : null));
       })));
 }
 
@@ -3594,4 +3647,4 @@ if (/(?:^|[#&])debug=1/.test(location.hash)) window.__pv = { get st() { return s
 watchFit(app);
 registerOffline();
 boot();
-watchVersion(() => showReloadBar('A new version of this game has been published - reload to use it.'));
+watchVersion(() => showReloadBar(t('A new version of this game has been published - reload to use it.')));
