@@ -1601,7 +1601,7 @@ function render() {
   if (stackSel.length && (!myTurn() || stackSel.some((u) => st.cards[u]?.zone !== `${HUMAN}.${setsCfg(game).giveZone}`))) stackSel = [];
   app.replaceChildren(h('div', { class: `pv ${feedOpen ? 'feed-open' : ''} ${isSets(game) ? 'pv-no-top' : ''}` },
     isSets(game) ? burgerMenu() : topBar(),
-    h('div', { class: 'pv-main' },
+    h('div', { class: `pv-main ${isSets(game) ? 'pv-main-sets' : ''}` },
       h('div', { class: 'pv-opps' }, st.players.filter((p) => p.id !== HUMAN).map((p) => opponent(p, winners))),
       tableArea(),
       myArea()),
@@ -1609,7 +1609,75 @@ function render() {
     cheatOpen && isSets(game) ? cheatSheet() : null));
   drawTakeArrows();
   checkHandPictures();
+  fitOppSets();
+  fitMyZones();
 }
+
+// ---------------------------------------------------------------- fitting the sets to the screen
+// Another player's Day sets that would make their panel too tall are drawn
+// tighter: first the cards of each set overlap more ('dense'), then each set
+// is one card with how many are in it ('piles'), then sets that are the same
+// (name and points) are shown once with how many there are ('merged').
+// Measured once per redraw, never while dragging, so nothing flips back and forth.
+function fitOppSets() {
+  if (!isSets(game) || !st) return;
+  const fit = Number(app.querySelector('.pv')?.style.getPropertyValue('--fit')) || 1;
+  const maxH = Math.max(90, (window.innerHeight / fit) * 0.2);
+  for (const box of app.querySelectorAll('.pv-opp .pv-opp-zone .pv-sets.compact')) {
+    for (const level of ['dense', 'piles', 'merged']) {
+      if (box.offsetHeight <= maxH) break;
+      box.classList.add(level);
+      if (level === 'merged') mergeSameSets(box);
+    }
+  }
+}
+function mergeSameSets(box) {
+  const seen = new Map();
+  for (const g of box.querySelectorAll(':scope > .pv-tg:not(.loose)')) {
+    const key = g.querySelector('.pv-tg-label')?.textContent;
+    const first = seen.get(key);
+    if (!first) { seen.set(key, g); continue; }
+    g.classList.add('pv-tg-dup');
+    first.dataset.times = String(Number(first.dataset.times || 1) + 1);
+  }
+  for (const g of seen.values()) {
+    if (g.dataset.times) g.querySelector('.pv-tg-label')?.prepend(h('b', { class: 'pv-tg-times' }, `${g.dataset.times}× `));
+  }
+}
+
+// On wide screens your Day and Night sets each have a column of the table
+// (beside the piles and your hand) and their cards are drawn as large as
+// still fits in it. Their size is worked out after each redraw (and after the
+// table is fitted to the screen), never during a drag.
+const ZONE_CW = [40, 104];
+function fitMyZones() {
+  const zones = [...app.querySelectorAll('.pv-me .pv-my-zone')];
+  // The column with more cards in it is wider (by how many cards each has, not
+  // by measuring, so it can't go back and forth).
+  const main = app.querySelector('.pv-main-sets');
+  if (main && zones.length === 2) {
+    const [d, n] = zones.map((z) => Math.max(6, z.querySelectorAll('.card').length));
+    const share = Math.min(1.45, Math.max(0.55, (2 * d) / (d + n)));
+    main.style.setProperty('--pv-day-fr', `${share}fr`);
+    main.style.setProperty('--pv-night-fr', `${2 - share}fr`);
+  }
+  for (const zone of zones) {
+    const box = zone.querySelector(':scope > .pv-sets');
+    zone.classList.remove('pv-zone-scroll');
+    if (!box || !getComputedStyle(box).contain.includes('size')) { zone.style.removeProperty('--cw'); continue; }
+    const fits = (cw) => {
+      zone.style.setProperty('--cw', `${cw}px`);
+      return box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+    };
+    let [lo, hi] = ZONE_CW;
+    if (fits(hi)) continue;
+    if (!fits(lo)) { zone.classList.add('pv-zone-scroll'); continue; } // (very many cards: it scrolls)
+    while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
+    fits(lo);
+  }
+}
+// The table is scaled to the screen after each redraw (appshell.js): the zones follow.
+document.addEventListener('pv-fitted', () => { if (!drag) fitMyZones(); });
 
 // Set-collection games: no top bar, a menu button in the corner instead.
 function burgerMenu() {
@@ -1925,8 +1993,8 @@ function trickGroups(zid, { compact = false } = {}) {
       const o = stackOpts.find((x) => x.cards.length === t.cards.length && x.cards.every((u) => t.cards.includes(u)));
       const open = !t.stacked && canStackHere;
       const gi = t.stacked ? r.stacks.indexOf(t) : -1;
-      return h('div', { class: `pv-tg ${t.stacked ? 'stacked' : ''} ${open ? 'open' : ''}`, dataset: gi >= 0 && own ? { group: gi } : undefined, title: t.stacked ? 'Stacked: safe, and it always scores as this set' : open ? 'Not stacked: other players can use these cards' : '' },
-        h('div', { class: 'pv-tg-cards' }, (vertical ? keyCardLast(t) : t.cards).map(card)),
+      return h('div', { class: `pv-tg ${t.stacked ? 'stacked' : ''} ${open ? 'open' : ''}`, dataset: { ...(gi >= 0 && own ? { group: gi } : {}), n: t.cards.length }, title: t.stacked ? 'Stacked: safe, and it always scores as this set' : open ? 'Not stacked: other players can use these cards' : '' },
+        h('div', { class: 'pv-tg-cards' }, (vertical || compact ? keyCardLast(t) : t.cards).map((u, k) => { const el = card(u); el.style.setProperty('--k', k); return el; })),
         h('div', { class: 'pv-tg-label' }, `${t.stacked ? '🔒 ' : ''}${t.label} `,
           h('span', { class: 'pv-tg-calc' }, pts(t)), h('span', { class: 'pv-tg-total' }, String(Math.round(t.points * m * 100) / 100)), open && !o ? ' · not stacked' : ''),
         o ? h('button', { class: 'btn small pv-stack-btn', onclick: (e) => { e.stopPropagation(); act(o.action); }, title: o.label }, '🔒 Stack') : null);
@@ -2232,10 +2300,12 @@ function myArea() {
     title: handTake ? `${handTake.label}${overLimit(handTake) ? limitNote() : ''}` : '',
   }, cards.length ? null : h('div', { class: 'pv-hand-slot' }, 'Your hand'), cards.map((u) => handCard(u, lm, sets)));
   if (sets) {
-    // Your name above the hand; prompts that need you now; the hand; then whose turn it is.
+    // Whose turn it is (and End turn) first, so it is never pushed out of view;
+    // then your name, prompts that need you now, and the hand.
     const context = myTurn() && lm?.options && (sel || selMarket || lm.retiring || lm.placing) ? tip : '';
     return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
       mySets(),
+      turnBar(lm, tip),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
         myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', 'Your last turn!', 'The deck is empty. After this turn, the Night sets are revealed.') : null,
@@ -2244,8 +2314,7 @@ function myArea() {
         sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
         context ? h('p', { class: 'pv-tip' }, context) : null,
         actions.filter((b) => !/End turn/.test(b.textContent)).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !/End turn/.test(b.textContent))) : null),
-      handEl,
-      turnBar(lm, tip));
+      handEl);
   }
   return h('section', { class: `pv-me ${myTurn() ? 'turn' : ''} ${sets ? 'pv-me-sets' : ''}` },
     h('div', { class: 'pv-me-head' },
@@ -2939,7 +3008,7 @@ function dragFrame() {
   // A set the card could go into in several ways spreads out while the card is over it.
   const group = hit?.closest?.('.pv-tg[data-group]');
   const splitting = group && drag.targets.some((t) => t.split && t.el === group) ? group : null;
-  if (splitting !== drag.spread) { drag.spread?.classList.remove('pv-spread'); splitting?.classList.add('pv-spread'); drag.spread = splitting; }
+  if (splitting !== drag.spread) { unspread(drag.spread); spreadSet(splitting); drag.spread = splitting; }
   if (over !== drag.over) {
     drag.over?.el.classList.remove('pv-drop-over', 'pv-limit');
     over?.el.classList.add('pv-drop-over');
@@ -2952,6 +3021,32 @@ function dragFrame() {
   }
   showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${over.option.label}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
   drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
+}
+
+// A set spreads out over what is around it (it is moved, not resized, so the
+// rest of the table stays where it is). It spreads back (up or left) as far as
+// it needs to so that it stays on the screen.
+function spreadSet(g) {
+  if (!g) return;
+  const cards = [...g.querySelectorAll(':scope > .pv-tg-cards > .card')];
+  if (cards.length > 1) {
+    const fit = Number(app.querySelector('.pv')?.style.getPropertyValue('--fit')) || 1;
+    const cw = cards[0].getBoundingClientRect().width / fit;
+    const vertical = !!g.closest('.pv-sets.vertical') && !g.classList.contains('loose');
+    const strip = parseFloat(getComputedStyle(g).getPropertyValue('--pv-strip')) || 0.3;
+    // How far apart each card moves: enough to show the whole card (with a small gap).
+    const step = vertical ? (1.4 - strip) * cw + 4 : (g.classList.contains('stacked') ? 0.62 : 0.42) * cw + 6;
+    const box = g.getBoundingClientRect();
+    const over = vertical ? box.bottom + (cards.length - 1) * step * fit - (window.innerHeight - 6) : box.right + (cards.length - 1) * step * fit - (window.innerWidth - 6);
+    const back = over > 0 ? Math.min(cards.length - 1, Math.ceil(over / (step * fit))) : 0;
+    g.style.setProperty('--sd', `${step}px`);
+    g.style.setProperty('--sk', String(-back));
+    g.classList.toggle('pv-spread-v', vertical);
+  }
+  g.classList.add('pv-spread');
+}
+function unspread(g) {
+  g?.classList.remove('pv-spread');
 }
 
 // ---------------------------------------------------------------- peeking at your sets
@@ -3063,7 +3158,7 @@ function stopDrag() {
   drag.tip?.remove();
   drag.el.classList.remove('pv-drag-source');
   for (const t of drag.targets) t.el.classList.remove('pv-drop', 'pv-drop-over', 'pv-limit');
-  drag.spread?.classList.remove('pv-spread');
+  unspread(drag.spread);
   for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
   document.body.classList.remove('pv-dragging');
   drag = null;
