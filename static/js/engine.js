@@ -126,6 +126,7 @@ function placeCard(project, st, uid, toZid, { faceUp, position } = {}) {
   c.zone = toZid;
   c.faceUp = faceUp ?? def.faceUp ?? true;
   if (position === 'bottom') to.cards.unshift(uid);
+  else if (Number.isInteger(position) && position >= 0 && position < to.cards.length) to.cards.splice(position, 0, uid);
   else to.cards.push(uid);
 }
 
@@ -279,9 +280,10 @@ function powerStartCards(project, st) {
       let u = find(S.drawZone);
       if (u) placeCard(project, st, u, hand);
       else if ((u = find(S.marketZone))) {
+        const at = st.zones[S.marketZone].cards.indexOf(u);
         placeCard(project, st, u, hand);
         const top = st.zones[S.drawZone]?.cards.at(-1);
-        if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
+        if (top) placeCard(project, st, top, S.marketZone, { faceUp: true, position: at });
       }
       if (u) log(st, 'system', 'setup', `${p.name} starts with a ${cardName(project, st, u)} (${pw.name}).`, { data: { player: p.id, card: u } });
     }
@@ -1954,10 +1956,12 @@ function setsApply(project, st, a, actor) {
       if (!z || st.zones[z]?.owner !== actor || !(S.takeTo || []).includes(st.zones[z].defId)) throw new Error(`The cards under it go to your ${(S.takeTo || []).map((x) => zoneDef(project, x)?.name).join(' or ')}.`);
       return z;
     });
+    // The new card goes into the gap, so the other face-up cards stay where they are.
+    const at = market.cards.indexOf(a.with);
     placeCard(project, st, a.with, dest);
     under.forEach((u, i) => placeCard(project, st, u, underTo[i]));
     const top = deck?.cards[deck.cards.length - 1];
-    if (top) placeCard(project, st, top, S.marketZone, { faceUp: !!S.refillFaceUp || !blind });
+    if (top) placeCard(project, st, top, S.marketZone, { faceUp: !!S.refillFaceUp || !blind, position: at });
     const where = (z) => (st.zones[z].defId === 'hand' ? 'hand' : zoneDef(project, st.zones[z].defId)?.name);
     const extra = under.length ? ` with the card${under.length === 1 ? '' : 's'} under it: ${under.map((u, i) => `${cardName(project, st, u)} (${where(underTo[i])})`).join(', ')}` : '';
     if (blind) {
@@ -2131,7 +2135,7 @@ function placeUnder(project, st, a, actor) {
   H.placing = null;
   const deck = st.zones[S.drawZone];
   const top = deck?.cards[deck.cards.length - 1];
-  if (top) placeCard(project, st, top, S.marketZone, { faceUp: true });
+  if (top) placeCard(project, st, top, S.marketZone, { faceUp: true, position: P.index });
   setsUsed(project, st, actor);
 }
 

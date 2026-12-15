@@ -1868,6 +1868,9 @@ function trickGroups(zid, { compact = false } = {}) {
   // "Stack them yourself": on your turn, tap your own lone cards to choose a stack.
   const choosing = own && myTurn() && !compact && setsCfg(game).arrange === 'manual' && canStack(game, st, zid);
   const arranging = own && myTurn() && !compact && ['manual', 'auto'].includes(setsCfg(game).arrange) && canStack(game, st, zid);
+  // Somewhere to drop a card into your Day sets without aiming at a set:
+  // the sets then sort themselves (a drop onto a set puts it in that set).
+  const dayDrop = own && !compact && isSets(game) && st.status === 'playing' && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}`;
   const card = (u) => {
     if (compact) return chipCard(u);
     const d = cardDef(game, st, u);
@@ -1928,7 +1931,9 @@ function trickGroups(zid, { compact = false } = {}) {
     }),
     r.loose.length ? h('div', { class: `pv-tg loose ${cfg?.secret ? '' : 'risk'}` }, h('div', { class: 'pv-tg-cards' }, r.loose.map(card)),
       h('div', { class: 'pv-tg-label' }, cfg?.secret ? 'not in a set yet' : own ? 'lone - others can use these' : 'lone')) : null,
-    !z.cards.length ? h('div', { class: 'pv-empty' }, compact ? '-' : 'empty') : null,
+    !z.cards.length && !dayDrop ? h('div', { class: 'pv-empty' }, compact ? '-' : 'empty') : null,
+    dayDrop ? h('div', { class: 'pv-day-drop', dataset: { dayDrop: zid }, title: 'Drop a card here to add it to your Day sets: they sort themselves into the best sets' },
+      h('b', {}, 'Drop here'), h('small', {}, 'your sets sort themselves')) : null,
     choosing && stackSel.length ? stackChooser() : null,
     choosing && !stackSel.length && r.lone.length + r.stacks.length > 1 ? h('div', { class: 'pv-stack-help' }, 'Tap lone cards to choose a set to stack, or drag a card onto a set to swap it in.') : null);
 }
@@ -2563,14 +2568,16 @@ function dragOptions(u, from) {
   return [...byPlace.entries()].map(([place, option]) => ({ place, option }));
 }
 
-// The last action of a turn into your Day sets: when it leaves cards on their
-// own (where other players can take them) and another way of grouping the
-// Day sets with the same card would leave fewer cards alone, or cheaper ones,
-// ask first: keep the sets as dropped, or take the better grouping. Either
-// way the move is made and play goes on. -> true when it asked.
+// The last action of a turn into your Day sets, when it leaves cards on their
+// own (where other players can take them): if another way of grouping the Day
+// sets with the same card leaves no card alone, the sets are simply grouped
+// that way. Only when some card has to be left alone however they are grouped,
+// and another grouping leaves fewer (or cheaper) cards alone or scores more,
+// ask: keep the sets as dropped, or take the other grouping. Either way the
+// move is made and play goes on. -> true when it grouped them or asked.
 let loneAsked = false;
 // A card put into your own sets that would make a set your spirit forbids
-// (the Panic Spirit: no Vision or Defend) gets a reminder; the move still goes
+// (the Panic Spirit: no Vision or Lovers) gets a reminder; the move still goes
 // ahead and the card stays on its own.
 function offSetWarning(action) {
   const x = action?.type === 'take' ? action.with : action?.card;
@@ -2633,6 +2640,15 @@ function askAboutLone(action) {
     seen.add(sig(o));
     outs.push(o);
   }
+  const go = (o) => { loneAsked = true; try { act(o.a); } finally { loneAsked = false; } };
+  // Every card can be in a set: group them that way (the most points of those), no question.
+  const fix = outs.filter((o) => !o.lone.length).sort((p, q) => q.points - p.points)[0];
+  if (fix) {
+    tele('loneFix', { card: cname(x), lone: mine.lone.map(cname), points: [mine.points, fix.points] });
+    toast(`Your ${zoneWord(zid)} were regrouped so that no card is left on its own: ${fix.sets.map((t) => t.label).join(', ')}.`, 'info', 4500);
+    go(fix);
+    return true;
+  }
   const safe = outs.filter((o) => safer(o, mine)).sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
   const rich = outs.filter((o) => richer(o, mine)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
   // The safest grouping, and the best-scoring one only when it scores more
@@ -2649,7 +2665,6 @@ function askAboutLone(action) {
   };
   const setsText = (o) => o.sets.map((t) => `${t.label} (${t.cards.map(cname).join(', ')})`).join(' · ') || 'no sets';
   const loneText = (o) => (o.lone.length ? `leaves ${names(o.lone)} on ${o.lone.length === 1 ? 'its' : 'their'} own` : 'every card is in a set');
-  const go = (o) => { loneAsked = true; try { act(o.a); } finally { loneAsked = false; } };
   tele('loneAsk', { card: cname(x), lone: mine.lone.map(cname), better: alts[0].lone.map(cname), points: [mine.points, ...alts.map((o) => o.points)] });
   const dlg = modal(`Leave ${names(mine.lone)} outside a set?`, h('div', { class: 'pv-lone-ask' },
     h('p', {}, `This is your last action, so your turn ends with ${names(mine.lone)} on ${mine.lone.length === 1 ? 'its' : 'their'} own in your ${zoneWord(zid)}, where another player can take ${mine.lone.length === 1 ? 'it' : 'them'}.`),
@@ -2798,6 +2813,16 @@ function setTargets(x, from) {
   return out;
 }
 
+// The drop area in your Day sets: the same move as dropping onto the zone,
+// with no set aimed at, so the sets sort themselves.
+function dayDropTargets(u, from) {
+  if (!isSets(game) || !['hand', 'market'].includes(from)) return [];
+  const zid = `${HUMAN}.${setsCfg(game).giveZone}`;
+  const el = app.querySelector(`.pv-day-drop[data-day-drop="${zid}"]`);
+  const t = el && dragOptions(u, from).find((x) => x.place === `zone:${zid}`);
+  return t ? [{ el, option: { ...t.option, label: `${t.option.label}: your sets sort themselves` } }] : [];
+}
+
 function placeName(o) {
   if (o.kind === 'swap') return `a ${st.zones[setsCfg(game).marketZone]?.name || 'face-up'} card to swap`;
   if (o.kind === 'discard') return 'one of the face-up cards';
@@ -2839,7 +2864,7 @@ function startPress(e, u, from, el) {
   const targets = dragOptions(u, from).map(({ place, option }) => {
     const [kind, id] = place.split(/:(.*)/);
     return { el: app.querySelector(kind === 'card' ? `.pv-role-market [data-card="${id}"]` : `[data-zone="${id}"]`), option };
-  }).concat(setTargets(u, from)).filter((t) => t.el);
+  }).concat(dayDropTargets(u, from), setTargets(u, from)).filter((t) => t.el);
   // A Day card that can go nowhere still lifts on your turn, so that dropping
   // it onto your cards can say why it makes no set there (see noSetHint).
   if (!targets.length && !(from === 'day' && isSets(game) && myTurn())) return;

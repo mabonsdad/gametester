@@ -1413,7 +1413,7 @@ test('a set bot never passes a whole turn while the deck has cards', () => {
   }
 });
 
-test('bots never give a card away: a card put into another player\'s Day takes a set, or the next action does', () => {
+test('bots never give a card away: a card put into another player\'s Day takes a set, or the next action does (passing on a Tanner is fine)', () => {
   const p = normalizeProject(werewolfProject());
   for (const style of ['standard', 'spoiler', 'random']) {
     for (let seed = 1; seed <= 3; seed++) {
@@ -1429,7 +1429,9 @@ test('bots never give a card away: a card put into another player\'s Day takes a
           apply(p, st, { ...a, actor: pid });
           const fresh = st.log.slice(n0).map((l) => l.type);
           if (pendingGift) assert.ok(fresh.includes('steal'), `${style}: a gift (${pendingGift}) not followed by taking the set`);
-          pendingGift = fresh.includes('give') ? `seed ${seed} turn ${turn}` : null;
+          // (Passing on a Tanner, which costs its holder points, is not a gift.)
+          const pass = !!p.automation.sets.penalty?.[st.cards[a.card]?.defId];
+          pendingGift = fresh.includes('give') && !pass ? `seed ${seed} turn ${turn}` : null;
           if (style === 'random') assert.ok(!pendingGift, 'the Random AI makes no gifts');
           if (st.status !== 'playing' || activePlayer(st).id !== pid) break;
         }
@@ -1532,6 +1534,32 @@ test('Weirdwolves option: discards go on top of a face-up card; taking it uncove
   }
 });
 
+test('Weirdwolves spirits: the Sun Spirit - sun cards +2; a set with a moon card (Vision too) keeps its cards but scores nothing', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 1 });
+  st.powers = { p1: 'sun', p2: 'trust', p3: 'moon', p4: 'hunger' };
+  const C = setsCompiled(p, st, 'p1.day');
+  const vision = matchGroup(C, ['seer', 'witch', 'werewolf', 'vampire']);
+  assert.equal(vision?.label, 'Vision', 'still a set, so its cards are safe');
+  assert.equal(vision.points, 0);
+  assert.equal(matchGroup(C, ['seer', 'villager', 'sister', 'cannibal']), null, 'no Vision of sun cards');
+  assert.equal(matchGroup(C, ['villager', 'villager', 'villager', 'villager']).points, 12, 'Execution 4, +2 for each Villager');
+});
+
+test('Weirdwolves: a card taken from the middle is replaced in its own slot; the others stay put', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 5 });
+  for (const slot of [0, 3, 1, 2]) {
+    const pid = activePlayer(st).id;
+    const before = st.zones.dayrow.cards.slice();
+    const top = st.zones.nightpile.cards.at(-1);
+    apply(p, st, { type: 'take', with: before[slot], to: 'hand', actor: pid });
+    const after = st.zones.dayrow.cards;
+    assert.equal(after[slot], top, `slot ${slot} gets the new card`);
+    assert.deepEqual(after.filter((_, i) => i !== slot), before.filter((_, i) => i !== slot), 'the other cards do not move');
+  }
+});
+
 test('Weirdwolves: a covered card taken with under: later - the cards under it are placed one by one', () => {
   const p = normalizeProject(werewolfProject());
   Object.assign(p.automation.sets, { marketRamp: false, handLimit: 3, marketDiscard: 'all' });
@@ -1539,11 +1567,13 @@ test('Weirdwolves: a covered card taken with under: later - the cards under it a
   const pid = activePlayer(st).id;
   for (let i = 0; i < 2; i++) apply(p, st, { type: 'take', with: st.zones.dayrow.cards[0], to: 'hand', actor: pid });
   const [x, y] = st.zones[`${pid}.hand`].cards;
-  const m = st.zones.dayrow.cards[2];
+  const m = st.zones.dayrow.cards.find((u) => st.cards[u].faceUp);
+  const slot = st.zones.dayrow.cards.indexOf(m);
   apply(p, st, { type: 'move', card: x, to: 'dayrow', onto: m, actor: pid });
   apply(p, st, { type: 'move', card: y, to: 'dayrow', onto: x, actor: pid });
   const next = activePlayer(st).id;
   const deck = st.zones.nightpile.cards.length;
+  const top = st.zones.nightpile.cards.at(-1);
   assert.equal(checkAction(p, st, { type: 'take', with: y, to: 'hand', under: 'later', actor: next }), null);
   apply(p, st, { type: 'take', with: y, to: 'hand', under: 'later', actor: next });
   assert.equal(st.cards[y].zone, `${next}.hand`, 'the top card is taken straight away');
@@ -1564,6 +1594,7 @@ test('Weirdwolves: a covered card taken with under: later - the cards under it a
   assert.equal(st.cards[x].zone, `${next}.hand`);
   assert.equal(st.hand.placing, null);
   assert.equal(st.zones.dayrow.cards.length, 4, 'then the gap is refilled');
+  assert.equal(st.zones.dayrow.cards[slot], top, 'the new card is in the slot the pile was in');
   assert.equal(st.zones.nightpile.cards.length, deck - 1);
   assert.equal(st.hand.actionsUsed, 1, 'one action in all');
   assert.ok(!st.hand.piles[y]);
