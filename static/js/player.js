@@ -32,6 +32,8 @@ let theme = themeOf(null); // the look (themes.js): opponents, words, stylesheet
 let cheatOpen = false;
 let burgerOpen = false; // set-collection games: the menu that replaces the top bar
 let helpOpen = false; // the 'Available actions?' pop-up
+let cardTip = null; // a card tapped to read about it: { uid } (shown in the coach panel)
+let coachNow = null; // what the coach panel shows this redraw (see coachPanel)
 // The list of what everyone did is a panel the player opens and closes; the
 // choice is remembered. feedSeen counts the entries they have already seen.
 const FEED_KEY = 'cgtb.player.feedOpen';
@@ -1419,6 +1421,8 @@ async function act(action) {
   selMarket = null;
   fanned = null;
   stackSel = [];
+  cardTip = null;
+  helpOpen = false;
   tele('move', { action: action.type, card: action.card ? cname(action.card) : undefined, to: action.to, ms: Date.now() - turnStartedAt });
   catchUp(from);
   save();
@@ -1599,18 +1603,22 @@ function render() {
   if (feedOpen) feedSeen = feedTotal;
   if (selMarket && (!myTurn() || !takeOptions(selMarket).length)) selMarket = null;
   if (stackSel.length && (!myTurn() || stackSel.some((u) => st.cards[u]?.zone !== `${HUMAN}.${setsCfg(game).giveZone}`))) stackSel = [];
+  coachNow = null;
+  if (cardTip && (sel || selMarket)) cardTip = null;
   app.replaceChildren(h('div', { class: `pv ${feedOpen ? 'feed-open' : ''} ${isSets(game) ? 'pv-no-top' : ''}` },
     isSets(game) ? burgerMenu() : topBar(),
-    h('div', { class: `pv-main ${isSets(game) ? 'pv-main-sets' : ''}` },
+    h('div', { class: `pv-main ${isSets(game) ? 'pv-main-sets' : ''} ${isSets(game) && myTurn() ? 'pv-myturn' : ''}` },
       h('div', { class: 'pv-opps' }, st.players.filter((p) => p.id !== HUMAN).map((p) => opponent(p, winners))),
       tableArea(),
       myArea()),
     feedOpen ? feedPanel() : null,
-    cheatOpen && isSets(game) ? cheatSheet() : null));
+    cheatOpen && isSets(game) ? cheatSheet() : null), ...[coachPanel()].filter(Boolean));
   drawTakeArrows();
   checkHandPictures();
   fitOppSets();
   fitMyZones();
+  keepPeek();
+  placeCoach();
 }
 
 // ---------------------------------------------------------------- fitting the sets to the screen
@@ -1650,31 +1658,86 @@ function mergeSameSets(box) {
 // still fits in it. Their size is worked out after each redraw (and after the
 // table is fitted to the screen), never during a drag.
 const ZONE_CW = [40, 104];
+// A column starts below the piles (so it is clear what is yours and what is
+// the table's) and reaches up beside them only when its sets need a second
+// row and the extra height makes its cards larger.
 function fitMyZones() {
   const zones = [...app.querySelectorAll('.pv-me .pv-my-zone')];
+  const main = app.querySelector('.pv-main-sets');
   // The column with more cards in it is wider (by how many cards each has, not
   // by measuring, so it can't go back and forth).
-  const main = app.querySelector('.pv-main-sets');
   if (main && zones.length === 2) {
     const [d, n] = zones.map((z) => Math.max(6, z.querySelectorAll('.card').length));
     const share = Math.min(1.45, Math.max(0.55, (2 * d) / (d + n)));
     main.style.setProperty('--pv-day-fr', `${share}fr`);
     main.style.setProperty('--pv-night-fr', `${2 - share}fr`);
   }
-  for (const zone of zones) {
-    const box = zone.querySelector(':scope > .pv-sets');
-    zone.classList.remove('pv-zone-scroll');
-    if (!box || !getComputedStyle(box).contain.includes('size')) { zone.style.removeProperty('--cw'); continue; }
-    const fits = (cw) => {
-      zone.style.setProperty('--cw', `${cw}px`);
-      return box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
-    };
-    let [lo, hi] = ZONE_CW;
-    if (fits(hi)) continue;
-    if (!fits(lo)) { zone.classList.add('pv-zone-scroll'); continue; } // (very many cards: it scrolls)
+  main?.classList.remove('pv-tall');
+  const short = zones.map(fitZone);
+  if (main && short.some((r) => r && r.rows > 1)) {
+    main.classList.add('pv-tall');
+    const tall = zones.map(fitZone);
+    if (!tall.some((r, i) => r && short[i] && r.cw > short[i].cw + 4)) { main.classList.remove('pv-tall'); zones.forEach(fitZone); }
+  }
+  drawMyFrame(main, zones);
+}
+// Your part of the table, outlined: a U round the piles, its sides your Day
+// and Night sets, its base your name and hand; whose turn it is sits in the
+// notch, under the piles. Drawn after the columns are sized (never during a drag).
+function drawMyFrame(main, zones) {
+  main?.querySelector(':scope > .pv-frame')?.remove();
+  const turn = main?.querySelector('.pv-me-turn');
+  const hand = main?.querySelector('.pv-me-sets > .pv-hand');
+  if (!main || zones.length !== 2 || !turn || !hand || !getComputedStyle(zones[0].querySelector(':scope > .pv-sets') || zones[0]).contain.includes('size')) return;
+  const k = pvFit();
+  const m = main.getBoundingClientRect();
+  const R = (el) => { const r = el.getBoundingClientRect(); return { l: (r.left - m.left) / k, t: (r.top - m.top) / k, r: (r.right - m.left) / k, b: (r.bottom - m.top) / k }; };
+  const [L, N] = zones.map(R); const T = R(turn); const H = R(hand);
+  const pad = 6;
+  const x0 = L.l - pad; const x1 = L.r + pad; const x2 = N.l - pad; const x3 = N.r + pad;
+  const top = Math.min(L.t, N.t) - pad; const notch = T.b + pad; const bottom = Math.max(L.b, N.b, H.b) + pad;
+  const pts = [[x0, top], [x1, top], [x1, notch], [x2, notch], [x2, top], [x3, top], [x3, bottom], [x0, bottom]];
+  // Rounded corners.
+  const rad = 16;
+  let d = '';
+  pts.forEach((p, i) => {
+    const a = pts[(i + pts.length - 1) % pts.length]; const c = pts[(i + 1) % pts.length];
+    const toward = (q, len) => { const dx = q[0] - p[0]; const dy = q[1] - p[1]; const n = Math.hypot(dx, dy) || 1; const r = Math.min(len, n / 2); return [p[0] + (dx / n) * r, p[1] + (dy / n) * r]; };
+    const s0 = toward(a, rad); const s1 = toward(c, rad);
+    d += `${i ? 'L' : 'M'}${s0[0].toFixed(1)},${s0[1].toFixed(1)} Q${p[0].toFixed(1)},${p[1].toFixed(1)} ${s1[0].toFixed(1)},${s1[1].toFixed(1)} `;
+  });
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'pv-frame');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', `${d}Z`);
+  svg.append(path);
+  main.prepend(svg);
+}
+// The largest card size (between ZONE_CW) at which a column's sets fit, and
+// how many rows of sets that makes. null when the column is not sized this way.
+function fitZone(zone) {
+  const box = zone.querySelector(':scope > .pv-sets');
+  zone.classList.remove('pv-zone-scroll');
+  if (!box || !getComputedStyle(box).contain.includes('size')) { zone.style.removeProperty('--cw'); return null; }
+  const fits = (cw) => {
+    zone.style.setProperty('--cw', `${cw}px`);
+    return box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+  };
+  let [lo, hi] = ZONE_CW;
+  if (fits(hi)) lo = hi;
+  else if (!fits(lo)) zone.classList.add('pv-zone-scroll'); // (very many cards: it scrolls)
+  else {
     while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
     fits(lo);
   }
+  // Rows of sets (the drop area is not a set).
+  let rows = 0; let bottom = -Infinity;
+  for (const el of [...box.children].filter((c) => c.classList.contains('pv-tg')).sort((a, b) => a.offsetTop - b.offsetTop)) {
+    if (el.offsetTop >= bottom - 1) { rows++; bottom = el.offsetTop + el.offsetHeight; } else bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+  }
+  return { cw: lo, rows };
 }
 // The table is scaled to the screen after each redraw (appshell.js): the zones follow.
 document.addEventListener('pv-fitted', () => { if (!drag) fitMyZones(); });
@@ -1687,7 +1750,8 @@ function burgerMenu() {
   const btn = h('button', { class: `pv-burger ${burgerOpen ? 'open' : ''}`, title: 'Menu', 'aria-expanded': String(burgerOpen), onclick: () => { burgerOpen = !burgerOpen; render(); } },
     burgerOpen ? '✕' : '☰', !burgerOpen && unread > 0 ? h('span', { class: 'pv-unread' }, unread > 9 ? '9+' : String(unread)) : null);
   if (!burgerOpen) return btn;
-  return h('div', {},
+  // (display: contents, so the open menu never takes a column of the table's grid)
+  return h('div', { class: 'pv-burger-wrap' },
     h('div', { class: 'pv-burger-shade', onclick: close() }),
     btn,
     h('nav', { class: 'pv-burger-menu' },
@@ -1786,7 +1850,7 @@ function chipCard(u) {
   if (!isVisibleTo(game, st, u, HUMAN) || !d) return h('span', { class: `pv-chipcard back ${game.cardBack.thumb ? 'thumb' : ''}`, style: game.cardBack.thumb ? thumbStyle(game.cardBack) : { background: game.cardBack.color }, dataset: { card: u } });
   const el = defChip(d);
   el.dataset.card = u;
-  el.addEventListener('click', (e) => { if (!e.currentTarget.closest('.pv-target')) { e.stopPropagation(); showCardInfo(d); } });
+  el.addEventListener('click', (e) => { if (!e.currentTarget.closest('.pv-target')) { e.stopPropagation(); tipAbout(e.currentTarget, d); } });
   return el;
 }
 
@@ -1881,6 +1945,88 @@ function pickedInfo(d) {
 // Everything about a card, readable on any screen (tap a card to see it):
 // the card big on the table's colours, and beside it what it is worth, the
 // sets it makes (with a small one laid out) and its rule.
+// ---------------------------------------------------------------- the coach panel
+// One floating panel, over the table and pointing at what it is about, for
+// everything that explains something as you play: a tapped card (what it is,
+// with More for the whole story), a picked-up card (where it can go), the "?"
+// in the turn lozenge, and cards to place. It never takes room on the page, so
+// nothing moves when it opens. (A tutorial can use it too: coachFor's spec is
+// { at, title, chip, card, text, buttons }.)
+function tipAbout(el, d) {
+  const uid = el?.dataset?.card || el?.closest?.('[data-card]')?.dataset.card;
+  if (!uid || !el.closest?.('.pv')) return showCardInfo(d);
+  cardTip = cardTip?.uid === uid ? null : { uid };
+  helpOpen = false;
+  render();
+}
+// The tip without the card's name in front (the panel's heading names it).
+const unnamed = (t) => (t ? t.replace(/^[^:]{1,40}: /, '').replace(/^./, (c) => c.toUpperCase()) : t);
+function coachFor(context, lm, tip) {
+  const more = (d) => ({ label: 'More about it', onclick: () => showCardInfo(d) });
+  if (sel && st.cards[sel] && myTurn()) {
+    const d = cardDef(game, st, sel);
+    return { at: `.pv-hand [data-card="${sel}"]`, card: d, text: unnamed(context), buttons: [{ label: 'Put it back', onclick: () => { sel = null; render(); } }, more(d)] };
+  }
+  if (selMarket && myTurn()) {
+    const seen = isVisibleTo(game, st, selMarket, HUMAN);
+    const d = seen ? cardDef(game, st, selMarket) : null;
+    // (Above the piles: the arrows to where it can go run down from them.)
+    return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : 'A face-down card', text: unnamed(context), buttons: [{ label: 'Leave it', onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
+  }
+  if (myTurn() && lm?.options && (lm.placing || lm.retiring) && context) return { at: '.pv-turnbar', title: lm.retiring ? 'Move a set' : 'Place your cards', text: context };
+  if (helpOpen && myTurn() && lm?.options && tip) return { at: '.pv-turnbar .pv-whose', title: 'What you can do', text: tip, buttons: [{ label: 'Got it', onclick: () => { helpOpen = false; render(); } }] };
+  return null;
+}
+function coachPanel() {
+  let spec = coachNow;
+  if (!spec && cardTip) {
+    const c = st.cards[cardTip.uid];
+    const d = c && isVisibleTo(game, st, cardTip.uid, HUMAN) ? cardDef(game, st, cardTip.uid) : null;
+    if (d) spec = { at: `.pv [data-card="${cardTip.uid}"]`, card: d, buttons: [{ label: 'More about it', onclick: () => { cardTip = null; render(); showCardInfo(d); } }], closable: true };
+    else cardTip = null;
+  }
+  if (!spec) return null;
+  const d = spec.card;
+  const v = d?.stats?.[setsCfg(game)?.valueStat || 'value'];
+  const close = spec.closable ? h('button', { class: 'pv-coach-x', title: 'Close', 'aria-label': 'Close', onclick: () => { cardTip = null; render(); } }, '✕') : null;
+  const panel = h('div', { class: 'pv-coach', role: 'dialog', 'aria-live': 'polite', dataset: { at: spec.at, side: spec.side || '' } },
+    h('div', { class: 'pv-coach-head' },
+      d ? defChip(d) : null,
+      h('b', {}, spec.title || d?.name || ''),
+      d && v != null ? h('span', { class: 'pv-chip gold' }, /^(same|wild|copy|match)$/i.test(String(v)) ? 'wild' : `value ${v}`) : null,
+      close),
+    d?.rules ? h('p', { class: 'pv-coach-rules' }, d.rules) : null,
+    spec.text ? h('p', { class: 'pv-coach-text' }, spec.text) : null,
+    spec.buttons?.filter(Boolean).length ? h('div', { class: 'pv-coach-btns' }, spec.buttons.filter(Boolean).map((b) => h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); b.onclick(); } }, b.label))) : null,
+    h('span', { class: 'pv-coach-arrow', 'aria-hidden': 'true' }));
+  panel.addEventListener('click', (e) => e.stopPropagation());
+  return panel;
+}
+// Next to what it is about: above it if there is room (below for the piles at the top), kept on the screen.
+function placeCoach() {
+  const panel = app.querySelector(':scope > .pv-coach');
+  if (!panel) return;
+  const anchor = app.querySelector(panel.dataset.at);
+  if (!anchor) { panel.remove(); return; }
+  // Phones: a sheet along the bottom of the screen, clear of the zones you tap.
+  const dock = window.innerWidth < 700;
+  panel.classList.toggle('docked', dock);
+  if (dock) { panel.style.left = ''; panel.style.top = ''; panel.classList.add('placed'); return; }
+  const a = anchor.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  const gap = 12;
+  const below = panel.dataset.side === 'below' ? a.bottom + gap + p.height < window.innerHeight - 8 || a.top - gap - p.height < 8 : a.top - gap - p.height < 8;
+  const top = below ? Math.min(window.innerHeight - p.height - 8, a.bottom + gap) : a.top - gap - p.height;
+  const left = Math.max(8, Math.min(window.innerWidth - p.width - 8, a.left + a.width / 2 - p.width / 2));
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(Math.max(8, top))}px`;
+  panel.classList.toggle('below', below);
+  panel.style.setProperty('--arrow-x', `${Math.round(Math.max(16, Math.min(p.width - 16, a.left + a.width / 2 - left)))}px`);
+  panel.classList.add('placed');
+}
+window.addEventListener('resize', () => placeCoach());
+document.addEventListener('pv-fitted', () => placeCoach());
+
 function showCardInfo(d) {
   if (!d) return;
   tele('cardInfo', { card: d.name });
@@ -1920,7 +2066,7 @@ const infoOnClick = (el, d) => {
     const t = e.currentTarget;
     if (e.defaultPrevented || t.closest('.pv-target') || t.classList.contains('pv-drawable')) return; // a click that does something else
     e.stopPropagation();
-    showCardInfo(d);
+    tipAbout(t, d);
   });
   el.classList.add('pv-info');
   return el;
@@ -2264,9 +2410,9 @@ function myArea() {
   } else if (myTurn() && sets && lm?.options) {
     if (!lm.discarding) {
       // Where a picked-up card can go is shown on the zones themselves (tap one, or drag the card there).
-      if (sel) actions.push(h('button', { class: 'btn small', onclick: () => { sel = null; render(); } }, 'Put it back'));
-      if (selMarket) actions.push(h('button', { class: 'btn small', onclick: () => { selMarket = null; render(); } }, 'Leave it'));
-      if (!sel && lm.canDraw) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'draw' }) }, `Draw from the ${st.zones[setsCfg(game).drawZone]?.name || 'pile'}`));
+      if (sel && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { sel = null; render(); } }, 'Put it back'));
+      if (selMarket && !sets) actions.push(h('button', { class: 'btn small', onclick: () => { selMarket = null; render(); } }, 'Leave it'));
+      if (lm.canDraw) actions.push(h('button', { class: 'btn', onclick: () => act({ type: 'draw' }) }, `Draw from the ${st.zones[setsCfg(game).drawZone]?.name || 'pile'}`));
       if (!sel && !selMarket && !lm.placing) actions.push(h('button', { class: `btn ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => act({ type: 'endTurn' }) }, lm.actionsLeft ? 'End turn early' : 'End turn'));
     }
   } else if (myTurn()) {
@@ -2302,17 +2448,21 @@ function myArea() {
   if (sets) {
     // Whose turn it is (and End turn) first, so it is never pushed out of view;
     // then your name, prompts that need you now, and the hand.
+    // What to do with a picked-up card (or the cards to place) goes in the coach
+    // panel over the table, so the page itself does not move.
     const context = myTurn() && lm?.options && (sel || selMarket || lm.retiring || lm.placing) ? tip : '';
+    coachNow = coachFor(context, lm, tip);
     return h('section', { class: `pv-me pv-me-sets ${myTurn() ? 'turn' : ''}` },
       mySets(),
-      turnBar(lm, tip),
+      // Whose turn it is, End turn and the last-turn warning: on wide screens
+      // just under the piles, in the notch of your part of the table.
+      h('div', { class: 'pv-me-turn' },
+        turnBar(lm, tip),
+        myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', 'Your last turn!', 'The deck is empty. After this turn, the Night sets are revealed.') : null,
+        myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
-        myTurn() && lm?.lastTurn && !lm.discarding ? lastTurnNote('final', '🌕', 'Your last turn!', 'The deck is empty. After this turn, the Night sets are revealed.') : null,
-        myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null,
         myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ Too many cards: you may keep ${lm.handLimit}.`), discardHelp(cards.length - lm.handLimit, lm)) : null,
-        sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
-        context ? h('p', { class: 'pv-tip' }, context) : null,
         actions.filter((b) => !/End turn/.test(b.textContent)).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !/End turn/.test(b.textContent))) : null),
       handEl);
   }
@@ -2440,9 +2590,10 @@ function turnBar(lm, tip) {
         class: `pv-whose-help ${helpOpen ? 'open' : ''}`, title: 'What can I do?', 'aria-label': 'Available actions', 'aria-expanded': String(helpOpen),
         onclick: () => { helpOpen = !helpOpen; render(); },
       }, '?') : null,
-      help && helpOpen ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
-    mine && !lm.discarding && !lm.retiring && !lm.placing && !sel && !selMarket
-      ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'}`, onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
+      help && helpOpen && !isSets(game) ? h('div', { class: 'pv-help-pop', role: 'tooltip' }, help) : null) : null,
+    // (Kept in its place, just unavailable, while a card is picked up: nothing shifts.)
+    mine && !lm.discarding && !lm.retiring
+      ? h('button', { class: `btn small ${lm.actionsLeft ? '' : 'primary'} ${lm.placing || sel || selMarket ? 'pv-unavailable' : ''}`, disabled: !!(lm.placing || sel || selMarket), onclick: () => { helpOpen = false; act({ type: 'endTurn' }); } }, lm.actionsLeft ? 'End turn early' : 'End turn') : null);
 }
 
 function sortHand(cards) {
@@ -3054,46 +3205,93 @@ function unspread(g) {
 // top, larger, so a card in a stack can be read. It lets the pointer through,
 // so moving down a stack shows each card in turn; it stays on the screen.
 // Not while dragging (the sets spread out for a drop then).
+//
+// Hover intent, as menus and tooltips do it: a card opens once the pointer
+// rests on it for a moment (not as it passes over), and closes a moment after
+// the pointer leaves both the card and its larger copy; once one is open, the
+// next card under the pointer takes over after a shorter pause. Every check
+// goes by where the cards sit in their stacks (not where they are drawn while
+// growing or shrinking), so a card on its way back can't be caught again.
 const PEEK = 1.7;
+const PEEK_OPEN = 140; // ms resting on a card before it opens
+const PEEK_SWITCH = 70; // ms on another card while one is open
+const PEEK_CLOSE = 180; // ms away before it closes
 let peekEl = null;
 let peekRect = null; // where the peeked card sits in its stack
+let peekBig = null; // where its larger copy is drawn
+let peekWant; // the card a pending timer will open (null: close)
+let peekTimer = 0;
 function clearPeek() {
+  clearTimeout(peekTimer);
+  peekWant = undefined;
   if (!peekEl) return;
   peekEl.classList.remove('pv-peek');
   peekEl.style.removeProperty('--peek-t');
   peekEl = null;
   peekRect = null;
+  peekBig = null;
 }
+const pvFit = () => Number(app.querySelector('.pv')?.style.getPropertyValue('--fit')) || 1;
+// A card's place in its stack, on the screen, whatever transform it has now.
+function restRect(card) {
+  const box = card.parentElement.getBoundingClientRect();
+  const k = pvFit();
+  const left = box.left + card.offsetLeft * k; const top = box.top + card.offsetTop * k;
+  return { left, top, right: left + card.offsetWidth * k, bottom: top + card.offsetHeight * k, width: card.offsetWidth * k, height: card.offsetHeight * k };
+}
+const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 // The card whose visible part is under the point: in a stack, later cards lie
-// over earlier ones. (The peeked card lets the pointer through, so this goes
-// by where each card sits, not by what the pointer hits.)
+// over earlier ones.
 function stackCardAt(x, y) {
-  const under = document.elementsFromPoint(x, y);
-  const box = under.map((el) => el.closest?.('.pv-me .pv-my-zone .pv-tg-cards')).find(Boolean);
-  if (!box || box.closest('.pv-spread')) return null;
-  const inside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-  const cards = [...box.children].filter((c) => c.classList.contains('card'));
-  for (let i = cards.length - 1; i >= 0; i--) if (inside(cards[i] === peekEl ? peekRect : cards[i].getBoundingClientRect())) return cards[i];
+  const boxes = new Set(document.elementsFromPoint(x, y).map((el) => el.closest?.('.pv-me .pv-my-zone .pv-tg-cards')).filter(Boolean));
+  for (const box of boxes) {
+    if (box.closest('.pv-spread')) continue;
+    const cards = [...box.children].filter((c) => c.classList.contains('card'));
+    for (let i = cards.length - 1; i >= 0; i--) if (inRect(restRect(cards[i]), x, y)) return cards[i];
+  }
   return null;
 }
-function peekAt(e) {
-  if (e.pointerType !== 'mouse' || drag || !st || document.body.classList.contains('pv-dragging')) return clearPeek();
-  if (peekEl && !peekEl.isConnected) { peekEl = null; peekRect = null; }
-  const card = stackCardAt(e.clientX, e.clientY);
-  if (card === peekEl) return;
+function showPeek(card, { now = false } = {}) {
   clearPeek();
-  if (!card) return;
-  const r = card.getBoundingClientRect();
-  peekRect = r;
-  const fit = Number(app.querySelector('.pv')?.style.getPropertyValue('--fit')) || 1;
+  const r = restRect(card);
+  const k = pvFit();
   const w = r.width * PEEK;
   const ht = r.height * PEEK;
   // Centred over the card, its top a little above the card's; kept on screen.
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
   const top = Math.max(8, Math.min(window.innerHeight - ht - 8, r.top - r.height * 0.15));
-  card.style.setProperty('--peek-t', `translate(${(left - r.left) / fit}px, ${(top - r.top) / fit}px) scale(${PEEK})`);
+  card.style.setProperty('--peek-t', `translate(${(left - r.left) / k}px, ${(top - r.top) / k}px) scale(${PEEK})`);
+  card.classList.toggle('pv-peek-now', now);
   card.classList.add('pv-peek');
   peekEl = card;
+  peekRect = r;
+  peekBig = { left, top, right: left + w, bottom: top + ht };
+}
+let peekAtXY = null;
+function peekAt(e) {
+  if (e.pointerType !== 'mouse' || drag || !st || document.body.classList.contains('pv-dragging')) { peekAtXY = null; return clearPeek(); }
+  peekAtXY = [e.clientX, e.clientY];
+  if (peekEl && !peekEl.isConnected) { peekEl = null; peekRect = null; peekBig = null; }
+  const card = stackCardAt(e.clientX, e.clientY);
+  // Over the open card's larger copy (and no other card): it stays open.
+  const want = card || (peekEl && inRect(peekBig, e.clientX, e.clientY) ? peekEl : null);
+  if (want === peekEl) { clearTimeout(peekTimer); peekWant = undefined; return; }
+  if (want === peekWant) return; // already on its way
+  clearTimeout(peekTimer);
+  peekWant = want;
+  if (!want && !peekEl) return;
+  peekTimer = setTimeout(() => {
+    peekWant = undefined;
+    if (want?.isConnected && !drag) showPeek(want); else if (!want) clearPeek();
+  }, !want ? PEEK_CLOSE : peekEl ? PEEK_SWITCH : PEEK_OPEN);
+}
+// After a redraw (another player's move) the card open before stays open.
+function keepPeek() {
+  const uid = peekEl?.dataset.card;
+  if (!uid || peekEl.isConnected || drag || !peekAtXY) return;
+  peekEl = null;
+  const card = app.querySelector(`.pv-me .pv-my-zone .pv-tg-cards > .card[data-card="${uid}"]`);
+  if (card && (stackCardAt(...peekAtXY) === card || inRect(restRect(card), ...peekAtXY))) showPeek(card, { now: true }); else clearPeek();
 }
 document.addEventListener('pointermove', peekAt, { passive: true });
 document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') clearPeek(); }, true);
@@ -3170,6 +3368,7 @@ app.addEventListener('click', (e) => {
 }, true);
 // A tap anywhere else puts a tapped face-up card (and the cards under it) back.
 document.addEventListener('click', (e) => {
+  if (cardTip && !e.target.closest?.('.pv-coach, dialog, .modal') && e.target.isConnected) { cardTip = null; if (!fanned && !selMarket) { render(); return; } }
   if (!fanned && !selMarket) return;
   if (e.target.closest?.('[data-card], [data-zone], .pv-mpile, button, a, input, select, dialog, .modal, .pv-hand')) return;
   if (!e.target.isConnected) return;
