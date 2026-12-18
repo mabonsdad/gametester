@@ -626,29 +626,31 @@ const spiritArt = (name) => ({
 // Spirit ids are kept from older names: fortune = Foresight Spirit, moon = Wolf Spirit.
 export const WEREWOLF_SPIRITS = [
   { id: 'courage', name: 'Courage Spirit', card: 'hunter', ...spiritArt('courage'),
-    text: 'Every Villager and every Hunter in a set scores +1. A Hunter\'s Revenge set can be with an Alpha Wolf or a Werewolf. You start with a Hunter and a Defender.',
+    text: 'Every Villager or Hunter in a set scores +1. A Hunter\'s Revenge set can be with an Alpha Wolf or a Werewolf. You start with a Hunter and a Defender.',
     bonus: ['villager', 'hunter'].map((card) => ({ card, points: 1, perCard: true })),
     combos: { bullet: { pattern: 'hunter + werewolf/alpha wolf/wolfhound', values: { wolfhound: 4 } } },
     start: ['hunter', 'defender'] },
   { id: 'fortune', name: 'Foresight Spirit', card: 'seer', ...spiritArt('foresight'),
-    text: 'You can see the top card of the deck and, once a turn, take it as if it were a fifth face-up card. A Vision set is a Seer and any 3 different cards (not just moon cards; not another Seer). Not used in 2-player games.',
+    text: 'You can look at the top card of the deck and once per turn may take it as an action. A Vision set requires a Seer and any 3 different cards (moon or sun). Not used in 2-player games.',
     // Taking the top card every action won 75% of 2-player games, even once a turn.
     reserve: 'once',
     minPlayers: 3,
     combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound/piper/tanner distinct', values: {} } } },
   { id: 'moon', name: 'Wolf Spirit', card: 'alpha-wolf', ...spiritArt('wolf'),
-    text: 'Every Werewolf in a set scores +2 (a Wolfhound too). To make a Wolfpack, an Alpha Wolf can use a Villager instead of 1 Werewolf, and it scores +1. You start with an Alpha Wolf.',
+    text: 'Werewolves score +2. To create a Wolfpack, an Alpha Wolf can use a Villager or a Wolfhound instead of 1 Werewolf and score +1. You start with an Alpha Wolf.',
     // Bot games (400 each, a fair spirit wins 25%): +1 with an Alpha Wolf 17%,
     // +2 with nothing 18%, +2 with an Alpha Wolf 43%, +2 with a Werewolf 26%.
-    bonus: [{ card: 'werewolf', points: 2, perCard: true }, { card: 'wolfhound', points: 2, perCard: true }],
-    combos: { pack: { pattern: 'alpha wolf + 2 werewolf/wolfhound + werewolf/villager/wolfhound', values: { villager: 2, wolfhound: 4 } } },
+    // With the full deck (600 Mean-bot games) it won 39% while a Wolfhound
+    // also scored +2; now a Wolfhound scores +1, and only in a Wolfpack (4 + 1).
+    bonus: [{ card: 'werewolf', points: 2, perCard: true }],
+    combos: { pack: { pattern: 'alpha wolf + 2 werewolf/wolfhound + werewolf/villager/wolfhound', values: { villager: 2, wolfhound: 5 } } },
     start: ['alpha-wolf'] },
   { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal', ...spiritArt('hunger'),
-    text: 'To make Feast and Bloodlust sets, your Cannibals and Vampires can eat Villagers or Werewolves, and need 1 fewer: a Feast is a Cannibal and 4, Bloodlust a Vampire and 2. You start with a Cannibal and a Vampire.',
+    text: 'To create Feast and Bloodlust sets, Cannibals and Vampires can eat either Villagers or Werewolves and need 1 fewer. You start with a Cannibal and a Vampire.',
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf/wolfhound', values: { wolfhound: 4 } }, feast: { pattern: 'vampire + 2 villager/werewolf/wolfhound', values: { wolfhound: 4 } } },
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid', ...spiritArt('trust'),
-    text: 'Every Sister and every Cupid in a set scores +1. You start with a Cupid and a Sister.',
+    text: 'Sisters and Cupids in a set are worth +1. You start with a Cupid and a Sister.',
     // +1 per Sister is played as Sisters worth 4, so a Defender guarding a Sister matches it (4 + 4).
     values: { sister: 4 },
     bonus: [{ card: 'cupid', points: 1, perCard: true }],
@@ -656,24 +658,25 @@ export const WEREWOLF_SPIRITS = [
   // Tried in bot games (400 each, win rate; a fair spirit wins 25%): +2 29%,
   // +2 without the Witch 16%, +3 33%, +3 with the Witch 53%.
   { id: 'power', name: 'Power Spirit', card: 'witch', ...spiritArt('power'),
-    text: 'Every Night character (moon card) in a set scores +2. However, sets of fewer than 3 cards (Defend, Sisters, Revenge, Dinner) score nothing, though they still keep their cards safe. You start with a Witch.',
+    text: 'Every Night character (moon card) in a set scores +2. However, sets with fewer than 3 cards score 0. You start with a Witch.',
     // The Wolfhound is half moon: it scores the +2 too.
     bonus: ['witch', 'werewolf', 'seer', 'alpha-wolf', 'vampire', 'piper', 'wolfhound'].map((card) => ({ card, points: 2, perCard: true })),
     combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true }, hunt2: { scoreless: true } },
     start: ['witch'] },
   // Bot games won about half with no Vision or Defend; Lovers instead of Defend.
   { id: 'panic', name: 'Panic Spirit', card: 'villager', ...spiritArt('panic'),
-    text: 'You take 3 actions a turn instead of 2 (for example, pick up three cards). However, you cannot make Vision or Lovers sets.',
+    text: 'You take 3 actions a turn instead of 2 (e.g. pick up three cards). However, you cannot make Vision or Lovers sets.',
     actions: 3,
     combos: { vision: { off: true }, lovers: { off: true } } },
   // Earned last, once a player has won as each of the spirits above (progress.js).
   { id: 'sun', name: 'Sun Spirit', card: 'sister', ...spiritArt('sun'),
-    text: 'Every sun card (Day character) in a set scores +2. But moon cards (Night characters) score nothing for you, and nor does a set with one in it, though it still keeps its cards safe.',
+    text: 'Every sun card in a set scores +2. However, moon cards and any set containing a moon card score 0. Such a set still keeps its cards safe.',
     values: Object.fromEntries(MOON_CARDS.map((id) => [id, 0])),
     voidWith: MOON_CARDS,
     bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })) },
-  { id: 'guardian', name: 'Guardian Spirit', card: 'defender', ...spiritArt('guardian'),
-    text: 'No one else can put cards into your Day sets, so no one can take your sets or lone cards from them. Every Defender in a set scores +1. You cannot make Lovers sets. You start with a Defender.',
+  // The Shield Spirit (first called the Guardian Spirit; its id stays).
+  { id: 'guardian', name: 'Shield Spirit', card: 'defender', ...spiritArt('guardian'),
+    text: 'No other player can add to or steal your Day cards. You cannot make Lovers sets. Defenders score +1 and you start with one.',
     walls: true,
     bonus: [{ card: 'defender', points: 1, perCard: true }],
     combos: { lovers: { off: true } },

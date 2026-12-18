@@ -4,7 +4,7 @@
 // player's hidden cards leaking to the others.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +12,7 @@ const i18n = await import('../../static/js/i18n.js');
 const { allMessages, checkCatalog, codeMessages, loadCatalog } = await import('../../tools/i18n_check.mjs');
 const { normalizeProject, werewolfProject } = await import('../../static/js/model.js');
 const { activePlayer, apply, createGame, legalMoves, setsBotTurn } = await import('../../static/js/engine.js');
+const { withoutCards } = await import('../../static/js/progress.js');
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const after = (fn) => { try { return fn(); } finally { i18n.setLocale('en'); } };
@@ -93,13 +94,41 @@ test('localizeProject translates the game\'s words and never changes the project
   assert.equal(JSON.stringify(p), before, 'the project is not changed');
   assert.notEqual(w.name, p.name);
   const seer = w.cards.find((c) => c.id === 'seer');
-  assert.equal(seer.name, 'Gweledydd');
+  assert.equal(seer.name, 'Dewin');
+  assert.equal(seer.image, 'img/weirdwolves/seer.cy.webp', 'Welsh card art');
+  assert.equal(seer.thumb, 'img/weirdwolves/thumbs/seer.webp', 'thumbs have no words: the same in every language');
   assert.match(seer.description, /^Gwerth \d+$/);
   assert.ok(seer.valueOnly);
   assert.equal(w.zones.find((z) => z.id === 'day' || z.name === 'Setiau Dydd')?.shortName ?? w.zones.find((z) => z.shortName === 'Dydd')?.shortName, 'Dydd');
   const sun = w.automation.sets.powers.list.find((s) => s.id === 'sun');
   assert.equal(sun.shortName, 'Haul');
   assert.equal(w.automation.sets.combos.find((c) => c.label === 'Swper')?.label, 'Swper');
+}));
+
+test('translated card art: every copy exists, and art for cards still to be earned is translated too', () => after(() => {
+  for (const { code } of i18n.LANGUAGES.filter((l) => l.code !== 'en')) {
+    i18n.setLocale(code);
+    for (const path of new Set(werewolfProject().cards.map((c) => c.image).concat(werewolfProject().automation.sets.powers.list.map((s) => s.image)))) {
+      const local = i18n.localArt(path);
+      assert.ok(existsSync(join(ROOT, 'static', local)), `${code}: ${local}`);
+    }
+  }
+  i18n.setLocale('cy');
+  const p = i18n.localizeProject(normalizeProject(werewolfProject()));
+  // Before the Sister, Hunter and Wolfhound are earned: the Defender and the
+  // Wolf Spirit cards that do not name them, in Welsh.
+  const early = withoutCards(p, ['sister', 'hunter', 'wolfhound']);
+  assert.equal(early.cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender-early.cy.webp');
+  assert.equal(early.automation.sets.powers.list.find((s) => s.id === 'moon').image, 'img/weirdwolves/spirits/wolf-early.cy.webp');
+  assert.equal(withoutCards(p, ['hunter']).cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender-sister.cy.webp');
+  assert.equal(withoutCards(p, ['tanner']).cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender.cy.webp');
+  i18n.setLocale('en');
+  const en = withoutCards(normalizeProject(werewolfProject()), ['wolfhound']);
+  assert.equal(en.automation.sets.powers.list.find((s) => s.id === 'moon').image, 'img/weirdwolves/spirits/wolf-early.webp');
+  for (const im of ['defender-early', 'defender-sister', 'spirits/wolf-early']) {
+    assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.webp`)), im);
+    assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.cy.webp`)), `${im} (Welsh)`);
+  }
 }));
 
 // A whole bot game: every move it logs, and the moves on offer each turn.
