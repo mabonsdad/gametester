@@ -601,8 +601,8 @@ test('Weirdwolves: named sets, and "sets" (not "tricks") in what players read', 
   assert.equal(p.name, 'Werewolves: Spirits');
   const labels = p.automation.sets.combos.map((c) => c.label);
   // (A second Dinner and Magic: with the Wolfhound standing in for the Villager;
-  // a second Execution: 4 Villagers and the Tanner.)
-  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Charmed', 'Defend', 'Dinner', 'Dinner', 'Execution', 'Execution', 'Feast', 'Lovers', 'Magic', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
+  // an Executed set: 4 Villagers and the Tanner.)
+  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Charmed', 'Defend', 'Dinner', 'Dinner', 'Executed', 'Execution', 'Feast', 'Lovers', 'Magic', 'Magic', 'Revenge', 'Sisters', 'Vision', 'Wolfpack']);
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Feast').id, 'banquet', 'the Cannibal\'s set (ids stay as they were)');
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Revenge').pattern, 'hunter + werewolf/wolfhound');
   const text = [describeAutomation(p).join(' '), Object.values(p.rules).join(' '), p.zones.map((z) => z.name).join(' '), p.cards.map((c) => c.rules).join(' ')].join(' ');
@@ -1370,7 +1370,7 @@ test('Werewolves: fewer players leave cards out; starting cards from the deck as
   assert.equal(count(three, 'villager'), 34);
   assert.equal(count(three, 'werewolf'), 22);
   assert.equal(count(three, 'cupid'), 2);
-  assert.equal(Object.keys(two.cards).length, 82, '19 out (2 Wolfhounds, a Pied Piper and 2 Tanners among them)');
+  assert.equal(Object.keys(two.cards).length, 82, '19 out (2 Wolfhounds, the Piper and 2 Tanners among them)');
   assert.equal(count(two, 'werewolf'), 19);
   assert.equal(count(two, 'cannibal'), 1);
   assert.match(p.rules.setup, /With 3 players/);

@@ -480,7 +480,7 @@ const NIGHT_ROLES = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'pipe
 const BOTH_ROLES = ['wolfhound'];
 const MOON_CARDS = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'piper'];
 const SUN_CARDS = ['villager', 'cupid', 'defender', 'sister', 'hunter', 'cannibal', 'wolfhound', 'tanner'];
-// Lovers can be any 2 different cards except the Pied Piper.
+// Lovers can be any 2 different cards except the Piper.
 const LOVERS = 'cupid + 2 villager/seer/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound distinct';
 
 // The two ways to score Weirdwolves. value: card values; combos: [pattern,
@@ -500,7 +500,7 @@ export const WEREWOLF_SCORING = {
       lovers: [LOVERS, ''], pack: ['alpha wolf + 3 werewolf/wolfhound', '', { wolfhound: 4 }], guard: ['defender + villager/seer/witch/sister/hunter/wolfhound', ''],
       feast: ['vampire + 3 villager/wolfhound', ''], sisters: ['2 sisters', ''], bullet: ['hunter + werewolf/wolfhound', '', { wolfhound: 4 }], banquet: ['cannibal + 5 villager/wolfhound', ''],
       piper: ['piper + 8 any distinct', ''],
-      // The Tanner wants to be executed: worth 4 in an Execution.
+      // The Tanner wants to be executed: worth 4 in an Executed set (named apart from the Villagers' Execution).
       gallows: ['4 villager/wolfhound + tanner', '', { tanner: 4 }],
     },
     text: {
@@ -508,17 +508,17 @@ export const WEREWOLF_SCORING = {
       witch: 'Magic: Witch + Villager (saved) + Werewolf (poisoned).', cupid: 'Lovers: Cupid + 2 different cards.', 'alpha-wolf': 'Wolfpack: Alpha Wolf + 3 Werewolves.',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter.', vampire: 'Bloodlust: a Vampire + 3 Villagers.', sister: 'Sisters: a pair of Sisters.',
       hunter: 'Revenge: a Hunter + a Werewolf.', cannibal: 'Feast: a Cannibal + 5 Villagers.',
-      wolfhound: 'A Villager or a Werewolf in any set, worth 2 more: 3 as a Villager, 4 as a Werewolf.', piper: 'Charmed: the Pied Piper + 8 different cards. Never a Lover.',
-      tanner: 'Execution: 4 Villagers + the Tanner (+4). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
+      wolfhound: 'A Villager or a Werewolf in any set, worth 2 more: 3 as a Villager, 4 as a Werewolf.', piper: 'Charmed: the Piper + 8 different cards. Never a Lover.',
+      tanner: 'Executed: 4 Villagers + the Tanner (+4). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
     },
     scoring:
       'You score for every card in a set; lone cards score nothing. Each card counts in one set only. The points below are for your Night sets: your Day sets score double.\n' +
-      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire, Alpha Wolf and Pied Piper. The Wolfhound has both a sun and a moon.\n' +
+      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire, Alpha Wolf and the Piper. The Wolfhound has both a sun and a moon.\n' +
       'Execution: 4 Villagers band together to execute a suspect (4).\n' +
       'Dinner: a Werewolf eats a Villager (3).\n' +
       'Vision: a Seer sees 3 different other Night characters - a Witch, Werewolf, Vampire or Alpha Wolf (11 to 15).\n' +
       'Magic: a Witch saves a Villager and poisons a Werewolf (6).\n' +
-      "Lovers: Cupid makes 2 different characters fall in love (the two cards' values; never the Pied Piper).\n" +
+      "Lovers: Cupid makes 2 different characters fall in love (the two cards' values; never the Piper).\n" +
       'Wolfpack: the Alpha Wolf gathers 3 Werewolves (12).\n' +
       'Defend: a Defender guards a Villager, Seer, Witch, Sister or Hunter, and is worth as much as the card it guards (e.g. a Defender and a Sister: 6).\n' +
       'Bloodlust: a Vampire drinks from 3 Villagers (8).\n' +
@@ -526,8 +526,8 @@ export const WEREWOLF_SCORING = {
       'Revenge: a Hunter takes revenge on a Werewolf (4).\n' +
       'Feast: a Cannibal eats 5 Villagers (14).\n' +
       'Wolfhound (once earned): stands in for a Villager or a Werewolf in any set, worth 2 more (3 or 4).\n' +
-      'Charmed (once earned): the Pied Piper (8) leads away 8 different other cards (the cards\' values).\n' +
-      'Tanner (once earned): he wants to be executed. With 4 Villagers he makes an Execution and is worth 4. A Tanner in no set at the end costs you 4: in your hand, or alone in your Night sets; alone in your Day sets he costs 8. Pass him on into another player\'s Day sets! Never a Lover.',
+      'Charmed (once earned): the Piper (8) leads away 8 different other cards (the cards\' values).\n' +
+      'Tanner (once earned): he wants to be executed. With 4 Villagers he makes an Executed set and is worth 4. A Tanner in no set at the end costs you 4: in your hand, or alone in your Night sets; alone in your Day sets he costs 8. Pass him on into another player\'s Day sets! Never a Lover.',
   },
   every: {
     label: 'Every card scores (+ set bonuses)',
@@ -547,16 +547,16 @@ export const WEREWOLF_SCORING = {
       witch: 'Magic: Witch + Villager + Werewolf (+2).', cupid: 'Lovers: Cupid + 2 different cards (+2).', 'alpha-wolf': 'Wolfpack: Alpha Wolf + 2 Werewolves (+3).',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter (+2).', vampire: 'Bloodlust: a Vampire + 3 Villagers (+4).', sister: 'Sisters: a pair of Sisters (+2).',
       hunter: 'Revenge: a Hunter + a Werewolf (+2).', cannibal: 'Feast: a Cannibal + 5 Villagers (+10).',
-      wolfhound: 'A Villager or a Werewolf in any set.', piper: 'Charmed: the Pied Piper + 8 different cards (+8). Never a Lover.',
-      tanner: 'Execution: 4 Villagers + the Tanner (+12). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
+      wolfhound: 'A Villager or a Werewolf in any set.', piper: 'Charmed: the Piper + 8 different cards (+8). Never a Lover.',
+      tanner: 'Executed: 4 Villagers + the Tanner (+12). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
     },
     scoring:
       'Every card scores its value, in a set or not: triple in your Day sets, single in your Night sets. A set adds its bonus on top (multiplied the same way). Each card counts in one set only.\n' +
       'A lone card still scores, but another player can use it to complete a set and take it.\n' +
       'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
       'Card values: Villager 0, Cupid 0, Seer 1, Sister 1, Witch 2, Werewolf 2, Hunter 2, Alpha Wolf 3, Vampire 4, Cannibal 4; the Defender is worth the best card in its set (nothing alone).\n' +
-      'The Wolfhound (2) stands in for a Villager or a Werewolf in any set. The Pied Piper (4) is never a Lover. The Tanner (0) makes an Execution with 4 Villagers (+12), and costs 4 in no set at the end (8 alone in your Day sets); never a Lover.\n' +
-      'Set bonuses: Execution (4 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Magic (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Wolfpack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Bloodlust (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Revenge (Hunter + Werewolf) +2; Feast (Cannibal + 5 Villagers) +10; Charmed (Pied Piper + 8 different cards) +8.',
+      'The Wolfhound (2) stands in for a Villager or a Werewolf in any set. The Piper (4) is never a Lover. The Tanner (0) makes an Executed set with 4 Villagers (+12), and costs 4 in no set at the end (8 alone in your Day sets); never a Lover.\n' +
+      'Set bonuses: Execution (4 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Magic (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Wolfpack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Bloodlust (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Revenge (Hunter + Werewolf) +2; Feast (Cannibal + 5 Villagers) +10; Charmed (the Piper + 8 different cards) +8.',
   },
 };
 
@@ -569,7 +569,7 @@ export const WEREWOLF_REMOVE = {
   3: { villager: 3, sister: 1, cupid: 1, defender: 1, hunter: 1, wolfhound: 1, tanner: 1 },
   2: { villager: 4, werewolf: 3, sister: 2, defender: 2, cupid: 1, hunter: 1, cannibal: 1, wolfhound: 2, piper: 1, tanner: 2 },
 };
-const WEREWOLF_FEWER = '\nWith 3 players, first take 7 cards out of the deck: 3 Villagers, a Sister, a Cupid, a Defender and a Hunter (and a Wolfhound and a Tanner, once earned). With 2 players, take out 14: 4 Villagers, 3 Werewolves, 2 Sisters, 2 Defenders, a Cupid, a Hunter and a Cannibal (and 2 Wolfhounds, a Pied Piper and both Tanners, once earned).' +
+const WEREWOLF_FEWER = '\nWith 3 players, first take 7 cards out of the deck: 3 Villagers, a Sister, a Cupid, a Defender and a Hunter (and a Wolfhound and a Tanner, once earned). With 2 players, take out 14: 4 Villagers, 3 Werewolves, 2 Sisters, 2 Defenders, a Cupid, a Hunter and a Cannibal (and 2 Wolfhounds, the Piper and both Tanners, once earned).' +
   "\nWith spirits, each spirit's starting cards are extra cards, kept apart from the deck: only the spirits in play use theirs. The Foresight Spirit is not used in 2-player games.";
 
 const WEREWOLF_SETUP = {
@@ -698,7 +698,7 @@ const WEREWOLF_COMBOS = [
   // With the Wolfhound standing in for the Villager (worth 3) next to a Werewolf.
   ['hunt2', 'Dinner'], ['potion2', 'Magic'],
   ['piper', 'Charmed'],
-  ['gallows', 'Execution'],
+  ['gallows', 'Executed'],
 ];
 
 // The settings a scoring system changes, as variant paths for project p.
@@ -818,7 +818,7 @@ export function werewolfProject() {
     card('cannibal', 'Cannibal', '🍖', 2, '#c98a5a'),
     // Earned later (progress.js): until then their count is 0 for that player.
     card('wolfhound', 'Wolfhound', '🐕', 4, '#9b8a73'),
-    card('piper', 'Pied Piper', '🪈', 2, '#b9a3d8'),
+    card('piper', 'The Piper', '🪈', 2, '#b9a3d8'),
     card('tanner', 'Tanner', '🥾', 2, '#a58f6a'),
   ];
   // Finished card art (name, value and text are in the picture; the values

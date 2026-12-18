@@ -1,7 +1,7 @@
 // Unlocks (static/js/progress.js): a smaller deck as a common spirit at first;
 // wins add the Defender, the Cannibal, the first spirits, the Sister, the
 // Hunter, then the last spirits once each of the first has won; later the
-// Wolfhound (13 wins), the Pied Piper (16) and the Sun and Guardian spirits
+// Wolfhound (13 wins), the Piper (16) and the Sun and Guardian spirits
 // with the Tanner (16 wins, and a win as every other spirit).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -68,12 +68,12 @@ test('unlocks: Courage, Trust and Power need a win as each first spirit and more
   assert.match(nextUnlock('g', ww), /Courage, Trust and Power Spirits once you have won as each of the others/);
   assert.deepEqual(ids(win('panic', 'o')), ['spirits2']);
   markNewsShown('g', 'spirits2');
-  assert.equal(nextUnlock('g', ww), 'the Pied Piper joins the deck after 16 wins');
+  assert.equal(nextUnlock('g', ww), 'the Piper joins the deck after 16 wins');
   assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length - 2, 'all but the Sun and Guardian');
   assert.equal(openSpirits('other game', ww).size, 0, 'kept per game');
 });
 
-test('unlocks: the Pied Piper after 16 wins; Sun, Guardian and the Tanner once every other spirit has won', () => {
+test('unlocks: the Piper after 16 wins; Sun, Guardian and the Tanner once every other spirit has won', () => {
   win('courage', 'p');
   assert.deepEqual(ids(win('trust', 'q')), ['piper'], '16 wins, but not yet as Power');
   markNewsShown('g', 'piper');

@@ -184,3 +184,13 @@ test('the rooms server sends other players the public message only', () => {
   const src = readFileSync(join(ROOT, 'backend/rooms/rooms.mjs'), 'utf8');
   assert.match(src, /msg: e\.publicMsg, publicMsg: undefined/);
 });
+
+test('a name with its own article ("The Piper"): no "the The", lower case mid-sentence', () => {
+  i18n.setLocale('en');
+  assert.equal(i18n.t('New card: the {card}', { card: 'The Piper' }), 'New card: the Piper');
+  assert.equal(i18n.t('{card} + 8 different cards', { card: 'The Piper' }), 'The Piper + 8 different cards');
+  assert.equal(i18n.t('{who} took {card}', { who: 'Ann', card: 'The Piper' }), 'Ann took the Piper');
+  assert.equal(i18n.list(['Seer', 'The Piper'], 'disjunction'), 'Seer or the Piper');
+  assert.equal(i18n.renderMessage({ id: '{who} played {card|a}.', params: { who: 'Ann', card: 'The Piper' } }), 'Ann played the Piper.');
+  assert.equal(i18n.t('the {card}', { card: 'Tanner' }), 'the Tanner', 'other names as before');
+});
