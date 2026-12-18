@@ -1546,7 +1546,7 @@ test('Weirdwolves spirits: the Sun Spirit - sun cards +2; a set with a moon card
   assert.equal(matchGroup(C, ['villager', 'villager', 'villager', 'villager']).points, 12, 'Execution 4, +2 for each Villager');
 });
 
-test('Weirdwolves spirits: the Guardian Spirit - Defenders +1 and no Lovers', () => {
+test('Weirdwolves spirits: the Shield Spirit - Defenders +1 and no Lovers', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4, seed: 1 });
   st.powers = { p1: 'guardian', p2: 'trust', p3: 'moon', p4: 'hunger' };
@@ -1731,7 +1731,7 @@ import { spiritDef } from '../../static/js/engine.js';
 test('Weirdwolves spirits: each has its own card art, named as on the cards', () => {
   const p = normalizeProject(werewolfProject());
   const list = p.automation.sets.powers.list;
-  assert.deepEqual(list.map((x) => x.name).sort(), ['Courage Spirit', 'Foresight Spirit', 'Guardian Spirit', 'Hunger Spirit', 'Panic Spirit', 'Power Spirit', 'Sun Spirit', 'Trust Spirit', 'Wolf Spirit']);
+  assert.deepEqual(list.map((x) => x.name).sort(), ['Courage Spirit', 'Foresight Spirit', 'Hunger Spirit', 'Panic Spirit', 'Power Spirit', 'Shield Spirit', 'Sun Spirit', 'Trust Spirit', 'Wolf Spirit']);
   assert.doesNotMatch(JSON.stringify([list, p.variants]), /Fortune|Moon Spirit/);
   for (const pw of list) {
     const d = spiritDef(p, pw);

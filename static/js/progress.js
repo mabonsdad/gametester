@@ -8,7 +8,7 @@
 // everything open. Add #spirits=all to the page address to open everything
 // (for testing; not remembered).
 
-import { N_, list, t, tn } from './i18n.js';
+import { N_, list, localArt, t, tn } from './i18n.js';
 
 export const UNLOCKS = {
   // The characters every game has.
@@ -27,16 +27,17 @@ export const UNLOCKS = {
     { id: 'wolfhound', wins: 13, extra: true, cards: ['wolfhound'], story: N_('The Wolfhound runs with the villagers by day and the wolves by night: it can stand in for a Villager or a Werewolf in any set, and is worth 2 more.') },
     { id: 'piper', wins: 16, extra: true, cards: ['piper'], story: N_('The Pied Piper plays a tune no one can resist: gather 8 different characters behind the Piper to make a Charmed set. The Piper is a moon card, and never a Lover.') },
     { id: 'spirits3', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], spirits: ['sun', 'guardian'] },
-    // The Tanner arrives with the Sun and Guardian spirits.
+    // The Tanner arrives with the Sun and Shield spirits.
     { id: 'tanner', wins: 16, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], cards: ['tanner'], story: N_('The Tanner is sick of life and wants nothing more than to be executed: with 4 Villagers he makes an Execution and is worth 4. But a Tanner in no set at the end of the game costs you 4 (8 if he is alone in your Day sets), so pass him on into another player\'s Day sets before the end. He is never a Lover.') },
   ],
   // Card art that names cards still to be earned has versions without them
-  // (the first whose cards are all left out is used).
+  // (the first whose cards are all left out is used), by card or spirit id.
   art: {
     defender: [
       { without: ['sister', 'hunter'], image: 'img/weirdwolves/defender-early.webp' },
       { without: ['hunter'], image: 'img/weirdwolves/defender-sister.webp' },
     ],
+    moon: [{ without: ['wolfhound'], image: 'img/weirdwolves/spirits/wolf-early.webp' }],
   },
 };
 
@@ -157,12 +158,16 @@ export function markNewsShown(gameId, stepId) {
 // A copy of the project with these cards left out of the deck (count 0).
 export function withoutCards(project, ids) {
   if (!ids?.length) return project;
-  // A card whose art names a left-out card swaps to art made without it.
-  const art = (c) => UNLOCKS.art[c.id]?.find((a) => a.without.every((id) => ids.includes(id)));
+  // A card or spirit whose art names a left-out card swaps to art made
+  // without it (in the player's language, where there is a translated copy).
+  const art = (x) => UNLOCKS.art[x.id]?.find((a) => a.without.every((id) => ids.includes(id)));
+  const swap = (x) => (art(x) ? { ...x, image: localArt(art(x).image) } : x);
+  const S = project.automation?.sets;
   return {
     ...project,
     leftOut: [...ids],
-    cards: project.cards.map((c) => (ids.includes(c.id) ? { ...c, count: 0 } : art(c) ? { ...c, image: art(c).image } : c)),
+    cards: project.cards.map((c) => (ids.includes(c.id) ? { ...c, count: 0 } : swap(c))),
+    ...(S?.powers?.list ? { automation: { ...project.automation, sets: { ...S, powers: { ...S.powers, list: S.powers.list.map(swap) } } } } : {}),
   };
 }
 

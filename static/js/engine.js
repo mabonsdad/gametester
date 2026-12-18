@@ -1304,7 +1304,7 @@ export function spiritDef(project, pw) {
   };
 }
 
-// A power with walls (the Guardian Spirit): nothing can be taken from that
+// A power with walls (the Shield Spirit): nothing can be taken from that
 // player's give zone (Day sets), and no one can put cards into it.
 const hasWalls = (project, st, pid) => !!pid && !!playerPower(project, st, pid)?.walls;
 // The lone cards in a give zone that other players can use: none behind walls.
@@ -1640,7 +1640,7 @@ function stealPlan(project, st, pid, cards, to) {
   const left = Math.max(0, actionsOf(project, st, pid) - H.actionsUsed);
   if (H.discarding) return { error: 'Discard first.' };
   if (cards.length > left) return { error: `That needs ${cards.length} actions; you have ${left} left (each card you put down is one action).` };
-  if (hasWalls(project, st, z.owner)) return { error: `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Guardian Spirit: no set can be taken from them.` };
+  if (hasWalls(project, st, z.owner)) return { error: `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Shield Spirit: no set can be taken from them.` };
   const lone = openLone(project, st, to, zoneTricks(project, st, to).lone);
   const best = bestTrickUsing(thiefC(project, st, pid), lone.map((u) => st.cards[u].defId), cards.map((u) => st.cards[u].defId));
   if (!best) return { error: `${cards.map((u) => cardName(project, st, u)).join(' and ')} do not complete a set with ${player(st, z.owner).name}'s lone cards.` };
@@ -2114,7 +2114,7 @@ function setsApply(project, st, a, actor) {
   }
   if (zone.owner && zone.owner !== actor && zone.defId === S.giveZone) {
     const C = thiefC(project, st, actor);
-    if (hasWalls(project, st, zone.owner)) throw new Error(`${player(st, zone.owner).name}'s ${zname} are protected by the Guardian Spirit: no one can put cards into them or take sets from them.`);
+    if (hasWalls(project, st, zone.owner)) throw new Error(`${player(st, zone.owner).name}'s ${zname} are protected by the Shield Spirit: no one can put cards into them or take sets from them.`);
     const loose = zoneTricks(project, st, to).lone; // stacked cards are safe
     const best = bestTrickWith(C, loose.map((u) => st.cards[u].defId), c.defId);
     const victim = player(st, zone.owner).name;
@@ -2644,7 +2644,7 @@ function checkSets(project, st, action, actor) {
       if (!c || c.zone !== `${actor}.hand`) return 'Use a card from your own hand.';
       if (action.type === 'swap') return `Swap it for one of the face-up cards in the ${st.zones[S.marketZone]?.name || 'market'}.`;
       const z = to && st.zones[to];
-      if (z?.owner && z.owner !== actor && z.defId === S.giveZone && hasWalls(project, st, z.owner)) return `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Guardian Spirit: no one can put cards into them, so no set can be taken from them.`;
+      if (z?.owner && z.owner !== actor && z.defId === S.giveZone && hasWalls(project, st, z.owner)) return `${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} are protected by the Shield Spirit: no one can put cards into them, so no set can be taken from them.`;
       if (z?.owner && z.owner !== actor && z.defId === S.giveZone) return `${cardName(project, st, action.card)} does not complete a set with the unstacked cards in ${player(st, z.owner).name}'s ${zoneDef(project, z.defId).name} (stacked sets are safe).`;
       if (to === resolveZone(st, S.discardZone, actor)) return `You only discard when you have more than ${lm.handLimit} cards at the end of your turn.`;
       const cap = z?.owner === actor ? zoneLimit(project, st, to) : 0;

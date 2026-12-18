@@ -187,6 +187,9 @@ export function pseudo(s) {
 }
 
 // ---------------------------------------------------------------- the game's own words
+// A card picture in the current language (its translated copy, if there is one).
+export const localArt = (path) => CATALOGS[current]?.art?.[path] || path;
+
 // A copy of a project with its names and texts in the current language
 // (whatever has a translation), and translated card art where there is some.
 // The project itself is never changed (nor saved translated).

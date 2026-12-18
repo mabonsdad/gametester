@@ -330,12 +330,13 @@ function countResult(iWon) {
 // One page per step earned (normally one; more if some were missed).
 function announceUnlocks(steps) {
   if (!steps.length || document.querySelector('.pv-tour')) return;
-  const spirits = setsCfg(base).powers?.list || [];
+  // The deck as it is now (with these cards in), for the pages' examples
+  // (and the spirits' cards as this player has them).
+  const deck = myDeck(base);
+  const spirits = setsCfg(deck).powers?.list || [];
   const name = (x) => x.shortName || x.name.replace(/ Spirit$/, '');
   const and = (xs) => list(xs);
   const n = totalWins(readProgress(base.id));
-  // The deck as it is now (with these cards in), for the pages' examples.
-  const deck = myDeck(base);
   const pages = steps.flatMap((step) => {
     if (step.cards) {
       return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
@@ -348,7 +349,7 @@ function announceUnlocks(steps) {
     const intro = step.winAsEach
       ? `${tn(n, 'You have won as {spirits}, and won {n} game.', 'You have won as {spirits}, and won {n} games.', { spirits: and(step.winAsEach.map((id) => spirits.find((x) => x.id === id)).filter(Boolean).map(name)) })} ${tn(news.length, '{n} more spirit joins them.', '{n} more spirits join them.')}`
       : tn(step.wins, 'You have proven yourself worthy: {n} win. You can now play as a spirit, each with a power that bends the rules for its own sets.', 'You have proven yourself worthy: {n} wins. You can now play as a spirit, each with a power that bends the rules for its own sets.');
-    return [spiritUnlockPage(base, news, { title: step.winAsEach ? t('New spirits: {spirits}', { spirits: and(news.map(name)) }) : t('You can now play as a Spirit'), intro })];
+    return [spiritUnlockPage(deck, news, { title: step.winAsEach ? t('New spirits: {spirits}', { spirits: and(news.map(name)) }) : t('You can now play as a Spirit'), intro })];
   });
   if (!pages.length) return;
   tele('unlocked', { steps: steps.map((x) => x.id) });
@@ -2134,7 +2135,7 @@ function trickGroups(zid, { compact = false } = {}) {
   const arranging = own && myTurn() && !compact && ['manual', 'auto'].includes(setsCfg(game).arrange) && canStack(game, st, zid);
   // Somewhere to drop a card into your Day sets without aiming at a set:
   // the sets then sort themselves (a drop onto a set puts it in that set).
-  // Behind walls (the Guardian Spirit) no one else can use the lone cards.
+  // Behind walls (the Shield Spirit) no one else can use the lone cards.
   const walled = isSets(game) && !cfg?.secret && !!st.powers && !!playerPower(game, st, z.owner)?.walls;
   const dayDrop = own && !compact && isSets(game) && st.status === 'playing' && myTurn() && zid === `${HUMAN}.${setsCfg(game).giveZone}`;
   const card = (u) => {
@@ -2920,7 +2921,7 @@ function askAboutLone(action) {
     go(fix);
     return true;
   }
-  // Behind walls (the Guardian Spirit) no one can take lone cards: no question.
+  // Behind walls (the Shield Spirit) no one can take lone cards: no question.
   if (playerPower(game, st, HUMAN)?.walls) return false;
   const safe = outs.filter((o) => safer(o, mine)).sort((p, q) => p.lone.length - q.lone.length || p.worth - q.worth || q.points - p.points);
   const rich = outs.filter((o) => richer(o, mine)).sort((p, q) => q.points - p.points || p.lone.length - q.lone.length);
