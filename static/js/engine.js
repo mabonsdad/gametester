@@ -15,6 +15,7 @@
 
 import { END_AT, ENFORCE, SCORE_EVENTS, SCORE_WHO, zoneDef } from './model.js';
 import { run as runExpr } from './expr.js';
+import { named } from './names.js';
 import { assignCards, bestTrickUsing, bestTrickWith, bestTricks, compileSets, matchGroup, tricksUsing } from './sets.js';
 
 // ------------------------------------------------------------------ RNG
@@ -83,7 +84,7 @@ function cardName(project, st, uid) {
 }
 
 // "a Villager", "an Alpha Wolf": for the short move messages.
-const aName = (name) => `${/^[aeiou]/i.test(String(name)) ? 'an' : 'a'} ${name}`;
+const aName = (name) => (/^The \p{Lu}/u.test(String(name)) ? String(name) : `${/^[aeiou]/i.test(String(name)) ? 'an' : 'a'} ${name}`);
 
 function zoneLabel(st, zid) {
   return st.zones[zid]?.name || zid;
@@ -99,15 +100,18 @@ const logMsg = (id, params = {}) => ({ id, params });
 const logMsgN = (n, one, id, params = {}) => ({ id, one, params: { n, ...params } });
 function english(m) {
   const tpl = m.one && m.params.n === 1 ? m.one : m.id;
-  return tpl.replace(/\{(\w+)(\|a)?\}/g, (all, k, a) => {
+  return tpl.replace(/\{(\w+)(\|a)?\}/g, (all, k, a, at) => named(fill(all, k, a), tpl.slice(0, at)));
+  function fill(all, k, a) {
     const v = m.params[k];
     if (v == null) return all;
     // ([card, zone] in a list: "Seer (hand)"; a logMsg in a message is its text.)
     const one = (x) => (Array.isArray(x) ? `${x[0]} (${x[1]})` : x && typeof x === 'object' ? english(x) : a ? aName(x) : String(x));
     if (Array.isArray(v)) return v.map(one).join(', ');
-    if (typeof v === 'object') return v.id ? english(v) : v.or ? v.or.map(one).join(' or ') : v.plus ? v.plus.map(one).join(' + ') : (v.and || []).map(one).join(' and ');
+    // (Later names in a list: "Seer or the Piper", as list() in i18n.js.)
+    const many = (xs, sep) => xs.map(one).map((x, i) => (i ? named(x, ' ') : x)).join(sep);
+    if (typeof v === 'object') return v.id ? english(v) : v.or ? many(v.or, ' or ') : v.plus ? v.plus.map(one).join(' + ') : many(v.and || [], ' and ');
     return one(v);
-  });
+  }
 }
 
 // text: the English, or a logMsg. extra.publicText / publicMsg: what the

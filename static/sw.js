@@ -34,6 +34,7 @@ const SHELL = [
   'js/progress.js',
   'js/version.js',
   'js/i18n.js',
+  'js/names.js',
   'js/locales/cy.js',
   'img/app/icon-180.png',
   'img/app/icon-192.png',

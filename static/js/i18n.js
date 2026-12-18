@@ -30,6 +30,7 @@
 // marks it), so layouts can be checked for longer words without a real
 // translation: add #lang=en-XA to the page address.
 
+import { named } from './names.js';
 import cy from './locales/cy.js';
 
 const CATALOGS = { cy };
@@ -84,7 +85,7 @@ export function setLocale(code, { remember = false } = {}) {
   return current;
 }
 
-const fill = (s, params) => (params ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in params && params[k] != null ? String(params[k]) : m)) : String(s));
+const fill = (s, params) => (params ? String(s).replace(/\{(\w+)\}/g, (m, k, at, all) => (k in params && params[k] != null ? named(params[k], all.slice(0, at)) : m)) : String(s));
 
 function lookup(key, msg) {
   if (!catalog) return undefined;
@@ -136,15 +137,16 @@ export function renderMessage(m, { context = null } = {}) {
   else if (hit && typeof hit === 'object') tpl = hit[plurals.select(n)] ?? hit.other ?? tpl;
   else if (typeof hit === 'string') tpl = hit;
   const word = (x) => (typeof x === 'number' || current === PSEUDO || !catalog ? String(x) : (typeof catalog[x] === 'string' ? catalog[x] : String(x)));
-  const article = (x) => (current === 'en' ? `${/^[aeiou]/i.test(x) ? 'an' : 'a'} ${x}` : x);
-  return tpl.replace(/\{(\w+)(\|a)?\}/g, (all, k, a) => {
+  const article = (x) => (current === 'en' ? (/^The \p{Lu}/u.test(x) ? x : `${/^[aeiou]/i.test(x) ? 'an' : 'a'} ${x}`) : x);
+  return tpl.replace(/\{(\w+)(\|a)?\}/g, (all, k, a, at) => named(fill1(all, k, a), tpl.slice(0, at)));
+  function fill1(all, k, a) {
     const v = m.params?.[k];
     if (v == null) return all;
     const one = (x) => (Array.isArray(x) ? `${word(x[0])} (${word(x[1])})` : x && typeof x === 'object' ? renderMessage(x) : a ? article(word(x)) : word(x));
     if (Array.isArray(v)) return v.map(one).join(', ');
     if (typeof v === 'object') return v.id ? renderMessage(v) : v.or ? list(v.or.map(one), 'disjunction') : v.plus ? v.plus.map(one).join(' + ') : list((v.and || []).map(one));
     return one(v);
-  });
+  }
 }
 
 // "1st", "2nd" in the current language (a dictionary can give its own
@@ -159,7 +161,7 @@ const englishOrdinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['t
 
 // "A, B and C" in the current language.
 export function list(items, type = 'conjunction') {
-  const xs = items.filter((x) => x != null && x !== '').map(String);
+  const xs = items.filter((x) => x != null && x !== '').map((x, i) => (i ? named(x, ' ') : String(x)));
   // (A dictionary can join its own way, e.g. Welsh "a"/"ac" with its mutation.)
   const own = CATALOGS[current]?.list;
   if (own) return own(xs, type);
@@ -188,6 +190,7 @@ export function pseudo(s) {
 
 // ---------------------------------------------------------------- the game's own words
 // A card picture in the current language (its translated copy, if there is one).
+export { named };
 export const localArt = (path) => CATALOGS[current]?.art?.[path] || path;
 
 // A copy of a project with its names and texts in the current language

@@ -1073,7 +1073,7 @@ export function cardFacts(project, card) {
         const need = mine ? k - 1 : k;
         if (others.length < need) return null;
         ids.push(...(mine ? [card.id] : []), ...others.slice(0, need));
-        // Nearly every card (Lovers: all but the Pied Piper): say which not.
+        // Nearly every card (Lovers: all but the Piper): say which not.
         const every = project.cards.map((c) => c.id).filter((id) => id !== card.id && !out.has(id) && byId[id].count !== 0);
         const missing = every.filter((id) => !others.includes(id));
         const p = { card: name(card.id) };
