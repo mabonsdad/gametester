@@ -228,6 +228,7 @@ export function localizeProject(project) {
   // Puzzles: tile and level names.
   for (const x of p.puzzle?.tiles || []) tr(x, 'name');
   for (const l of p.puzzle?.levels || []) tr(l, 'name');
+  for (const x of p.puzzle?.specials || []) tr(x, 'label');
   return p;
 }
 
@@ -255,6 +256,7 @@ export function projectStrings(project) {
   }
   for (const x of project.puzzle?.tiles || []) add(x, 'name');
   for (const l of project.puzzle?.levels || []) add(l, 'name');
+  for (const x of project.puzzle?.specials || []) add(x, 'label');
   return [...out];
 }
 

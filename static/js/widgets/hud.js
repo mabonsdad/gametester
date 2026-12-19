@@ -70,5 +70,6 @@ export function scoreWidget({ label = t('Score'), ms = 700 } = {}) {
 export function statWidget({ label = '', value = '' } = {}) {
   const v = h('b', { class: 'wg-value' }, String(value));
   const el = h('div', { class: 'wg wg-stat' }, h('span', { class: 'wg-label' }, label), v);
-  return { el, set(x) { v.textContent = String(x); } };
+  // (Long values are cut short with an ellipsis; the whole value is the tooltip.)
+  return { el, set(x) { v.textContent = String(x); v.title = String(x); } };
 }

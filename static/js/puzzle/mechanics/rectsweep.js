@@ -4,10 +4,16 @@
 // pulled back across a cell), and then scores the target tiles inside it.
 // If it ever covers a forbidden tile, the round is lost at once.
 //
+// Pieces (tiles that cover several cells, see board.js) are taken whole once
+// the drag covers more than pieceThreshold of them - measured from the
+// pressed cell to as far as the finger has reached, not in whole cells, so a
+// drag can stop part way into a big tile without taking it. A forbidden
+// piece loses the round only once it is taken like that.
+//
 // Pure logic, no DOM: points are in cell units (x from 0 to cols, y from 0 to
 // rows; the cell at column 2, row 3 spans x 2-3 and y 3-4). The page turns
 // pointer positions into these, so the same rules run in tests and tools.
-import { cellsIn, roles } from '../board.js';
+import { cellsIn, coverage, roles, tileDefs } from '../board.js';
 
 export const rectSweep = {
   id: 'rectSweep',
@@ -18,6 +24,7 @@ export const rectSweep = {
     shrinkTolerance: { type: 'number', default: 0.5, min: 0, max: 1.5, step: 0.05, label: 'Shrink allowance (cells)', hint: 'How far the finger can come back past a cell edge before the rectangle counts as shrinking. 0 = the moment it crosses; 1 = a whole cell.' },
     onTimeout: { type: 'select', default: 'fail', choices: { fail: 'Running out of time loses the game', lock: 'Running out of time fixes the rectangle (scores with no time left)' }, label: 'When time runs out mid-drag' },
     minCells: { type: 'number', default: 1, min: 1, max: 50, step: 1, label: 'Fewest target tiles to clear a level' },
+    pieceThreshold: { type: 'number', default: 0.3, min: 0, max: 0.95, step: 0.05, label: 'Big tiles are taken past (share)', hint: 'Tiles that cover several squares are taken whole once the drag covers more than this share of them (0.3 = 30%).' },
   },
   // For the editor and the AI-readable rules summary.
   describe(o) {
@@ -29,6 +36,7 @@ export const rectSweep = {
       'Any forbidden tile inside the rectangle ends the game at once.',
       o.onTimeout === 'lock' ? 'If time runs out while dragging, the rectangle is fixed with no time left.' : 'If time runs out before the rectangle is fixed, the game ends.',
       `At least ${o.minCells} target tile${o.minCells === 1 ? '' : 's'} must be inside to clear the level.`,
+      `Tiles that cover several squares are taken whole, for their value, once the drag covers more than ${Math.round(o.pieceThreshold * 100)}% of them (a forbidden one taken that way ends the game).`,
     ].join(' ');
   },
   start: (board, puzzle, options) => new SweepRound(board, puzzle, options),
@@ -41,14 +49,18 @@ class SweepRound {
     this.board = board;
     this.opts = { ...defaults(), ...options };
     this.roles = roles(puzzle);
+    this.defs = tileDefs(puzzle);
     this.phase = 'ready'; // ready | dragging | locked | failed
     this.reason = null; // lift | shrink | timeout | forbidden | empty
     this.rect = null; // the selection: whole cells { x0, y0, x1, y1 }, inclusive
     this.anchor = null; // where the press was (cell units)
     this.pointer = null;
     this.hits = []; // forbidden cells inside, when lost
-    this.selected = 0; // target tiles inside
-    this.peak = 0; // the most target tiles the rectangle has held
+    this.selected = 0; // target value inside (a piece counts its value)
+    this.peak = 0; // the most target value the rectangle has held
+    this.taken = []; // pieces taken (indexes into board.pieces)
+    this.touched = []; // pieces the rectangle reaches into but has not taken
+    this.area = null; // the area that counts for pieces, in cell units
     this.ax = null; // per-axis state
     this.ay = null;
   }
@@ -70,7 +82,9 @@ class SweepRound {
     if (!cell?.tile) return false; // a hole: not a place to start
     this.anchor = { x: p.x, y: p.y };
     this.pointer = { ...this.anchor };
-    const axis = (s) => ({ s, lo: Math.floor(s), hi: Math.floor(s) });
+    // Per axis: the press (s), the cells covered (lo-hi), and how far the
+    // finger has gone (far) on which side (+1 / -1 / 0) of the press.
+    const axis = (s) => ({ s, lo: Math.floor(s), hi: Math.floor(s), far: 0, side: 0 });
     this.ax = axis(p.x);
     this.ay = axis(p.y);
     this.phase = 'dragging';
@@ -100,7 +114,15 @@ class SweepRound {
     const my = this.axisMove(this.ay, p.y);
     // Shrinking: fixed as it was (a growing other axis does not count).
     if (mx.to === 'shrink' || my.to === 'shrink') return this.lock('shrink');
-    for (const [a, m] of [[this.ax, mx], [this.ay, my]]) if (m.to === 'grow') { a.lo = m.lo; a.hi = m.hi; }
+    for (const [a, m, v] of [[this.ax, mx, p.x], [this.ay, my, p.y]]) {
+      if (m.to !== 'grow') continue;
+      a.lo = m.lo;
+      a.hi = m.hi;
+      const d = v - a.s;
+      const side = Math.abs(d) < EPS ? a.side : Math.sign(d);
+      a.far = side !== a.side || !this.opts.lockOnShrink ? Math.abs(d) : Math.max(a.far, Math.abs(d));
+      a.side = side;
+    }
     this.commit();
   }
 
@@ -115,12 +137,43 @@ class SweepRound {
     this.reason = 'timeout';
   }
 
+  // The area that counts for pieces on one axis: the pressed cell, and on
+  // from it as far as the finger has gone.
+  span(a) {
+    const c = Math.floor(a.s);
+    if (a.side > 0) return [c, Math.min(a.hi + 1, Math.max(c + 1, a.s + a.far))];
+    if (a.side < 0) return [Math.max(a.lo, Math.min(c, a.s - a.far)), c + 1];
+    return [c, c + 1];
+  }
+
   // The rectangle as it stands: check it for forbidden tiles and count.
   commit() {
     this.rect = { x0: this.ax.lo, y0: this.ay.lo, x1: this.ax.hi, y1: this.ay.hi };
+    const [ax0, ax1] = this.span(this.ax);
+    const [ay0, ay1] = this.span(this.ay);
+    this.area = { x0: ax0, y0: ay0, x1: ax1, y1: ay1 };
     const cells = cellsIn(this.board, this.rect);
-    this.hits = cells.filter((c) => this.roles.forbidden.has(c.tile));
-    this.selected = cells.filter((c) => this.roles.target.has(c.tile)).length;
+    const R = this.roles;
+    let value = 0;
+    const hits = [];
+    const pieces = new Set();
+    for (const c of cells) {
+      if (c.piece != null) { pieces.add(c.piece); continue; }
+      if (R.forbidden.has(c.tile)) hits.push(c);
+      else if (R.target.has(c.tile)) value += this.defs[c.tile]?.value ?? 1;
+    }
+    this.taken = [];
+    this.touched = [];
+    for (const k of pieces) {
+      const p = this.board.pieces[k];
+      if (coverage(p, this.area) > this.opts.pieceThreshold + EPS) {
+        this.taken.push(k);
+        if (R.forbidden.has(p.tile)) hits.push(...p.cells.map((i) => this.board.cells[i]));
+        else if (R.target.has(p.tile)) value += p.value;
+      } else this.touched.push(k);
+    }
+    this.hits = hits;
+    this.selected = value;
     this.peak = Math.max(this.peak, this.selected);
     if (this.hits.length) {
       this.phase = 'failed';

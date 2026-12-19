@@ -56,3 +56,14 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
 @media (prefers-reduced-motion: reduce) {
   .pz-hit, .pz-lost-forbidden .pz-board { animation: none; }
 }
+
+/* Big tiles: taken (solid) or reached into but not yet taken (dashed). */
+.pz-piece { fill: none; pointer-events: none; }
+.pz-piece-taken { stroke: var(--wg-good); stroke-width: .1; fill: rgba(123, 217, 106, .18); }
+.pz-piece-touched { stroke: rgba(30, 30, 30, .6); stroke-width: .06; stroke-dasharray: .16 .1; }
+.pz-bonus { color: var(--pz-accent); }
+.pz-start-note { margin: 10px 0 0; }
+.pz-link { border: 0; background: none; color: var(--pz-accent); text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
+.pz-level-tag { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); padding: 4px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, .45); color: var(--pz-accent); font-weight: 700; font-size: 15px; white-space: nowrap; pointer-events: none; z-index: 2; }
+.pz-stage.pz-tagged { padding-top: 34px; box-sizing: border-box; }

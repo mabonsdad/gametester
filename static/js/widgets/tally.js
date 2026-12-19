@@ -5,6 +5,7 @@
 //   const tl = tally(container, {
 //     title: 'Level 3 cleared',
 //     rows: [{ label: 'Plate', value: 42, suffix: '%' }, { label: 'Time left', value: 55, suffix: '%' }],
+//                                       (a row may have prefix, format and cls)
 //     result: { label: 'Level score', value: 231 },
 //     total: { label: 'Total', from: 400, to: 631 },
 //     button: 'Next level',             (or buttons: [{ label, value, kind }])
@@ -20,7 +21,7 @@ export function tally(container, { title = '', subtitle = '', rows = [], result 
     const row = h('div', { class: `wg-tally-row ${cls}` }, h('span', {}, r.label), h('span', { class: 'wg-tally-num' }, r.prefix || '', v, r.suffix || ''));
     return { row, v, r };
   };
-  const lines = rows.map((r) => line(r));
+  const lines = rows.map((r) => line(r, r.cls || ''));
   const res = result ? line(result, 'wg-tally-result') : null;
   const tot = total ? line({ ...total, value: total.to }, 'wg-tally-total') : null;
   const choices = buttons?.length ? buttons : [{ label: button, value: true, kind: 'primary' }];

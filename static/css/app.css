@@ -430,3 +430,6 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .pz-ed-scores .wg-scores-table tr.mine td { font-weight: 700; }
 .pz-ed-scores .wg-place { color: var(--ink-2); }
 @media (max-width: 980px) { .pz-ed { grid-template-columns: 1fr; } .pz-ed-sticky { position: static; } }
+.pz-piece { fill: none; }
+.pz-piece-taken { stroke: #3c9a33; stroke-width: .1; fill: rgba(80, 180, 70, .18); }
+.pz-piece-touched { stroke: rgba(30, 30, 30, .6); stroke-width: .06; stroke-dasharray: .16 .1; }

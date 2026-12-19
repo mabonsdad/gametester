@@ -6,7 +6,11 @@
 //   view.fit(width, height)            size it to the space (keeps square cells)
 //   view.toCell(clientX, clientY)      -> { x, y } in cell units
 //   view.select(rect, state)           state: live | locked | failed
-//   view.band(band) view.hits(cells) view.mark(rect, cls)  view.clear()
+//   view.band(band) view.hits(cells) view.pieces(taken, touched)
+//   view.mark(rect, cls)  view.clear()
+//
+// A board with `rotate` (degrees) is drawn turned; toCell turns the
+// pointer back, so the mechanic always works in plain cell units.
 import { iconFor, s } from './icons.js';
 
 const PAD = 0.18; // the plate's rim, in cells
@@ -17,16 +21,30 @@ export function boardView(board, puzzle, { className = '' } = {}) {
   const L = puzzle.look || {};
   const W = board.cols + PAD * 2;
   const H = board.rows + PAD * 2;
-  const svg = s('svg', { class: `pz-board ${className}`, viewBox: `${-PAD} ${-PAD} ${W} ${H}`, role: 'img', 'aria-label': `${board.cols} × ${board.rows}` });
-  // The plate: a rounded shape behind the live cells.
-  svg.append(s('rect', { class: 'pz-plate', x: -PAD, y: -PAD, width: W, height: H, rx: 0.45, fill: L.board || '#f4f1e6' }));
+  // A turned board (board.rotate degrees, e.g. 45 for a diagonal one): the
+  // drawing turns about the board's centre and the view grows to hold it.
+  const rot = Number(board.rotate) || 0;
+  const rad = (rot * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const cx = board.cols / 2;
+  const cy = board.rows / 2;
+  const VW = W * Math.abs(cos) + H * Math.abs(sin);
+  const VH = W * Math.abs(sin) + H * Math.abs(cos);
+  const vx = cx - VW / 2;
+  const vy = cy - VH / 2;
+  const svg = s('svg', { class: `pz-board ${className}`, viewBox: `${vx} ${vy} ${VW} ${VH}`, role: 'img', 'aria-label': `${board.cols} × ${board.rows}` });
+  const root = s('g', { class: 'pz-root', transform: rot ? `rotate(${rot} ${cx} ${cy})` : null });
+  svg.append(root);
+  // The plate: a rounded shape behind the live cells (following the board's
+  // shape when it has holes).
+  const plate = s('g', { class: 'pz-plate', fill: L.board || '#f4f1e6' });
+  if (board.live === board.cols * board.rows) plate.append(s('rect', { x: -PAD, y: -PAD, width: W, height: H, rx: 0.45 }));
+  else for (const c of board.cells) if (c.tile) plate.append(s('rect', { x: c.x - PAD, y: c.y - PAD, width: 1 + 2 * PAD, height: 1 + 2 * PAD, rx: 0.3 }));
   const cells = s('g', { class: 'pz-cells' });
   const icons = s('g', { class: 'pz-icons' });
   for (const c of board.cells) {
-    if (!c.tile) {
-      cells.append(s('rect', { class: 'pz-hole', x: c.x, y: c.y, width: 1, height: 1, fill: L.background || '#1d2a1f' }));
-      continue;
-    }
+    if (!c.tile || c.piece != null) continue;
     cells.append(s('rect', { class: 'pz-cell', x: c.x + GAP / 2, y: c.y + GAP / 2, width: 1 - GAP, height: 1 - GAP, rx: 0.14, fill: L.cell || '#e9e4d0' }));
     const tile = tiles[c.tile];
     if (!tile) continue;
@@ -35,28 +53,42 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     g.dataset.i = c.i;
     icons.append(g);
   }
+  // Big tiles: one cell spanning their squares, one icon.
+  for (const p of board.pieces || []) {
+    cells.append(s('rect', { class: 'pz-cell pz-cell-big', x: p.x + GAP / 2, y: p.y + GAP / 2, width: p.w - GAP, height: p.h - GAP, rx: 0.2, fill: L.cell || '#e9e4d0' }));
+    const tile = tiles[p.tile];
+    if (!tile) continue;
+    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light });
+    g.setAttribute('transform', `translate(${p.x + p.w / 2} ${p.y + p.h / 2})`);
+    g.dataset.piece = p.i;
+    icons.append(g);
+  }
   const over = s('g', { class: 'pz-over' });
-  svg.append(cells, icons, over);
+  root.append(plate, cells, icons, over);
   const el = svg;
 
   let selRect = null;
   let bandRect = null;
   const hitEls = [];
+  const pieceEls = [];
   const marks = [];
+  const boxOf = (p) => ({ x0: p.x, y0: p.y, x1: p.x + p.w - 1, y1: p.y + p.h - 1 });
 
   return {
     el,
     board,
     // Largest size with square cells that fits w x h (CSS pixels).
     fit(w, h) {
-      const k = Math.max(1, Math.min(w / W, h / H));
-      svg.style.width = `${Math.floor(k * W)}px`;
-      svg.style.height = `${Math.floor(k * H)}px`;
+      const k = Math.max(1, Math.min(w / VW, h / VH));
+      svg.style.width = `${Math.floor(k * VW)}px`;
+      svg.style.height = `${Math.floor(k * VH)}px`;
       return k;
     },
     toCell(clientX, clientY) {
       const b = svg.getBoundingClientRect();
-      return { x: ((clientX - b.left) / b.width) * W - PAD, y: ((clientY - b.top) / b.height) * H - PAD };
+      const u = vx + ((clientX - b.left) / b.width) * VW - cx;
+      const v = vy + ((clientY - b.top) / b.height) * VH - cy;
+      return { x: cx + u * cos + v * sin, y: cy - u * sin + v * cos };
     },
     select(r, state = 'live') {
       if (!r) { selRect?.remove(); selRect = null; return; }
@@ -70,12 +102,32 @@ export function boardView(board, puzzle, { className = '' } = {}) {
       bandRect.setAttribute('x', b.x); bandRect.setAttribute('y', b.y);
       bandRect.setAttribute('width', Math.max(0.02, b.w)); bandRect.setAttribute('height', Math.max(0.02, b.h));
     },
+    // Forbidden tiles taken (a big tile is outlined whole).
     hits(list) {
       hitEls.splice(0).forEach((e) => e.remove());
+      const seen = new Set();
       for (const c of list || []) {
-        const e = s('rect', { class: 'pz-hit', x: c.x + 0.02, y: c.y + 0.02, width: 0.96, height: 0.96, rx: 0.16 });
+        const p = c.piece != null ? board.pieces[c.piece] : null;
+        if (p && seen.has(p.i)) continue;
+        if (p) seen.add(p.i);
+        const r = p ? boxOf(p) : { x0: c.x, y0: c.y, x1: c.x, y1: c.y };
+        const e = s('rect', { class: 'pz-hit', x: r.x0 + 0.02, y: r.y0 + 0.02, width: r.x1 - r.x0 + 0.96, height: r.y1 - r.y0 + 0.96, rx: 0.16 });
         over.append(e);
         hitEls.push(e);
+      }
+    },
+    // Big tiles: taken (solid) and reached into but not taken yet (dashed).
+    pieces(taken = [], touched = []) {
+      pieceEls.splice(0).forEach((e) => e.remove());
+      for (const [list, cls] of [[taken, 'pz-piece-taken'], [touched, 'pz-piece-touched']]) {
+        for (const k of list) {
+          const p = board.pieces[k];
+          if (!p) continue;
+          const e = s('rect', { class: `pz-piece ${cls}` });
+          setRect(e, boxOf(p));
+          over.append(e);
+          pieceEls.push(e);
+        }
       }
     },
     // An extra outline (e.g. the best possible rectangle in the editor or a replay).
@@ -98,7 +150,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
       marks.push(dot);
     },
     clear() {
-      this.select(null); this.band(null); this.hits([]);
+      this.select(null); this.band(null); this.hits([]); this.pieces();
       marks.splice(0).forEach((e) => e.remove());
     },
   };
