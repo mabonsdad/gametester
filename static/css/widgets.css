@@ -30,7 +30,8 @@
 .wg-meter[data-state="failed"] .wg-fill { background: var(--wg-bad); }
 .wg-meter[data-state="locked"] .wg-fill { background: var(--wg-good); }
 .wg-score.wg-bump .wg-value { color: var(--wg-accent); }
-.wg-stat .wg-value { font-size: clamp(18px, 4vw, 26px); }
+.wg-stat .wg-value { font-size: clamp(18px, 4vw, 26px); overflow: hidden; text-overflow: ellipsis; }
+.wg-stat { min-width: 0; }
 
 /* ------------------------------------------------------------ buttons */
 .wg-btn { font: 600 16px/1 var(--wg-font); padding: 12px 18px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, .3); background: transparent; color: var(--wg-ink); cursor: pointer; }

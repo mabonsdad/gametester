@@ -7,6 +7,9 @@
 // the address: &level=N starts at level N, &seed=X uses that seed (both
 // mark the run as a test, kept off the high scores).
 //
+// Each game a player finishes starts puzzle.progression.perGame levels
+// later than the one before (kept in this browser, per game and name).
+//
 // Every run is saved as a session (kind: 'puzzle') with what happened on
 // each level - the board's seed, the rectangle, how it was fixed, reaction
 // and drag times and a sampled pointer path - so the test bench can show
@@ -29,8 +32,10 @@ import { fmtDuration, frameLoop, now } from '../widgets/loop.js';
 
 const app = document.getElementById('app');
 const NAME_KEY = 'cgtb.puzzle.name';
+const GAMES_KEY = 'cgtb.puzzle.games.'; // + project id: { name: games finished }
 const PATH_MS = 40; // pointer path: at most one point per 40 ms
 const PATH_MAX = 160;
+const TAG_H = 34; // room for the level's name over the board
 
 let raw = null; // the project as saved
 let project = null; // ...in the player's language
@@ -48,6 +53,25 @@ const targets = () => P().tiles.filter((x) => x.role === 'target');
 const forbidden = () => P().tiles.filter((x) => x.role === 'forbidden');
 const savedName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
 const saveName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* private window */ } };
+
+// ---------------------------------------------------------------- progression
+const nameKey = (name) => String(name || '').trim().toLowerCase();
+function gamesFinished() {
+  try { return JSON.parse(localStorage.getItem(GAMES_KEY + pid) || '{}') || {}; } catch { return {}; }
+}
+function setGamesFinished(name, n) {
+  const all = gamesFinished();
+  all[nameKey(name)] = n;
+  try { localStorage.setItem(GAMES_KEY + pid, JSON.stringify(all)); } catch { /* private window */ }
+}
+// The level a player's next game starts on.
+function startLevelFor(name) {
+  const per = P().progression?.perGame || 0;
+  if (!per) return 1;
+  const n = 1 + per * (gamesFinished()[nameKey(name)] || 0);
+  return P().endless.enabled ? n : Math.min(n, P().levels.length);
+}
+const isTall = () => innerHeight > innerWidth * 1.05;
 
 // ================================================================ boot
 async function boot() {
@@ -103,12 +127,22 @@ function message(title, body) {
 // ================================================================ welcome
 function tileLegend() {
   const chip = (tile, note) => {
-    const svg = s('svg', { viewBox: '-0.5 -0.5 1 1', class: 'pz-legend-icon', 'aria-hidden': 'true' }, iconFor(tile, { r: tile.size / 2 }));
-    return h('li', { class: `pz-legend-${tile.role}` }, svg, h('span', {}, h('b', {}, tile.name), h('br'), h('span', { class: 'pz-muted' }, note)));
+    // (Big tiles drawn lying down, at their shape.)
+    const w = Math.max(tile.w || 1, tile.h || 1);
+    const hh = Math.min(tile.w || 1, tile.h || 1);
+    const svg = s('svg', { viewBox: `${-w / 2} ${-hh / 2} ${w} ${hh}`, class: 'pz-legend-icon', 'aria-hidden': 'true', style: w > hh ? `width: ${Math.round((34 * w) / hh / 1.6)}px` : null },
+      iconFor(tile, { w, h: hh }));
+    const from = P().introduce.find((r) => r.tile === tile.id)?.from;
+    return h('li', { class: `pz-legend-${tile.role}` }, svg, h('span', {}, h('b', {}, tile.name), h('br'),
+      h('span', { class: 'pz-muted' }, note, from > 1 ? ` · ${t('from level {n}', { n: from })}` : '')));
   };
+  const big = (x) => (x.w || 1) * (x.h || 1) > 1;
+  const pct = Math.round((P().mechanicOptions.pieceThreshold ?? 0.3) * 100);
   return h('ul', { class: 'pz-legend' },
-    targets().map((x) => chip(x, t('take as many as you can'))),
-    forbidden().map((x) => chip(x, t('never take one'))));
+    targets().map((x) => chip(x, big(x)
+      ? t('worth {n} squares, taken once your rectangle covers more than {pct}% of it', { n: x.value ?? x.w * x.h, pct })
+      : t('take as many as you can'))),
+    forbidden().map((x) => chip(x, big(x) ? t('never take more than {pct}% of one', { pct }) : t('never take one'))));
 }
 
 function languagePicker(onChange) {
@@ -128,6 +162,19 @@ function welcome() {
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   const R = project.rules || {};
   const test = opts.level || opts.seed != null;
+  // Where this player's next game starts (later each game they finish).
+  const startNote = h('p', { class: 'pz-start-note' });
+  const showStart = () => {
+    const who = name.value.trim() || t('Player');
+    const n = startLevelFor(who);
+    startNote.replaceChildren();
+    if (test || n <= 1) { startNote.hidden = true; return; }
+    startNote.hidden = false;
+    startNote.append(t('You start at level {n}.', { n }), ' ',
+      h('button', { class: 'pz-link', type: 'button', onclick: () => { setGamesFinished(who, 0); showStart(); } }, t('Start from level 1 again')));
+  };
+  name.addEventListener('input', showStart);
+  showStart();
   app.replaceChildren(h('div', { class: 'pz-page' },
     h('div', { class: 'pz-card pz-welcome' },
       h('div', { class: 'pz-title-row' }, h('h1', {}, project.name), languagePicker(() => { localize(); welcome(); })),
@@ -138,7 +185,8 @@ function welcome() {
       R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
       R.endGame ? h('p', { class: 'pz-muted' }, R.endGame) : null,
       test ? h('p', { class: 'pz-test-note' }, t('Test run: starting at level {n}. Not on the high scores.', { n: opts.level || 1 })) : null,
-      h('div', { class: 'pz-start-row' }, name, h('button', { class: 'wg-btn primary big', onclick: start }, t('Start ▶')))),
+      h('div', { class: 'pz-start-row' }, name, h('button', { class: 'wg-btn primary big', onclick: start }, t('Start ▶'))),
+      startNote),
     highScores()));
   // (Not on a phone or tablet: the keyboard would cover the rules.)
   if (!savedName() && !matchMedia?.('(pointer: coarse)').matches) name.focus({ preventScroll: true });
@@ -163,7 +211,7 @@ function highScores(highlight = null) {
 function startRun(name) {
   const test = !!(opts.level || opts.seed != null);
   const seed = opts.seed ?? gameSeed(P());
-  run = createRun(project, { seed, name, startLevel: opts.level || 1, test });
+  run = createRun(project, { seed, name, startLevel: opts.level || startLevelFor(name), test });
   session = {
     id: uid('v_'),
     kind: 'puzzle',
@@ -199,20 +247,23 @@ function buildStage() {
 function fitBoard() {
   if (!playing?.view || !stage) return;
   const r = stage.getBoundingClientRect();
-  playing.view.fit(r.width - 8, r.height - 8);
+  playing.view.fit(r.width - 8, r.height - 8 - (stage.classList.contains('pz-tagged') ? TAG_H : 0));
 }
 addEventListener('resize', () => fitBoard());
 
 async function playLevel() {
-  const lv = prepareLevel(project, run);
+  // (On a tall screen a wide board is turned upright.)
+  const lv = prepareLevel(project, run, run.level, { upright: isTall() });
   if (!lv) return endRun();
   const round = startRound(project, lv);
   const view = boardView(lv.board, P());
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false };
-  stage.replaceChildren(view.el);
+  // (The level's name - "Diagonal", "Fat cross"... - over the board.)
+  stage.replaceChildren(view.el, lv.spec.name ? h('div', { class: 'pz-level-tag' }, lv.spec.name) : '');
+  stage.classList.toggle('pz-tagged', !!lv.spec.name);
   stage.classList.add('pz-waiting');
   fitBoard();
-  hud.level.set(lv.spec.name ? `${lv.n} · ${lv.spec.name}` : lv.n);
+  hud.level.set(lv.n);
   hud.meter.set(0);
   hud.timer.set(lv.timeLimitMs, lv.timeLimitMs);
   session.state.turn.number = lv.n;
@@ -282,6 +333,7 @@ function draw() {
   const state = round.phase === 'failed' ? 'failed' : round.phase === 'locked' ? 'locked' : 'live';
   view.select(round.rect, state);
   view.band(round.phase === 'dragging' ? round.band() : null);
+  view.pieces(round.taken, round.phase === 'dragging' ? round.touched : []);
   if (round.phase === 'failed') view.hits(round.hits);
   hud.meter.set(lv.board.live ? (100 * round.selected) / lv.board.live : 0, { state });
 }
@@ -309,13 +361,20 @@ async function endLevel() {
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
     await new Promise((r) => setTimeout(r, missed ? 900 : 350));
+    const B = rec.bonus;
     const tl = tally(stage, {
       title: t('Level {n} cleared!', { n: rec.n }),
       rows: [
-        { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
+        // (Scored on the share of the biggest rectangle, or of the whole board.)
+        /\bbestPct\b/.test(P().scoring.formula)
+          ? { label: t('{n} of a possible {best} squares', { n: rec.selected, best: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
+          : { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         { label: t('Time left'), value: rec.timePct, suffix: '%', format: (x) => Number(x).toFixed(0) },
+        ...(B ? [{ label: t('Points'), value: rec.points, prefix: '+' }] : []),
+        ...(B?.best ? [{ label: t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),
+        ...(B?.streak ? [{ label: t('{n} in a row!', { n: rec.streak }), value: B.streak, prefix: '+', cls: 'pz-bonus' }] : []),
       ],
-      result: { label: t('Level score'), value: rec.points, prefix: '+' },
+      result: { label: t('Level score'), value: rec.points + (B?.total || 0), prefix: '+' },
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
         rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best ? t('Perfect: the biggest rectangle there was!') : t('The biggest possible: {n} squares (dashed).', { n: rec.best })) : null,
@@ -353,6 +412,8 @@ async function endRun(rec = null) {
   session.state.status = 'ended';
   session.state.result = { total: run.total, levels: levelsCleared(run), end: run.end };
   if (entry) session.scores = [entry];
+  // A finished game: the next one starts further on.
+  if (!run.test) setGamesFinished(run.name, (gamesFinished()[nameKey(run.name)] || 0) + 1);
   await save(true);
   if (entry) {
     scores = keepScores(scores, [entry]);
@@ -374,7 +435,8 @@ async function endRun(rec = null) {
     extra: h('div', { class: 'pz-tally-extra' },
       best ? h('p', { class: 'pz-milestone' }, t('A new best!')) : null,
       place?.score ? h('p', { class: 'pz-muted' }, t('{place} on the high scores.', { place: ordinal(place.score) })) : null,
-      run.test ? h('p', { class: 'pz-muted' }, t('Test run: not on the high scores.')) : null),
+      run.test ? h('p', { class: 'pz-muted' }, t('Test run: not on the high scores.')) : null,
+      !run.test && startLevelFor(run.name) > run.startLevel ? h('p', { class: 'pz-muted' }, t('Your next game starts at level {n}.', { n: startLevelFor(run.name) })) : null),
     buttons: [{ label: t('Play again'), value: 'again', kind: 'primary' }, { label: t('Menu'), value: 'menu' }],
   });
   const goMenu = (await tl.done) === 'menu';
