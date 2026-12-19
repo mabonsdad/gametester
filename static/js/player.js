@@ -1599,46 +1599,121 @@ const takeOptions = (u) => (myTurn() ? (legalMoves(game, st, HUMAN)?.options || 
 const takeLater = (o) => (o.kind === 'take' && placeLater(o.action)
   ? { ...o, label: tn(underOf(o.with).length, 'Take {card} into your {zone} - then put the card under it into your {zones}', 'Take {card} into your {zone} - then put the cards under it into your {zones}', { card: cname(o.with), zone: zoneWord(o.to), zones: takeWords() }), action: { ...o.action, under: 'later' } } : o);
 
-// A tapped face-up card: arrows from it to where it can go (each a drop target
-// that can also be tapped).
-function drawTakeArrows() {
-  document.getElementById('pv-arrows')?.remove();
-  if (!selMarket) return;
-  const from = app.querySelector(`.pv-role-market [data-card="${selMarket}"]`);
-  const targets = takeOptions(selMarket).map((o) => ({ o, el: app.querySelector(`[data-zone="${o.to}"]`) })).filter((t) => t.el);
-  if (!from || !targets.length) return;
-  const sx = window.scrollX; const sy = window.scrollY;
-  const W = document.documentElement.scrollWidth; const H = document.documentElement.scrollHeight;
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.id = 'pv-arrows';
-  svg.setAttribute('class', 'pv-arrows');
-  svg.setAttribute('width', W); svg.setAttribute('height', H);
-  svg.innerHTML = '<defs><marker id="pv-arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f2c14e"/></marker></defs>';
-  const a = from.getBoundingClientRect();
-  const x0 = a.left + a.width / 2 + sx; const y0 = a.bottom + sy - 6;
-  for (const tg of targets) {
-    const b = tg.el.getBoundingClientRect();
-    // Aim at the near edge of the target, towards its middle.
-    const tx = Math.max(b.left + 30, Math.min(b.right - 30, x0 - sx)) + sx;
-    const ty = b.top + sy + Math.min(40, b.height / 2);
-    const mx = (x0 + tx) / 2 + (tx > x0 ? -40 : tx < x0 ? 40 : 60); const my = (y0 + ty) / 2;
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', `M${x0},${y0} Q${mx},${my} ${tx},${ty}`);
-    path.setAttribute('class', 'pv-arrow');
-    path.setAttribute('marker-end', 'url(#pv-arrowhead)');
-    svg.append(path);
-    const label = document.createElementNS(ns, 'text');
-    label.setAttribute('x', (x0 + tx) / 2 + (tx >= x0 ? 14 : -14));
-    label.setAttribute('y', my);
-    label.setAttribute('text-anchor', tx >= x0 ? 'start' : 'end');
-    label.setAttribute('class', 'pv-arrow-label');
-    label.textContent = st.zones[tg.o.to]?.defId === 'hand' ? t('Hand') : zoneDef(game, st.zones[tg.o.to].defId)?.name || '';
-    svg.append(label);
-  }
-  document.body.append(svg);
+// ---------------------------------------------------------------- arrows to where a card can go
+// From a card (a tapped face-up card, the next card to place, a card being
+// dragged) a short trunk runs out to a brief note, and splits there into an
+// arrow to each place the card can go, each named at its end. None of it
+// takes the pointer, and the note keeps clear of the card so it can still be
+// pressed and dragged.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const clearArrows = () => document.getElementById('pv-arrows')?.remove();
+// What an arrow points at: the zone (or the hand) rather than a set or a card in it.
+const arrowAnchor = (el) => el.closest?.('.pv-my-zone, .pv-opp-zone, .pv-hand') || el;
+// The name at an arrow's end: your Hand, Day or Night (other players' zones
+// have their names on them; phones leave the names off, for room).
+function arrowLabel(el) {
+  const z = st.zones[el.dataset.zone || el.closest?.('[data-zone]')?.dataset.zone];
+  if (!z || (z.owner && z.owner !== HUMAN) || window.innerWidth < 700) return '';
+  return z.defId === 'hand' ? t('Hand') : dayWord(game, z.defId);
 }
-window.addEventListener('resize', () => { if (selMarket) drawTakeArrows(); });
+// Drop targets ({ el }) as one arrow per zone.
+function arrowItems(targets) {
+  const seen = new Map();
+  for (const tg of targets) if (tg.el && !seen.has(arrowAnchor(tg.el))) seen.set(arrowAnchor(tg.el), { el: arrowAnchor(tg.el) });
+  return [...seen.values()].map((x) => ({ ...x, label: arrowLabel(x.el) }));
+}
+// The note where the arrows split.
+function arrowNote(u, from, items) {
+  if (from === 'place') return tn(placing()?.cards.length || 1, 'Take this card too', 'Take these {n} cards too, one at a time');
+  if (from === 'market') {
+    const n = setsCfg(game).marketDiscard === 'all' ? underOf(u).length : 0;
+    return n ? tn(n, 'The card under it comes too', 'The {n} cards under it come too') : t('Take it');
+  }
+  if (legalMoves(game, st, HUMAN)?.discarding) return t('Discard it onto a face-up card');
+  return items.some((x) => x.el.classList.contains('pv-opp-zone')) ? t('Play it, or complete a set') : t('Play it');
+}
+// Draws the arrows (and returns each one's path by the element it points at).
+function drawArrows(from, items, note) {
+  clearArrows();
+  if (!from?.isConnected || !items.length || items.length > 6) return null;
+  const sx = window.scrollX; const sy = window.scrollY;
+  const layer = h('div', { id: 'pv-arrows', class: 'pv-arrows', 'aria-hidden': 'true' });
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', document.documentElement.scrollWidth); svg.setAttribute('height', document.documentElement.scrollHeight);
+  svg.innerHTML = '<defs><marker id="pv-arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f2c14e"/></marker></defs>';
+  const noteEl = note ? h('div', { class: 'pv-arrow-note' }, note) : null;
+  layer.append(svg, ...(noteEl ? [noteEl] : []));
+  document.body.append(layer);
+  const a = from.getBoundingClientRect();
+  const cx = a.left + a.width / 2; const cy = a.top + a.height / 2;
+  const rects = items.map((x) => x.el.getBoundingClientRect());
+  // Out from the card towards the middle of where it can go.
+  const mx = rects.reduce((v, r) => v + r.left + r.width / 2, 0) / rects.length;
+  const my = rects.reduce((v, r) => v + r.top + r.height / 2, 0) / rects.length;
+  const len = Math.hypot(mx - cx, my - cy) || 1;
+  const ux = (mx - cx) / len; const uy = (my - cy) / len;
+  // (From the middle of the side it leaves by.)
+  const s = Math.abs(uy) * a.width >= Math.abs(ux) * a.height ? [cx, uy > 0 ? a.bottom + 4 : a.top - 4] : [ux > 0 ? a.right + 4 : a.left - 4, cy];
+  // The split: about a third of the way, and far enough that the note is clear of the card.
+  const [nw, nh] = noteEl ? [noteEl.offsetWidth, noteEl.offsetHeight] : [10, 10];
+  const clear = (x, y) => x + nw / 2 + 6 < a.left || x - nw / 2 - 6 > a.right || y + nh / 2 + 6 < a.top || y - nh / 2 - 6 > a.bottom;
+  let d = Math.max(30, Math.min(len * 0.35, 140));
+  let p = [s[0] + ux * d, s[1] + uy * d];
+  for (let i = 0; i < 60 && !clear(...p); i++) { d += 6; p = [s[0] + ux * d, s[1] + uy * d]; }
+  p = [Math.max(nw / 2 + 8, Math.min(window.innerWidth - nw / 2 - 8, p[0])), Math.max(nh / 2 + 8, Math.min(window.innerHeight - nh / 2 - 8, p[1]))];
+  const path = (dd, cls) => { const el = document.createElementNS(SVG_NS, 'path'); el.setAttribute('d', dd); el.setAttribute('class', cls); svg.append(el); return el; };
+  const at = (x, y) => `${Math.round(x + sx)},${Math.round(y + sy)}`;
+  path(`M${at(...s)} L${at(...p)}`, 'pv-arrow trunk');
+  const paths = new Map();
+  items.forEach((x, i) => {
+    const r = rects[i];
+    // To the near edge of the zone, just inside it.
+    let tx = Math.max(r.left + Math.min(24, r.width / 2), Math.min(r.right - Math.min(24, r.width / 2), p[0]));
+    let ty = Math.max(r.top + Math.min(16, r.height / 2), Math.min(r.bottom - Math.min(16, r.height / 2), p[1]));
+    let dist = Math.hypot(tx - p[0], ty - p[1]);
+    if (dist < 8) return;
+    // Each arrow starts at the edge of the note, and shows at least a little past it.
+    const dx = (tx - p[0]) / dist; const dy = (ty - p[1]) / dist;
+    const e = Math.min(dx ? nw / 2 / Math.abs(dx) : Infinity, dy ? nh / 2 / Math.abs(dy) : Infinity) + 2;
+    if (dist < e + 36) {
+      tx = Math.max(r.left + 6, Math.min(r.right - 6, p[0] + dx * (e + 36)));
+      ty = Math.max(r.top + 6, Math.min(r.bottom - 6, p[1] + dy * (e + 36)));
+      dist = Math.hypot(tx - p[0], ty - p[1]);
+    }
+    const s0 = [p[0] + dx * Math.min(e, dist - 12), p[1] + dy * Math.min(e, dist - 12)];
+    const k = Math.min(60, (dist - e) / 3);
+    const el = path(`M${at(...s0)} Q${at(s0[0] + ux * k, s0[1] + uy * k)} ${at(tx, ty)}`, 'pv-arrow');
+    el.setAttribute('marker-end', 'url(#pv-arrowhead)');
+    paths.set(x.el, el);
+    if (!x.label) return;
+    // The name just short of the arrowhead, to the side the arrow came from.
+    const label = document.createElementNS(SVG_NS, 'text');
+    const lx = tx - (tx - p[0]) * 0.18; const ly = ty - (ty - p[1]) * 0.18;
+    label.setAttribute('x', Math.round(lx + sx + (tx >= p[0] ? 8 : -8)));
+    label.setAttribute('y', Math.round(ly + sy + (Math.abs(tx - p[0]) < 30 ? 0 : -6)));
+    label.setAttribute('text-anchor', Math.abs(tx - p[0]) < 30 ? 'start' : tx >= p[0] ? 'start' : 'end');
+    label.setAttribute('class', 'pv-arrow-label');
+    label.textContent = x.label;
+    svg.append(label);
+  });
+  if (noteEl) noteEl.style.transform = `translate(${Math.round(p[0] + sx - nw / 2)}px, ${Math.round(p[1] + sy - nh / 2)}px)`;
+  else path(`M${at(...p)} l0.1,0`, 'pv-arrow-dot');
+  return paths;
+}
+// Arrows that stay up between redraws: from a tapped face-up card, or from
+// the next card to place (the one edged in green) after taking a covered card.
+function drawTakeArrows() {
+  if (drag) return;
+  clearArrows();
+  if (!st || !myTurn()) return;
+  const P = placing();
+  const u = selMarket || (P?.pid === HUMAN && P.cards[0]);
+  if (!u) return;
+  const from = app.querySelector(`.pv-role-market [data-card="${u}"]`);
+  const items = arrowItems(takeOptions(u).map((o) => ({ el: app.querySelector(`[data-zone="${o.to}"]`) })));
+  drawArrows(from, items, arrowNote(u, P?.cards.includes(u) ? 'place' : 'market', items));
+}
+window.addEventListener('resize', () => drawTakeArrows());
 
 // Free-form games: the player chooses where the card goes.
 function freeFormMenu(u) {
@@ -1680,12 +1755,12 @@ function render() {
       myArea()),
     feedOpen ? feedPanel() : null,
     cheatOpen && isSets(game) ? cheatSheet() : null), ...[coachPanel()].filter(Boolean));
-  drawTakeArrows();
   checkHandPictures();
   fitOppSets();
   fitMyZones();
   keepPeek();
   placeCoach();
+  drawTakeArrows();
 }
 
 // ---------------------------------------------------------------- fitting the sets to the screen
@@ -2040,7 +2115,8 @@ function coachFor(context, lm, tip) {
     // (Above the piles: the arrows to where it can go run down from them.)
     return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : t('A face-down card'), text: unnamed(context), buttons: [{ label: t('Leave it'), onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
   }
-  if (myTurn() && lm?.options && (lm.placing || lm.retiring) && context) return { at: '.pv-turnbar', title: lm.retiring ? t('Move a set') : t('Place your cards'), text: context };
+  // (Cards to place have arrows instead, from the next one to where it can go: see drawTakeArrows.)
+  if (myTurn() && lm?.options && lm.retiring && context) return { at: '.pv-turnbar', title: t('Move a set'), text: context };
   if (helpOpen && myTurn() && lm?.options && tip) return { at: '.pv-turnbar .pv-whose', title: t('What you can do'), text: tip, buttons: [{ label: t('Got it'), onclick: () => { helpOpen = false; render(); } }] };
   return null;
 }
@@ -2092,7 +2168,7 @@ function placeCoach() {
   panel.classList.add('placed');
 }
 window.addEventListener('resize', () => placeCoach());
-document.addEventListener('pv-fitted', () => placeCoach());
+document.addEventListener('pv-fitted', () => { placeCoach(); drawTakeArrows(); });
 
 function showCardInfo(d) {
   if (!d) return;
@@ -3161,11 +3237,20 @@ function startPress(e, u, from, el) {
   // it onto your cards can say why it makes no set there (see noSetHint).
   if (!targets.length && !(from === 'day' && isSets(game) && myTurn())) return;
   drag = { u, from, el, targets, sx: e.clientX, sy: e.clientY, moved: false, over: null, ghost: null, tip: null };
-  // A Day card shows where it can go as soon as it is pressed.
-  if (from === 'market') showDragTip(e.clientX, e.clientY, dragHint(u, from));
+  // Held for a moment (or moved), arrows show where it can go (not on a quick tap).
+  if (from !== 'day') drag.arrowTimer = setTimeout(dragArrows, 160);
   window.addEventListener('pointermove', dragMove, { passive: false });
   window.addEventListener('pointerup', dragEnd);
   window.addEventListener('pointercancel', dragCancel);
+}
+
+// Arrows from the pressed card to each place it can go (Day cards being
+// rearranged among your sets say it in a tip instead: their targets are cards).
+function dragArrows() {
+  if (!drag || drag.arrows || drag.from === 'day') return;
+  clearTimeout(drag.arrowTimer);
+  const items = arrowItems(drag.targets);
+  drag.arrows = drawArrows(drag.el, items, arrowNote(drag.u, drag.from, items));
 }
 
 // (Its size is measured only when its text changes, and it moves by transform,
@@ -3181,8 +3266,13 @@ function showDragTip(x, y, text) {
   const [w, th] = drag.tipSize;
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2));
   // While dragging, the card floats above the pointer and the tip sits below it.
-  const top = drag.moved ? Math.min(window.innerHeight - th - 8, y + 28) : Math.max(8, y - 64);
+  const top = Math.min(window.innerHeight - th - 8, y + 28);
   drag.tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+}
+
+function hideDragTip() {
+  drag?.tip?.remove();
+  if (drag) { drag.tip = null; drag.tipText = null; }
 }
 
 function dragMove(e) {
@@ -3197,6 +3287,7 @@ function dragMove(e) {
   if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
   drag.moved = true;
   clearPeek();
+  dragArrows();
   const r = drag.el.getBoundingClientRect();
   drag.ghost = drag.el.cloneNode(true);
   drag.ghost.classList.add('pv-ghost');
@@ -3237,8 +3328,13 @@ function dragFrame() {
     for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
     for (const u of over?.option.taking || []) over.el.querySelector(`[data-card="${u}"]`)?.classList.add('pv-take-hl');
     drag.over = over;
+    document.getElementById('pv-arrows')?.classList.toggle('over', !!over);
+    for (const [el, path] of drag.arrows || []) path.classList.toggle('on', !!over && arrowAnchor(over.el) === el);
   }
-  showDragTip(e.clientX, e.clientY, over ? `${overLimit(over.option) ? '⚠ ' : ''}${optLabel(over.option)}${overLimit(over.option) ? limitNote() : ''}` : dragHint(drag.u, drag.from));
+  // Over a place: what dropping it there does. Elsewhere the arrows say where it can go.
+  if (over) showDragTip(e.clientX, e.clientY, `${overLimit(over.option) ? '⚠ ' : ''}${optLabel(over.option)}${overLimit(over.option) ? limitNote() : ''}`);
+  else if (drag.arrows?.size) hideDragTip();
+  else showDragTip(e.clientX, e.clientY, dragHint(drag.u, drag.from));
   drag.tip?.classList.toggle('pv-limit-tip', !!over && overLimit(over.option));
 }
 
@@ -3415,6 +3511,8 @@ function dragCancel() { stopDrag(); }
 function stopDrag() {
   if (!drag) return;
   if (drag.frame) cancelAnimationFrame(drag.frame);
+  clearTimeout(drag.arrowTimer);
+  if (drag.arrows !== undefined) clearArrows();
   // (A drop online keeps the floating card until the move is drawn.)
   if (room?.secret && drag.moved && drag.over?.option.action && drag.ghost) { drag.keepGhost = drag.ghost; drag.ghost = null; }
   window.removeEventListener('pointermove', dragMove);
@@ -3428,7 +3526,7 @@ function stopDrag() {
   for (const el of app.querySelectorAll('.pv-take-hl')) el.classList.remove('pv-take-hl');
   document.body.classList.remove('pv-dragging');
   drag = null;
-  if (renderWaiting) { renderWaiting = false; render(); }
+  if (renderWaiting) { renderWaiting = false; render(); } else drawTakeArrows();
 }
 
 app.addEventListener('click', (e) => {
