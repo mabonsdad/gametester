@@ -132,6 +132,8 @@ async function boot() {
       h('p', {}, isOnline() ? e.message : t('You are offline, and this game has not been opened on this device before. Open it once while online and it will work offline after that.')),
       pasteLink()));
   }
+  // A puzzle project has its own player (puzzle.html).
+  if (base.kind === 'puzzle') { location.replace(`puzzle.html${location.hash}`); return; }
   document.title = base.name;
   theme = applyTheme(base);
   if (shareInfo) rememberLook(base);

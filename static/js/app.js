@@ -6,6 +6,8 @@ import { renderProjects } from './views/projects.js';
 import { renderCards } from './views/cards.js';
 import { renderRules } from './views/rules.js';
 import { renderPlay } from './views/play.js';
+import { renderPuzzleEditor, renderPuzzleTests } from './views/puzzle.js';
+import { isPuzzle, normalizePuzzleProject } from './puzzle/model.js';
 import { showReloadBar, watchVersion } from './version.js';
 
 const root = document.getElementById('app');
@@ -50,6 +52,11 @@ window.addEventListener('beforeunload', (e) => {
   if (saveState === 'pending' || saveState === 'saving') { saveSoon.flush(); e.preventDefault(); }
 });
 
+const CARD_TABS = [['cards', 'Cards'], ['rules', 'Rules & setup'], ['play', 'Playtest']];
+const PUZZLE_TABS = [['levels', 'Puzzle & levels'], ['tests', 'Playtests']];
+const CARD_VIEWS = { cards: renderCards, rules: renderRules, play: renderPlay };
+const PUZZLE_VIEWS = { levels: renderPuzzleEditor, tests: renderPuzzleTests };
+
 function renderHeader(tab) {
   clear(header);
   const modeBadge = api.getMode() === 'server'
@@ -59,9 +66,9 @@ function renderHeader(tab) {
     h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-mark' }, '♠'), 'Card Game Test Bench'),
     project ? h('nav', { class: 'tabs' },
       h('span', { class: 'proj-name', title: project.name }, project.name),
-      [['cards', 'Cards'], ['rules', 'Rules & setup'], ['play', 'Playtest']].map(([id, label]) =>
+      (isPuzzle(project) ? PUZZLE_TABS : CARD_TABS).map(([id, label]) =>
         h('a', { href: `#/p/${project.id}/${id}`, class: tab === id ? 'active' : '' }, label)),
-      h('a', { href: `play.html#p=${project.id}`, target: '_blank', rel: 'noopener', class: 'player-link', title: 'Play this game as a player would (opens a new tab). Games are saved as sessions.' }, 'Player view ↗'),
+      h('a', { href: `${isPuzzle(project) ? 'puzzle' : 'play'}.html#p=${project.id}`, target: '_blank', rel: 'noopener', class: 'player-link', title: 'Play this game as a player would (opens a new tab). Games are saved as sessions.' }, 'Player view ↗'),
     ) : h('nav', { class: 'tabs' }),
     h('div', { class: 'header-right' },
       project ? h('span', { id: 'save-state', class: `save-state ${saveState}` }, 'Saved') : null,
@@ -78,13 +85,15 @@ async function route() {
   try {
     if (parts[0] === 'p' && parts[1]) {
       if (!project || project.id !== parts[1]) {
-        project = normalizeProject(await api.getProject(parts[1]));
+        const raw = await api.getProject(parts[1]);
+        project = raw.kind === 'puzzle' ? normalizePuzzleProject(raw) : normalizeProject(raw);
         saveState = 'saved';
       }
-      const tab = parts[2] || 'cards';
+      const views = isPuzzle(project) ? PUZZLE_VIEWS : CARD_VIEWS;
+      const tab = views[parts[2]] ? parts[2] : Object.keys(views)[0];
       renderHeader(tab);
       clear(root);
-      const view = { cards: renderCards, rules: renderRules, play: renderPlay }[tab] || renderCards;
+      const view = views[tab];
       dispose = await view(root, ctx, parts.slice(3));
     } else {
       project = null;

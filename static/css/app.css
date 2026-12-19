@@ -383,3 +383,50 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 /* asks for a reload after a new deploy */
 .reload-bar { position: sticky; top: 0; z-index: 90; display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 12px; background: #f2c14e; color: #2b2100; font-weight: 600; }
 .set-summary .stack-btn { margin-left: 6px; }
+
+/* ------------------------------------------------------------ puzzle projects (views/puzzle.js) */
+.page.wide { max-width: 1500px; }
+.kind-badge { margin-left: 8px; vertical-align: middle; font-weight: 500; color: var(--accent); }
+.pz-ed { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, .9fr); gap: 16px; align-items: start; }
+.pz-ed-side { display: flex; flex-direction: column; }
+.pz-ed-sticky { position: sticky; top: 8px; }
+.pz-ed-preview { display: flex; justify-content: center; margin: 10px 0; min-height: 120px; }
+.pz-ed-preview svg, .pz-replay svg { max-width: 100%; }
+.pz-ed-icon { vertical-align: middle; }
+.pz-ed .edit-table input.tiny, .pz-funnel input.tiny { width: 52px; }
+.pz-ed .edit-table input.pz-ed-name { width: 110px; }
+.pz-ed .edit-table td { vertical-align: middle; }
+.pz-ed-current td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.table-scroll { overflow-x: auto; }
+.nowrap { white-space: nowrap; }
+.pz-curve tr { cursor: pointer; }
+.pz-curve tr.pz-gen td { color: var(--ink-2); }
+.pz-bar-cell { position: relative; min-width: 90px; }
+.pz-bar-cell > span:last-child { position: relative; }
+.pz-bar { position: absolute; left: 4px; top: 5px; bottom: 5px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.pz-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.pz-stat { display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; min-width: 110px; }
+.pz-stat b { font-size: 22px; }
+.pz-replays { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.pz-replay { margin: 0; }
+.pz-replay figcaption { margin-top: 6px; }
+/* Board overlays drawn in the test bench (the player has its own in puzzle.css). */
+.pz-ed .pz-board, .pz-replay .pz-board { display: block; }
+.pz-sel-locked { fill: rgba(80, 180, 70, .28); stroke: #3c9a33; stroke-width: .08; }
+.pz-sel-failed { fill: rgba(230, 70, 60, .25); stroke: #d23c32; stroke-width: .08; }
+.pz-hit { fill: rgba(230, 60, 50, .4); stroke: #d23c32; stroke-width: .07; }
+.pz-best-ed { fill: none; stroke: #c48a00; stroke-width: .08; stroke-dasharray: .22 .12; }
+.pz-trace { fill: none; stroke: #1d5fd1; stroke-width: .07; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+.pz-trace-start { fill: #1d5fd1; }
+.pz-over { pointer-events: none; }
+/* The shared widgets' high score tabs, in the test bench's colours. */
+.pz-ed-scores .wg-scores-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.pz-ed-scores .wg-scores-tabs button { font: inherit; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.pz-ed-scores .wg-scores-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.pz-ed-scores .wg-scores-table { width: 100%; border-collapse: collapse; }
+.pz-ed-scores .wg-scores-table th { text-align: left; font-size: .78rem; color: var(--ink-2); padding: 4px 6px; }
+.pz-ed-scores .wg-scores-table td { padding: 4px 6px; border-top: 1px solid var(--line); }
+.pz-ed-scores .wg-scores-table .num { text-align: right; }
+.pz-ed-scores .wg-scores-table tr.mine td { font-weight: 700; }
+.pz-ed-scores .wg-place { color: var(--ink-2); }
+@media (max-width: 980px) { .pz-ed { grid-template-columns: 1fr; } .pz-ed-sticky { position: static; } }

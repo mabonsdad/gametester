@@ -8,6 +8,8 @@ Key layout (in ./data locally, or in the S3 data bucket on AWS):
     jobs/<job_id>.json
     shares/<token>.json                 (share links)
     scores/<token>.json                 (a share link's high scores)
+    puzzlescores/<token>.json           (a share link's puzzle high scores)
+    projects/<project_id>/puzzlescores.json  (a puzzle's test bench high scores)
     rooms/scores/<token>.json           (the same from online rooms, written by that service)
     trash/<project_id>-<time>/...       (deleted projects, recoverable)
 """
@@ -80,6 +82,8 @@ def list_projects():
             "updated": p.get("updated"),
             "cardCount": len(p.get("cards", [])),
             "players": p.get("players"),
+            "kind": p.get("kind") or "cards",
+            "levelCount": len((p.get("puzzle") or {}).get("levels") or []),
         })
     out.sort(key=lambda p: p.get("updated") or 0, reverse=True)
     return out
@@ -153,8 +157,18 @@ def list_sessions(pid):
             "players": [p.get("name") for p in st.get("players", [])],
             "status": st.get("status"),
             "source": s.get("source"),
+            "kind": s.get("kind") or "cards",
         })
+        if s.get("kind") == "puzzle" and isinstance(s.get("run"), dict):
+            out[-1]["run"] = puzzle_run_summary(s["run"])
     out.sort(key=lambda s: s.get("updated") or 0, reverse=True)
+    return out
+
+
+def puzzle_run_summary(run):
+    """A puzzle run without its pointer paths (for lists and insights)."""
+    out = {k: v for k, v in run.items() if k != "levels"}
+    out["levels"] = [{k: v for k, v in lv.items() if k != "path"} for lv in run.get("levels") or [] if isinstance(lv, dict)]
     return out
 
 
@@ -377,4 +391,85 @@ def scores_add(token, sid, entries):
     merged = data.get("entries", []) + new
     merged.sort(key=lambda e: (-e.get("score", 0), e.get("when", 0)))
     _put(key, {"entries": merged[:MAX_SCORES]})
+    return True
+
+
+# ---------------------------------------------------------------- puzzle high scores
+# One entry per finished puzzle run (static/js/puzzle/scores.js makes them):
+# { id, name, score, level, ms, reach: { "<milestone>": ms }, end, when }.
+# Three tables are shown from them (highest score, highest level, quickest to
+# each milestone), so the best PUZZLE_KEEP of each are kept. Like the card
+# game scores they are not checked against the game.
+PUZZLE_KEEP = 100
+
+
+def puzzle_scores_key(token=None, pid=None):
+    if token is not None:
+        share_get(token)
+        return f"puzzlescores/{token}.json"
+    return f"projects/{check_id(pid)}/puzzlescores.json"
+
+
+def puzzle_scores_get(key):
+    return {"entries": (_get(key) or {}).get("entries", [])}
+
+
+def _clean_puzzle_score(e, sid):
+    if not isinstance(e, dict) or e.get("id") != sid:
+        return None
+    try:
+        score = int(e.get("score"))
+        level = int(e.get("level") or 0)
+        ms = int(e.get("ms") or 0)
+        when = int(e.get("when") or now_ms())
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= score < 10**9) or not (0 <= level <= 10000) or not (0 <= ms < 10**9):
+        return None
+    reach = {}
+    for k, v in list((e.get("reach") or {}).items())[:12]:
+        if re.fullmatch(r"\d{1,9}", str(k)) and isinstance(v, (int, float)) and 0 <= v < 10**9:
+            reach[str(k)] = int(v)
+    return {
+        "id": sid,
+        "name": str(e.get("name") or "")[:24] or "Player",
+        "score": score,
+        "level": level,
+        "ms": ms,
+        "reach": reach,
+        "end": str(e.get("end") or "")[:20],
+        "when": min(when, now_ms()),
+    }
+
+
+def puzzle_keep(entries, keep=PUZZLE_KEEP):
+    """The entries any table can show: the best `keep` by score, by level and per milestone."""
+    seen, rows = set(), []
+    for e in entries:
+        if e.get("id") not in seen:
+            seen.add(e.get("id"))
+            rows.append(e)
+    kept = {}
+    by_score = sorted(rows, key=lambda e: (-e.get("score", 0), e.get("when", 0)))
+    by_level = sorted(rows, key=lambda e: (-e.get("level", 0), -e.get("score", 0), e.get("when", 0)))
+    for e in by_score[:keep] + by_level[:keep]:
+        kept[e["id"]] = e
+    marks = {m for e in rows for m in (e.get("reach") or {})}
+    for m in marks:
+        fast = sorted((e for e in rows if m in (e.get("reach") or {})), key=lambda e: (e["reach"][m], e.get("when", 0)))
+        for e in fast[:keep]:
+            kept[e["id"]] = e
+    return sorted(kept.values(), key=lambda e: (-e.get("score", 0), e.get("when", 0)))
+
+
+def puzzle_scores_add(key, sid, entries):
+    """Record a finished run's entry (each run once). Returns True if written."""
+    clean = [c for c in (_clean_puzzle_score(e, sid) for e in (entries or [])[:1]) if c]
+    if not clean:
+        return False
+    data = _get(key) or {}
+    have = {e.get("id") for e in data.get("entries", [])}
+    if clean[0]["id"] in have:
+        return False
+    _put(key, {"entries": puzzle_keep(data.get("entries", []) + clean)})
     return True

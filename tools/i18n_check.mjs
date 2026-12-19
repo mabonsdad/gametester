@@ -9,7 +9,8 @@
 // Messages are found in the code (t, tn, tx, N_, M, MN and the engine's
 // logMsg / logMsgN templates, written with a plain string), in the themes,
 // and in the built-in Werewolves: Spirits game (its cards, sets, spirits,
-// zones, rules and options: what localizeProject translates).
+// zones, rules and options: what localizeProject translates) and the Greed
+// puzzle.
 //
 // A translation must keep the message's {values} (the same names, none
 // added); a plural must give the forms its language needs. Exit code 1 when
@@ -23,7 +24,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CTX = '\u0004';
 
 // The files the player reads text from (the editor stays in English).
-export const SOURCES = ['static/js/player.js', 'static/js/tour.js', 'static/js/progress.js', 'static/js/ui.js', 'static/js/engine.js'];
+export const SOURCES = ['static/js/player.js', 'static/js/tour.js', 'static/js/progress.js', 'static/js/ui.js', 'static/js/engine.js',
+  // The puzzle player and the game widgets it uses.
+  'static/js/puzzle/player.js', 'static/js/widgets/hud.js', 'static/js/widgets/countdown.js', 'static/js/widgets/tally.js', 'static/js/widgets/scoretable.js'];
 
 // ---------------------------------------------------------------- reading the code
 // The arguments of a call starting just after its '(' -> [source text, ...],
@@ -128,9 +131,12 @@ export async function themeMessages() {
 // short names localizeProject asks for as their own messages.
 export async function gameMessages() {
   const { werewolfProject } = await import(pathToFileURL(join(ROOT, 'static/js/model.js')));
+  const { greedProject } = await import(pathToFileURL(join(ROOT, 'static/js/puzzle/samples.js')));
   const { projectStrings } = await import(pathToFileURL(join(ROOT, 'static/js/i18n.js')));
   const p = werewolfProject();
   const out = new Set(projectStrings(p).filter((s) => !/^Value \d+$/.test(s)));
+  // The sample puzzle (its rules, tile and level names).
+  for (const s of projectStrings({ ...greedProject(), zones: [], counters: [] })) out.add(s);
   for (const z of p.zones || []) if (z.name) out.add(`short name${CTX}${z.name}`);
   for (const s of p.automation?.sets?.powers?.list || []) if (s.name) out.add(`short name${CTX}${s.name}`);
   return out;

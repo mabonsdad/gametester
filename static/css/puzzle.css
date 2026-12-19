@@ -1,0 +1,58 @@
+/* The puzzle player (puzzle.html). Game colours come from the project's
+   puzzle.look as --pz-bg, --pz-board, --pz-accent and --pz-ink. */
+:root { --pz-bg: #1d2a1f; --pz-board: #f6f3e8; --pz-accent: #ffcf4a; --pz-ink: #f6f3e8; }
+html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); color: var(--pz-ink); font-family: var(--wg-font);
+  -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.pz-body { --wg-accent: var(--pz-accent); --wg-ink: var(--pz-ink); }
+#app { min-height: 100%; }
+
+/* ------------------------------------------------------------ welcome */
+.pz-page { max-width: 640px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 14px 40px; display: grid; gap: 14px; }
+.pz-card { background: rgba(0, 0, 0, .25); border-radius: var(--wg-radius); padding: 18px 20px; line-height: 1.45; }
+.pz-card h1 { margin: 0; font-size: clamp(30px, 8vw, 44px); letter-spacing: .01em; }
+.pz-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pz-intro { font-size: 18px; }
+.pz-muted { color: var(--wg-muted); }
+.pz-legend { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.pz-legend li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.pz-legend-forbidden { box-shadow: inset 3px 0 0 var(--wg-bad); }
+.pz-legend-target { box-shadow: inset 3px 0 0 var(--wg-good); }
+.pz-legend-icon { width: 34px; height: 34px; flex: none; }
+.pz-start-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.pz-start-row input { flex: 1 1 160px; font: 17px var(--wg-font); padding: 12px 14px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, .25); background: rgba(0, 0, 0, .25); color: var(--pz-ink); }
+.pz-lang select { font: 14px var(--wg-font); background: transparent; color: var(--pz-ink); border: 1px solid rgba(255, 255, 255, .3); border-radius: 8px; padding: 4px 6px; }
+.pz-lang option { color: #000; }
+.pz-test-note { background: rgba(255, 179, 71, .15); border-radius: 10px; padding: 8px 12px; }
+.pz-row { display: flex; gap: 8px; justify-content: flex-start; margin-top: 8px; }
+
+/* ------------------------------------------------------------ play */
+.pz-game { position: fixed; inset: 0; display: flex; flex-direction: column; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); gap: 8px; box-sizing: border-box; }
+.pz-hud { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: stretch; }
+.pz-quit { border: 0; background: rgba(0, 0, 0, .3); color: var(--pz-ink); border-radius: 12px; width: 40px; font-size: 18px; cursor: pointer; }
+.pz-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pz-board { display: block; touch-action: none; cursor: crosshair; filter: drop-shadow(0 8px 22px rgba(0, 0, 0, .35)); }
+.pz-waiting .pz-board { pointer-events: none; }
+
+/* The selection: a live rectangle while dragging, fixed (green) or lost (red). */
+.pz-sel { fill: rgba(255, 207, 74, .28); stroke: var(--pz-accent); stroke-width: .07; }
+.pz-sel-locked { fill: rgba(123, 217, 106, .3); stroke: var(--wg-good); stroke-width: .09; }
+.pz-sel-failed { fill: rgba(255, 107, 94, .25); stroke: var(--wg-bad); stroke-width: .09; }
+.pz-band { fill: none; stroke: rgba(30, 30, 30, .55); stroke-width: .03; stroke-dasharray: .12 .1; pointer-events: none; }
+.pz-hit { fill: rgba(255, 60, 50, .35); stroke: var(--wg-bad); stroke-width: .08; animation: pz-pulse .35s ease-in-out 3 alternate; }
+.pz-best { fill: none; stroke: #2a2a2a; stroke-width: .06; stroke-dasharray: .2 .12; opacity: .7; }
+.pz-over { pointer-events: none; }
+@keyframes pz-pulse { to { fill: rgba(255, 60, 50, .7); } }
+.pz-lost-forbidden .pz-board { animation: pz-shake .4s ease-in-out; }
+@keyframes pz-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+
+.pz-tally-extra p { margin: 8px 0 0; font-size: 14px; }
+.pz-milestone { color: var(--pz-accent); font-weight: 700; }
+
+@media (max-width: 520px) {
+  .pz-hud { grid-template-columns: repeat(4, minmax(0, 1fr)) 36px; gap: 4px; }
+  .wg { padding: 5px 8px 8px; }
+  .wg-label { font-size: 9.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pz-hit, .pz-lost-forbidden .pz-board { animation: none; }
+}

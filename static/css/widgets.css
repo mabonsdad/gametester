@@ -1,0 +1,90 @@
+/* Game widgets (static/js/widgets/): HUD tiles, timer, meter, score,
+   countdown circle, tally panel and high score tabs. Colours come from
+   custom properties so each game can restyle them:
+   --wg-ink, --wg-panel, --wg-accent, --wg-good, --wg-bad, --wg-warn. */
+:root {
+  --wg-ink: #f6f3e8;
+  --wg-muted: rgba(246, 243, 232, .65);
+  --wg-panel: rgba(12, 18, 14, .78);
+  --wg-panel-solid: #1f2b22;
+  --wg-accent: #ffcf4a;
+  --wg-good: #7bd96a;
+  --wg-bad: #ff6b5e;
+  --wg-warn: #ffb347;
+  --wg-radius: 14px;
+  --wg-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ------------------------------------------------------------ HUD tiles */
+.wg { position: relative; display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; align-items: baseline; justify-content: start;
+  column-gap: 3px; padding: 6px 12px 9px; border-radius: 12px; background: var(--wg-panel); color: var(--wg-ink); font-family: var(--wg-font); min-width: 0; }
+.wg-label { grid-column: 1 / -1; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--wg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wg-value { font-size: clamp(20px, 4.6vw, 30px); font-variant-numeric: tabular-nums; line-height: 1.05; white-space: nowrap; }
+.wg-unit { font-size: 14px; color: var(--wg-muted); }
+.wg-bar { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.wg-fill { position: absolute; inset: 0; background: var(--wg-accent); transform-origin: left; transform: scaleX(0); }
+.wg-timer .wg-fill { background: var(--wg-good); }
+.wg-timer.wg-warn .wg-value, .wg-timer.wg-warn .wg-unit { color: var(--wg-warn); }
+.wg-timer.wg-warn .wg-fill { background: var(--wg-warn); }
+.wg-timer.wg-out .wg-value { color: var(--wg-bad); }
+.wg-meter[data-state="failed"] .wg-fill { background: var(--wg-bad); }
+.wg-meter[data-state="locked"] .wg-fill { background: var(--wg-good); }
+.wg-score.wg-bump .wg-value { color: var(--wg-accent); }
+.wg-stat .wg-value { font-size: clamp(18px, 4vw, 26px); }
+
+/* ------------------------------------------------------------ buttons */
+.wg-btn { font: 600 16px/1 var(--wg-font); padding: 12px 18px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, .3); background: transparent; color: var(--wg-ink); cursor: pointer; }
+.wg-btn:hover { border-color: var(--wg-ink); }
+.wg-btn.primary { background: var(--wg-accent); border-color: var(--wg-accent); color: #1b1b1b; }
+.wg-btn.primary:hover { filter: brightness(1.06); }
+.wg-btn.big { font-size: 19px; padding: 15px 26px; }
+.wg-btn:focus-visible { outline: 3px solid var(--wg-ink); outline-offset: 2px; }
+
+/* ------------------------------------------------------------ countdown */
+.wg-countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; }
+.wg-cd-disc { position: relative; width: min(46vmin, 260px); aspect-ratio: 1; border-radius: 50%; background: rgba(8, 12, 9, .58);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--wg-ink); font-family: var(--wg-font);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 10px 40px rgba(0, 0, 0, .35); backdrop-filter: blur(1.5px); }
+.wg-cd-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.wg-cd-track { fill: none; stroke: rgba(255, 255, 255, .15); stroke-width: 4; }
+.wg-cd-ring { fill: none; stroke: var(--wg-accent); stroke-width: 4; stroke-linecap: round; }
+.wg-cd-label { font-size: clamp(12px, 3vmin, 16px); letter-spacing: .1em; text-transform: uppercase; color: var(--wg-muted); }
+.wg-cd-digits { font-size: clamp(44px, 14vmin, 84px); font-variant-numeric: tabular-nums; line-height: 1; }
+.wg-cd-go .wg-cd-disc { animation: wg-go .45s ease-out forwards; }
+.wg-cd-go .wg-cd-digits { color: var(--wg-accent); }
+@keyframes wg-go { to { transform: scale(1.35); opacity: 0; } }
+
+/* ------------------------------------------------------------ tally */
+.wg-tally-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 6; padding: 12px; background: rgba(0, 0, 0, .22); }
+.wg-tally { width: min(92%, 380px); border-radius: var(--wg-radius); padding: 20px 22px 18px; background: var(--wg-panel-solid); color: var(--wg-ink); font-family: var(--wg-font);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .45); border-top: 4px solid var(--wg-good); animation: wg-pop .25s ease-out; }
+.wg-tally.wg-tone-bad { border-top-color: var(--wg-bad); }
+.wg-tally h2 { margin: 0 0 4px; font-size: 24px; }
+.wg-tally-sub { margin: 0 0 10px; color: var(--wg-muted); font-size: 14px; }
+.wg-tally-row { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 16px; transition: opacity .2s; }
+.wg-tally-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wg-tally-result { font-size: 19px; color: var(--wg-accent); }
+.wg-tally-total { font-size: 22px; border-bottom: 0; }
+.wg-tally-total b { color: var(--wg-accent); }
+.wg-hidden { opacity: 0; }
+.wg-tally-actions { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: 8px; margin-top: 14px; }
+.wg-tally:not(.wg-tally-done) .wg-tally-actions { opacity: .4; }
+@keyframes wg-pop { from { transform: scale(.92); opacity: 0; } }
+
+/* ------------------------------------------------------------ high scores */
+.wg-scores { font-family: var(--wg-font); color: var(--wg-ink); }
+.wg-scores h3 { margin: 0 0 8px; font-size: 18px; }
+.wg-scores-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wg-scores-tabs button { font: 600 13px var(--wg-font); padding: 6px 11px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .25); background: transparent; color: var(--wg-ink); cursor: pointer; }
+.wg-scores-tabs button.on { background: var(--wg-ink); color: #1b1b1b; border-color: var(--wg-ink); }
+.wg-scores-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.wg-scores-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--wg-muted); font-weight: 600; padding: 4px 6px; }
+.wg-scores-table td { padding: 6px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.wg-scores-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.wg-scores-table tr.mine td { background: rgba(255, 207, 74, .16); font-weight: 700; }
+.wg-place { color: var(--wg-muted); width: 3em; }
+.wg-scores-empty { color: var(--wg-muted); margin: 6px 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-cd-go .wg-cd-disc, .wg-tally { animation: none; }
+}
