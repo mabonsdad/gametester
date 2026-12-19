@@ -858,6 +858,11 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
 .pv-me-name .pv-spirit { margin-left: 0; padding: 1px 8px; }
 
 /* ---------- seat pictures (set games with card art): spirit card, or the hooded figure tinted ---------- */
+/* Round profile pictures (a spirit's; a player's with no spirit): a circle as
+   tall as the card picture it stands in for. */
+.pv-chipcard.pv-face { width: auto !important; aspect-ratio: 1; border-radius: 50%; border: none; padding: 0;
+  background: var(--thumb) center / cover no-repeat; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+@media (max-width: 899px) { .pv-chipcard.pv-face { background-image: var(--thumb-m); } }
 .pv-chipcard.pv-hood { border: none; background: var(--hood) 50% 60% / 150% auto no-repeat, hsl(var(--hue) 40% 60%); background-blend-mode: luminosity;
   filter: brightness(1.7); box-shadow: 0 1px 3px rgba(0,0,0,.45); }
 .pv-tile-head .pv-chipcard { width: 26px; height: 35px; flex: none; }
@@ -1403,3 +1408,12 @@ body.pv-dragging .pv-coach { opacity: 0; pointer-events: none; transition: opaci
 .pv-coach.docked { left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; max-width: none; }
 .pv-coach.docked .pv-coach-arrow { display: none; }
 .pv-coach.docked.placed { animation-name: pv-coach-in; }
+
+/* Phones, opponents two to a row: a smaller round picture and a tighter hand
+   fan, so the name has room. */
+@media (max-width: 520px) {
+  .pv-opp-head { gap: 5px; }
+  .pv-opp-face .pv-chipcard.pv-face { height: 30px; }
+  .pv-opp-head .pv-opp-hand { width: 44px; }
+  .pv-opp-head .pv-mini { left: calc(50% - 11px + (var(--i) - (var(--n) - 1) / 2) * 3px); }
+}

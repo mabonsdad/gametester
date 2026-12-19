@@ -425,7 +425,7 @@ function welcome() {
   let open = null; // the menu that is open: { i, what: 'who' | 'spirit' }
   const isOpen = (i, what) => open?.i === i && open.what === what;
   const spiritLabel = (id) => (id === 'random' ? ['✨', t('Random spirit')] : id === 'none' || !id ? [null, t('No spirit')] : [spirits.find((x) => x.id === id), spirits.find((x) => x.id === id)?.name]);
-  const spiritIcon = (x) => (x && typeof x === 'object' ? defChip(spiritDef(base, x)) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
+  const spiritIcon = (x) => (x && typeof x === 'object' ? spiritFace(base, x) : x ? h('span', { class: 'pv-spirit-icon' }, x) : h('span', { class: 'pv-spirit-icon none' }, '–'));
   const drawSeats = () => {
     let ai = 0;
     const kinds = seatTypes().filter((x) => x.id !== 'none' && typeOk(x));
@@ -762,20 +762,34 @@ function spiritName(id) {
   return (setsCfg(base).powers?.list || []).find((x) => x.id === id)?.name || id;
 }
 
-// Set games with card art: each seat's picture is its spirit's card, or with
-// no spirit the hooded figure from the card back, tinted in the seat's colour.
+// Set games with card art: each seat's picture is its spirit's round
+// picture, or with no spirit a player's (cardBack.faces, one per seat in
+// turn, each with its colour); older games tint the card back's hooded figure.
 const HOOD_HUES = [210, 0, 40, 275, 165, 320];
-const hoodHue = (i) => HOOD_HUES[(Number(i) || 0) % HOOD_HUES.length];
-const usesHoods = (project) => isSets(project) && !!project.cardBack?.thumb;
+const seatFaces = (project) => project.cardBack?.faces || [];
+const hoodHue = (project, i) => {
+  const faces = seatFaces(project);
+  return faces.length && faces[(Number(i) || 0) % faces.length].hue != null ? faces[(Number(i) || 0) % faces.length].hue : HOOD_HUES[(Number(i) || 0) % HOOD_HUES.length];
+};
+const usesHoods = (project) => isSets(project) && !!(project.cardBack?.thumb || seatFaces(project).length);
+// A round profile picture (thumb, and thumbSmall for phones).
+const faceChip = (o, title) => h('span', { class: 'pv-chipcard pv-face', title, style: thumbStyle(o) });
 function hoodChip(project, i) {
+  const faces = seatFaces(project);
+  if (faces.length) return faceChip(faces[(Number(i) || 0) % faces.length], t('No spirit'));
   const b = project.cardBack || {};
-  return h('span', { class: 'pv-chipcard pv-hood', style: { '--hood': `url("${absUrl(b.thumb)}")`, '--hue': hoodHue(i) }, title: t('No spirit') });
+  return h('span', { class: 'pv-chipcard pv-hood', style: { '--hood': `url("${absUrl(b.thumb)}")`, '--hue': hoodHue(project, i) }, title: t('No spirit') });
+}
+// A spirit's picture: its round profile picture, or its game card if it has none.
+function spiritFace(project, pw) {
+  const d = spiritDef(project, pw);
+  return pw?.thumb && d ? faceChip(pw, cardText(d)) : defChip(d);
 }
 // A seat's picture and colour, from its spirit (an id, or 'random' / 'none').
 function seatLook(project, spiritId, i) {
   const sp = (setsCfg(project).powers?.list || []).find((x) => x.id === spiritId);
   const card = sp && spiritDef(project, sp);
-  return card ? { icon: defChip(card), colour: card.color } : { icon: hoodChip(project, i), colour: `hsl(${hoodHue(i)} 45% 48%)` };
+  return card ? { icon: spiritFace(project, sp), colour: card.color } : { icon: hoodChip(project, i), colour: `hsl(${hoodHue(project, i)} 45% 48%)` };
 }
 
 // One seat as a tile in the join screen and the waiting area.
@@ -1295,7 +1309,7 @@ function showMove(pid, { ms = 0 } = {}) {
     // Compact, so it hides little of the table: one header line (who, spirit,
     // round, the Day change), then one row per action, its cards beside the text.
     h('div', { class: 'pv-move-head' },
-      pw ? defChip(spiritDef(game, pw)) : usesHoods(game) ? hoodChip(game, p.seat) : null,
+      pw ? spiritFace(game, pw) : usesHoods(game) ? hoodChip(game, p.seat) : null,
       h('div', { class: 'pv-move-who' }, h('b', {}, p.name), h('small', {}, [pw?.name, t('round {n}', { n: Math.ceil((m?.turn || 0) / st.players.length) || 1 })].filter(Boolean).join(' · '))),
       dayRow,
       h('button', { class: 'pv-move-x', 'aria-label': t('Close'), onclick: () => closeMove() }, '✕')),
@@ -1861,7 +1875,7 @@ function opponent(p, winners) {
   const sets = isSets(game);
   const pw = sets ? playerPower(game, st, p.id) : null;
   // Set games: the picture, name and hand open their last turn (the spirit's name, its power).
-  const face = pw ? h('span', { class: 'pv-opp-face' }, defChip(spiritDef(game, pw)))
+  const face = pw ? h('span', { class: 'pv-opp-face' }, spiritFace(game, pw))
     : sets ? (usesHoods(game) ? h('span', { class: 'pv-opp-face' }, hoodChip(game, p.seat)) : null) : h('div', { class: 'pv-avatar', style: { '--hue': (p.seat * 67) % 360 } }, avatars[p.id] || '🙂');
   const said = bubbles[p.id] || '';
   const last = sets ? { role: 'button', tabindex: '0', title: t("{who}'s last turn", { who: p.name }), 'aria-label': t("Show {who}'s last turn", { who: p.name }),
@@ -1919,16 +1933,16 @@ function spiritChip(pid, { icon = true } = {}) {
   return h('button', {
     class: 'pv-spirit', title: `${pw.name}: ${pw.text}`,
     onclick: (e) => { e.stopPropagation(); showSpirits(pid); },
-  }, icon ? defChip(spiritDef(game, pw)) : null, h('span', {}, pw.name));
+  }, icon ? spiritFace(game, pw) : null, h('span', {}, pw.name));
 }
 
 // Your picture in a set game: your spirit's card (tap for its power), or the
 // card back when you have no spirit.
 function myFace() {
   const pw = st && playerPower(game, st, HUMAN);
-  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': t('Your spirit: {spirit}', { spirit: pw.name }), onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, defChip(spiritDef(game, pw)));
+  if (pw) return h('button', { class: 'pv-opp-face pv-me-face', title: `${pw.name}: ${pw.text}`, 'aria-label': t('Your spirit: {spirit}', { spirit: pw.name }), onclick: (e) => { e.stopPropagation(); showSpirits(HUMAN); } }, spiritFace(game, pw));
   const b = game.cardBack || {};
-  return h('span', { class: 'pv-opp-face pv-me-face' }, b.thumb ? hoodChip(game, player(st, HUMAN).seat) : h('span', { class: 'pv-chipcard', style: { background: b.color || '#2d4f7c' } }));
+  return h('span', { class: 'pv-opp-face pv-me-face' }, usesHoods(game) ? hoodChip(game, player(st, HUMAN).seat) : h('span', { class: 'pv-chipcard', style: { background: b.color || '#2d4f7c' } }));
 }
 
 // Everyone's spirit and what it adds to the rules: at the start of a game, and
@@ -1953,7 +1967,7 @@ function showSpirits(first = HUMAN, starting = false) {
       others.map(({ id, pw: o }) => h('button', {
         class: `pv-spirit-other ${id === HUMAN ? 'mine' : ''}`, title: t('Show this spirit'),
         onclick: (e) => { e.currentTarget.closest('.modal-overlay')?.remove(); showSpirits(id, starting); },
-      }, defChip(cardOf(o)), h('span', {}, h('b', {}, id === HUMAN ? t('You') : player(st, id).name), h('small', {}, o.name)), h('span', { class: 'pv-spirit-other-text' }, o.text)))) : null,
+      }, spiritFace(game, o), h('span', {}, h('b', {}, id === HUMAN ? t('You') : player(st, id).name), h('small', {}, o.name)), h('span', { class: 'pv-spirit-other-text' }, o.text)))) : null,
     h('p', { class: 'pv-spirit-foot' }, t('Each spirit changes the rules for its own sets. Tap a spirit by any name during the game to see it again.')));
   const dlg = modal(starting ? t('Your spirit') : t('Spirit powers'), body, [{ label: starting ? `${t('Start playing')} ▶` : t('Back to the game'), kind: 'primary' }]);
   dlg.el.classList.add('pv-modal', 'pv-results-modal', 'pv-spirit-modal');
@@ -1968,7 +1982,7 @@ function spiritsSection() {
     h('p', { class: 'small muted' }, t('Each player is a spirit with a power over their own sets. To take a set from another player you use your own power.')),
     h('div', { class: 'pv-spirit-list' }, list.map((pw) => {
       const who = holder(pw.id);
-      return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, defChip(spiritDef(game, pw)),
+      return h('div', { class: `pv-spirit-row ${who.length ? 'in-play' : ''}` }, spiritFace(game, pw),
         h('div', {}, h('b', {}, pw.name), who.length ? h('span', { class: 'pv-chip gold' }, who.join(', ')) : null, h('p', { class: 'small' }, pw.text)));
     }))];
 }
@@ -3626,7 +3640,7 @@ function setsResults(winners, iWon, names) {
         return h('div', { class: `pv-res-row ${won ? 'won' : ''} ${r.p.id === HUMAN ? 'mine' : ''}` },
           h('div', { class: 'pv-res-rank' }, won ? '👑' : String(i + 1)),
           h('div', { class: 'pv-res-who' },
-            rpw ? defChip(spiritDef(game, rpw)) : usesHoods(game) ? hoodChip(game, r.p.seat) : null,
+            rpw ? spiritFace(game, rpw) : usesHoods(game) ? hoodChip(game, r.p.seat) : null,
             h('div', {}, h('b', {}, who(r.p)), rpw ? h('small', {}, rpw.name) : null)),
           day.map((z) => zoneCell(z, '☀️')),
           h('span', { class: 'pv-res-op op1' }, '+'),
