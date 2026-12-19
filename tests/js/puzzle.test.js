@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createBoard, bestRect, cellsIn, countFor, PLACEMENTS } = await import('../../static/js/puzzle/board.js');
+const { createBoard, bestRect, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage } = await import('../../static/js/puzzle/board.js');
 const { rectSweep } = await import('../../static/js/puzzle/mechanics/rectsweep.js');
 const { mechanicOptions } = await import('../../static/js/puzzle/mechanics/index.js');
-const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject } = await import('../../static/js/puzzle/model.js');
+const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced } = await import('../../static/js/puzzle/model.js');
 const { greedProject } = await import('../../static/js/puzzle/samples.js');
 const { levelPoints, scoreVars, checkFormula } = await import('../../static/js/puzzle/scoring.js');
 const { createRun, prepareLevel, startRound, finishLevel, levelsCleared } = await import('../../static/js/puzzle/run.js');
@@ -237,7 +237,8 @@ test('a run: cleared levels add up; losing a level ends it with the total from b
   assert.equal(a.passed, true);
   assert.equal(a.efficiency, 100);
   assert.equal(run.level, 2);
-  assert.equal(run.total, a.points);
+  assert.equal(a.bonus.best, 10, 'the biggest rectangle scores a bonus');
+  assert.equal(run.total, a.points + a.bonus.total);
   const lv = prepareLevel(g, run);
   const r = startRound(g, lv);
   const sprout = lv.board.cells.find((c) => c.tile === 'sprout');
@@ -247,7 +248,7 @@ test('a run: cleared levels add up; losing a level ends it with the total from b
   assert.equal(rec.points, 0);
   assert.equal(run.status, 'over');
   assert.equal(run.end, 'forbidden');
-  assert.equal(run.total, a.points);
+  assert.equal(run.total, a.points + a.bonus.total);
   assert.equal(levelsCleared(run), 1);
   assert.equal(run.playMs, 1900);
   assert.ok(rec.spec && rec.seed, 'enough to draw the board again');
@@ -395,4 +396,252 @@ test('widget helpers: seconds with tenths, durations and counting up', () => {
   assert.equal(countAt(0, 100, 500, 500), 100);
   const mid = countAt(0, 100, 250, 500);
   assert.ok(mid > 50 && mid < 100, 'eases out');
+});
+
+// ---------------------------------------------------------------- big tiles, special levels, bonuses
+// Tiles of several cells: a 1 x 2 bean (worth 5), a 2 x 2 big pea (worth 8)
+// and a 2 x 2 rock (forbidden).
+const PB = normalizePuzzle({
+  tiles: [
+    { id: 'pea', role: 'target', icon: 'pea' }, { id: 'sprout', role: 'forbidden', icon: 'sprout' },
+    { id: 'bean', role: 'target', icon: 'dot', w: 1, h: 2, value: 5 },
+    { id: 'bigpea', role: 'target', icon: 'pea', w: 2, h: 2, value: 8 },
+    { id: 'rock', role: 'forbidden', icon: 'cross', w: 2, h: 2 },
+  ],
+  fill: 'pea',
+});
+function withPieces(rows, pieces) {
+  const board = boardOf(rows);
+  board.pieces = [];
+  for (const [tile, x, y, w, h] of pieces) {
+    const d = PB.tiles.find((t) => t.id === tile);
+    const p = { i: board.pieces.length, tile, x, y, w, h, value: d.value ?? w * h, cells: [], scale: 1, hue: 0, light: 0 };
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+      const c = board.cells[yy * board.cols + xx];
+      c.tile = tile; c.piece = p.i; p.cells.push(c.i);
+    }
+    board.pieces.push(p);
+  }
+  return board;
+}
+const roundB = (board, opts = {}) => rectSweep.start(board, PB, { ...mechanicOptions({ mechanic: 'rectSweep' }), ...opts });
+
+test('a big tile is taken whole, for its value, once the drag covers more than 30% of it', () => {
+  const board = withPieces(['......', '......', '......'], [['bigpea', 3, 0, 2, 2]]);
+  const r = roundB(board);
+  r.down({ x: 0.5, y: 0.5 });
+  r.move({ x: 3.5, y: 0.5 }); // half a column into it, one row: 12.5%
+  assert.deepEqual(r.taken, []);
+  assert.deepEqual(r.touched, [0]);
+  assert.equal(r.selected, 3);
+  r.move({ x: 3.5, y: 1.5 }); // 0.5 x 1.5 of 2 x 2: 18.75%
+  assert.deepEqual(r.taken, []);
+  r.move({ x: 4.3, y: 1.5 }); // 1.3 x 1.5: 48.75%
+  assert.deepEqual(r.taken, [0]);
+  assert.equal(r.selected, 6 + 8, 'six peas and the big pea');
+  r.up();
+  assert.equal(r.phase, 'locked');
+  assert.equal(r.selected, 14);
+  assert.equal(boardTotals(board, PB).targets, 14 + 8, 'the board: 14 peas and a big pea worth 8');
+  assert.equal(coverage(board.pieces[0], { x0: 3, y0: 0, x1: 4, y1: 1 }), 0.25);
+});
+
+test('a forbidden big tile only loses once more than 30% of it is taken', () => {
+  const board = withPieces(['......', '......'], [['rock', 3, 0, 2, 2]]);
+  const r = roundB(board);
+  r.down({ x: 0.5, y: 0.5 });
+  r.move({ x: 3.5, y: 1.9 }); // 0.5 x 1.9 of 2 x 2: 23.75%
+  assert.equal(r.phase, 'dragging');
+  assert.equal(r.selected, 6);
+  r.move({ x: 4.2, y: 1.9 });
+  assert.equal(r.phase, 'failed');
+  assert.equal(r.reason, 'forbidden');
+  assert.equal(r.hits.length, 4, 'all of the rock is shown');
+  // Stopping short keeps the peas.
+  const r2 = roundB(board);
+  r2.down({ x: 0.5, y: 0.5 });
+  r2.move({ x: 3.4, y: 1.9 });
+  r2.up();
+  assert.equal(r2.phase, 'locked');
+  assert.equal(r2.selected, 6);
+});
+
+test('the solver counts big tiles, and stops part way into the last column when it pays', () => {
+  // Column 3: a bean (worth 5) above the left half of a rock. Going 30-60%
+  // into column 3 takes the bean but not the rock...
+  const board = withPieces(['....', '....', '....', '....'], [['bean', 3, 0, 1, 2], ['rock', 2, 2, 2, 2]]);
+  const r = roundB(board);
+  r.down({ x: 0.5, y: 0.5 });
+  r.move({ x: 1.5, y: 3.9 });
+  r.move({ x: 3.5, y: 3.9 }); // rock: 1.5 x 1.9 of 2 x 2 = 71%
+  assert.equal(r.phase, 'failed');
+  // The best: the top two rows with the bean, and a little way into row 2
+  // (under 60% of the way, so under 30% of the rock) for two more peas.
+  assert.equal(bestRect(board, PB).count, 6 + 5 + 2);
+  // Here the rock pokes into the last column and row only a little: stopping
+  // 5% into each takes four more peas and the bean, not the rock.
+  const board2 = withPieces(['.....', '.....', '.....', '.....'], [['bean', 3, 0, 1, 2], ['rock', 3, 2, 2, 2]]);
+  const b = bestRect(board2, PB);
+  assert.equal(b.count, 12 + 2 + 5);
+  assert.deepEqual([b.x0, b.y0, b.x1, b.y1], [0, 0, 4, 3]);
+  const r2 = roundB(board2);
+  r2.down({ x: 0.5, y: 0.5 });
+  r2.move({ x: 4.05, y: 3.05 });
+  r2.up();
+  assert.equal(r2.phase, 'locked');
+  assert.equal(r2.selected, 19);
+  // Going 30-60% into column 3 takes the bean and not the rock.
+  const r3 = roundB(board2);
+  r3.down({ x: 0.5, y: 0.5 });
+  r3.move({ x: 3.5, y: 3.9 });
+  r3.up();
+  assert.equal(r3.phase, 'locked');
+  assert.equal(r3.selected, 17);
+  // A big pea counts its value in the best rectangle.
+  const board3 = withPieces(['S...', '....', 'S...'], [['bigpea', 2, 0, 2, 2]]);
+  assert.equal(bestRect(board3, PB).count, 1 + 4 + 8, 'rows 0-1 of columns 1-3, or columns 1-3 all the way down');
+});
+
+test('boards place big tiles where they fit, the same for the same seed', () => {
+  const spec = { cols: 12, rows: 12, counts: { sprout: 8, bean: 2, bigpea: 2, rock: 1 }, placement: 'random', shape: 'cross', vary: { size: 0.2 } };
+  const a = createBoard(PB, spec, 7);
+  assert.deepEqual(createBoard(PB, spec, 7), a);
+  assert.equal(a.pieces.length, 5);
+  assert.deepEqual(a.counts.bean, 2);
+  assert.deepEqual(a.counts.rock, 1);
+  for (const p of a.pieces) {
+    assert.equal(p.cells.length, p.w * p.h);
+    for (const i of p.cells) {
+      assert.equal(a.cells[i].piece, p.i);
+      assert.equal(a.cells[i].tile, p.tile);
+    }
+  }
+  assert.equal(a.cells.filter((c) => c.tile === 'sprout').length, 8);
+  assert.ok(a.cells.every((c) => c.tile !== 'sprout' || c.piece == null));
+});
+
+test('a fat cross cuts a quarter from each corner', () => {
+  const live = SHAPES.cross.live(12, 8);
+  assert.equal(live(0, 0), false);
+  assert.equal(live(2, 1), false);
+  assert.equal(live(3, 0), true);
+  assert.equal(live(0, 2), true);
+  assert.equal(live(6, 4), true);
+  assert.equal(live(11, 7), false);
+  // The solver never needs a press on a hole: one corner is always a cell.
+  const board = createBoard(P, { cols: 12, rows: 12, shape: 'cross', counts: { sprout: 0 } }, 1);
+  const b = bestRect(board, P);
+  assert.ok([[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].some(([x, y]) => board.cells[y * 12 + x].tile));
+});
+
+test('Greed: a diagonal board every 4-6 levels and a fat cross every 7-9', () => {
+  const g = greedProject().puzzle;
+  const at = (id) => Array.from({ length: 120 }, (_, i) => i + 1).filter((n) => levelSpec(g, n).special.includes(id));
+  for (const [id, lo, hi] of [['diagonal', 4, 6], ['cross', 7, 9]]) {
+    const ns = at(id);
+    assert.ok(ns[0] >= lo && ns[0] <= hi, `${id} first at ${ns[0]}`);
+    for (let i = 1; i < ns.length; i++) assert.ok(ns[i] - ns[i - 1] >= lo && ns[i] - ns[i - 1] <= hi, `${id} gap ${ns[i] - ns[i - 1]}`);
+  }
+  const d = levelSpec(g, at('diagonal')[0]);
+  assert.equal(d.rotate, 45);
+  assert.match(d.name, /Diagonal/);
+  const c = levelSpec(g, at('cross')[1]);
+  assert.equal(c.shape, 'cross');
+  assert.match(c.name, /Fat cross/);
+  assert.deepEqual(levelSpec(g, 33), levelSpec(g, 33), 'the same for every game');
+  // A turned board is drawn again the same from its spec.
+  const board = createBoard(g, d, 5);
+  assert.equal(board.rotate, 45);
+});
+
+test('Greed brings in big peas and giant sprouts after 20, carrots after 30, courgettes at 40', () => {
+  const g = greedProject().puzzle;
+  const count = (n, id) => levelSpec(g, n).counts[id] || 0;
+  for (let n = 1; n <= 20; n++) assert.equal(count(n, 'bigpea') + count(n, 'bigsprout') + count(n, 'carrot') + count(n, 'courgette'), 0, `level ${n}`);
+  assert.ok(count(21, 'bigpea') >= 1 && count(21, 'bigsprout') >= 1);
+  for (let n = 21; n <= 30; n++) assert.equal(count(n, 'carrot'), 0);
+  assert.ok(count(31, 'carrot') >= 1);
+  for (let n = 31; n < 40; n++) assert.equal(count(n, 'courgette'), 0);
+  assert.ok(count(40, 'courgette') >= 1);
+  const tile = (id) => g.tiles.find((t) => t.id === id);
+  assert.deepEqual([tile('bigpea').w, tile('bigpea').h, tile('bigpea').value], [2, 2, 8]);
+  assert.deepEqual([tile('carrot').w, tile('carrot').h, tile('carrot').value, tile('carrot').role], [3, 1, 9, 'target']);
+  assert.deepEqual([tile('courgette').w, tile('courgette').role], [3, 'forbidden']);
+  assert.equal(tile('bigsprout').role, 'forbidden');
+  // "The odd one": sometimes none, never many.
+  const later = Array.from({ length: 20 }, (_, i) => count(41 + i, 'bigpea'));
+  assert.ok(later.includes(0) && Math.max(...later) <= 3);
+  assert.equal(introduced({ tile: 'x', from: 5, min: 0, max: 0, growEvery: 0 }, 5), 1, 'always one on its first level');
+  // Boards of those levels hold the pieces, and the solver handles them.
+  const spec = levelSpec(g, 41);
+  const board = createBoard(g, spec, 3);
+  assert.ok(board.pieces.length >= 2);
+  assert.ok(bestRect(board, g).count > 0);
+});
+
+test('the biggest rectangle scores a bonus; 3 in a row 30 more, 6 in a row 60 more', () => {
+  const g = greedProject();
+  const run = createRun(g, { seed: 21 });
+  const recs = [];
+  for (let i = 0; i < 6; i++) recs.push(playBest(g, run, 1000));
+  assert.deepEqual(recs.map((r) => r.streak), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(recs.map((r) => r.bonus.total), [10, 10, 40, 10, 10, 70]);
+  assert.equal(run.total, recs.reduce((t, r) => t + r.points + r.bonus.total, 0));
+  // Missing the best breaks the streak (and gets no bonus).
+  const lv = prepareLevel(g, run);
+  const r = startRound(g, lv);
+  const c = lv.board.cells.find((x) => x.tile === 'pea');
+  r.down({ x: c.x + 0.5, y: c.y + 0.5 });
+  r.up();
+  const rec = finishLevel(g, run, lv, r, { usedMs: 500 });
+  assert.equal(rec.passed, true);
+  assert.equal(rec.bonus, undefined);
+  assert.equal(run.streak, 0);
+  // Projects without a bonus score none.
+  const plain = normalizePuzzleProject({ name: 'x', kind: 'puzzle', puzzle: { ...g.puzzle, bonus: undefined } });
+  const run2 = createRun(plain, { seed: 21 });
+  assert.equal(playBest(plain, run2).bonus, undefined);
+});
+
+test('on a tall screen wide boards are turned upright', () => {
+  const g = greedProject();
+  const run = createRun(g, { seed: 1, startLevel: 5 });
+  assert.equal(levelSpec(g.puzzle, 5).cols, 12);
+  const lv = prepareLevel(g, run, 5, { upright: true });
+  assert.deepEqual([lv.board.cols, lv.board.rows], [8, 12]);
+  assert.deepEqual([prepareLevel(g, run, 5).board.cols, prepareLevel(g, run, 1, { upright: true }).board.cols], [12, 8], 'not on a wide screen; tall boards stay as they are');
+  assert.deepEqual(uprightSpec({ cols: 3, rows: 2, mask: ['##.', '#..'] }).mask, ['##', '#.', '..']);
+  g.puzzle.portrait = false;
+  assert.equal(prepareLevel(g, run, 5, { upright: true }).board.cols, 12, 'unless the puzzle says not to');
+});
+
+test('old puzzle projects get the new settings switched off', () => {
+  const pz = normalizePuzzle({ tiles: [{ id: 'a', role: 'target' }, { id: 'b', role: 'forbidden' }] });
+  assert.deepEqual(pz.specials, []);
+  assert.deepEqual(pz.introduce, []);
+  assert.equal(pz.bonus.best, 0);
+  assert.equal(pz.bonus.streakBonus, 0);
+  assert.equal(pz.progression.perGame, 0);
+  assert.deepEqual([pz.tiles[0].w, pz.tiles[0].h, pz.tiles[0].value, pz.tiles[0].turn], [1, 1, null, false]);
+  assert.equal(levelSpec(pz, 1).rotate, 0);
+  assert.equal(greedProject().puzzle.progression.perGame, 1);
+});
+
+test('the solver says how to make its best selection, and doing that scores it', () => {
+  const g = greedProject().puzzle;
+  for (const n of [3, 6, 8, 21, 31, 41, 46]) {
+    for (let seed = 1; seed <= 6; seed++) {
+      const board = createBoard(g, levelSpec(g, n), seed);
+      const b = bestRect(board, g);
+      const { x, y, dx, dy } = b.press;
+      const r = rectSweep.start(board, g, g.mechanicOptions);
+      assert.ok(r.down({ x: x + 0.5, y: y + 0.5 }), `level ${n} seed ${seed}: press on a cell`);
+      const tx = x === b.x0 ? b.x1 + dx - 0.01 : b.x0 + 1 - dx + 0.01;
+      const ty = y === b.y0 ? b.y1 + dy - 0.01 : b.y0 + 1 - dy + 0.01;
+      r.move({ x: tx, y: ty });
+      r.up();
+      assert.equal(r.phase, 'locked', `level ${n} seed ${seed}`);
+      assert.equal(r.selected, b.count, `level ${n} seed ${seed}`);
+    }
+  }
 });

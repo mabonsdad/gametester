@@ -6,7 +6,7 @@
 //                       funnel, replays of every level, high scores, share links
 import * as api from '../api.js';
 import { confirmDialog, debounce, field, fmtTime, h, modal, toast } from '../ui.js';
-import { blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf } from '../puzzle/model.js';
+import { SURPRISES, blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf, uprightSpec } from '../puzzle/model.js';
 import { MECHANICS, mechanicOf } from '../puzzle/mechanics/index.js';
 import { PLACEMENTS, SHAPES, bestRect, createBoard } from '../puzzle/board.js';
 import { ICONS, iconFor, s } from '../puzzle/icons.js';
@@ -25,13 +25,17 @@ const secs = (ms) => (ms == null ? '' : `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0
 const clean = (project) => normalizePuzzle(JSON.parse(JSON.stringify(project.puzzle)));
 
 function tileIcon(tile, size = 26) {
-  return s('svg', { viewBox: '-0.5 -0.5 1 1', width: size, height: size, class: 'pz-ed-icon' }, iconFor(tile, { r: tile.size / 2 }));
+  // (A big tile at its shape, lying down.)
+  const w = Math.max(tile.w || 1, tile.h || 1);
+  const hh = Math.min(tile.w || 1, tile.h || 1);
+  return s('svg', { viewBox: `${-w / 2} ${-hh / 2} ${w} ${hh}`, width: Math.round((size * w) / hh), height: size, class: 'pz-ed-icon' }, iconFor(tile, { w, h: hh }));
 }
+const ROTATIONS = { 0: 'Straight', 45: 'Diagonal (45°)', 90: 'On its side (90°)' };
 
 // ================================================================ editor
 export async function renderPuzzleEditor(root, ctx) {
   const project = ctx.project;
-  const preview = { level: 1, seed: 12345, best: true };
+  const preview = { level: 1, seed: 12345, best: true, upright: false };
   const left = h('div', { class: 'pz-ed-forms' });
   const right = h('div', { class: 'pz-ed-side' });
   root.append(h('div', { class: 'page wide' },
@@ -58,7 +62,7 @@ export async function renderPuzzleEditor(root, ctx) {
   const check = (obj, key, label) => h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: (e) => { obj[key] = e.target.checked; changed(); } }), ` ${label}`);
 
   function drawForms() {
-    left.replaceChildren(gamePanel(), mechanicPanel(), tilesPanel(), levelsPanel(), endlessPanel(), scoringPanel());
+    left.replaceChildren(gamePanel(), mechanicPanel(), tilesPanel(), levelsPanel(), endlessPanel(), specialsPanel(), scoringPanel());
   }
 
   function gamePanel() {
@@ -112,11 +116,15 @@ export async function renderPuzzleEditor(root, ctx) {
         tile.icon === 'emoji' ? h('input', { type: 'text', class: 'narrow', value: tile.emoji, placeholder: '🍓', oninput: (e) => { tile.emoji = e.target.value; changed(); } }) : null),
       h('td', {}, h('input', { type: 'color', value: tile.color, oninput: (e) => { tile.color = e.target.value; changed(); }, onchange: rebuild })),
       h('td', {}, number(tile, 'size', { step: 0.02, min: 0.2, max: 1 })),
+      h('td', { class: 'nowrap', title: 'Squares it covers: bigger than 1 × 1 makes a big tile, taken whole' },
+        tile.id === pz.fill ? '1 × 1' : [number(tile, 'w', { min: 1, max: 4, step: 1, cls: 'tiny', onchange: rebuild }), ' × ', number(tile, 'h', { min: 1, max: 4, step: 1, cls: 'tiny', onchange: rebuild })]),
+      h('td', { title: 'What it scores, in squares (blank: one per square it covers)' }, tile.role === 'target' ? number(tile, 'value', { min: 0, step: 1, blank: null, cls: 'tiny', placeholder: String((tile.w || 1) * (tile.h || 1)) }) : null),
+      h('td', { title: 'May be placed on its side' }, (tile.w || 1) !== (tile.h || 1) ? h('input', { type: 'checkbox', checked: !!tile.turn, onchange: (e) => { tile.turn = e.target.checked; changed(); } }) : null),
       h('td', {}, pz.tiles.length > 1 ? h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { pz.tiles.splice(i, 1); rebuild(); } }, '✕') : null)));
     return h('section', { class: 'panel' },
       h('h2', {}, 'Tiles'),
-      h('p', { class: 'muted small' }, 'The icons on the board. Every cell starts as the fill tile; each level scatters the others over it.'),
-      h('table', { class: 'edit-table' }, h('thead', {}, h('tr', {}, ['', 'Id', 'Name', 'Role', 'Icon', 'Colour', 'Size (of a cell)', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)),
+      h('p', { class: 'muted small' }, `The icons on the board. Every cell starts as the fill tile; each level scatters the others over it. A tile bigger than 1 × 1 is a big tile: it is taken whole, for its value, once the drag covers more than ${Math.round((pz.mechanicOptions.pieceThreshold ?? 0.3) * 100)}% of it (set under Mechanic).`),
+      h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' }, h('thead', {}, h('tr', {}, ['', 'Id', 'Name', 'Role', 'Icon', 'Colour', 'Size (of a cell)', 'Squares', 'Value', 'Turns', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows))),
       h('div', { class: 'row gap wrap' },
         field('Fill tile', select(pz, 'fill', Object.fromEntries(pz.tiles.map((x) => [x.id, x.name])), rebuild)),
         h('button', { class: 'btn small', onclick: () => { pz.tiles.push({ id: `t${pz.tiles.length + 1}`, name: 'New tile', role: 'forbidden', icon: 'dot', color: '#c0504d', size: 0.6 }); rebuild(); } }, '+ Add tile')));
@@ -131,6 +139,7 @@ export async function renderPuzzleEditor(root, ctx) {
       h('td', {}, text(l, 'name', { class: 'pz-ed-name', placeholder: '(optional)' })),
       h('td', { class: 'nowrap' }, number(l, 'cols', { min: 2, max: 60, cls: 'tiny' }), ' × ', number(l, 'rows', { min: 2, max: 60, cls: 'tiny' })),
       h('td', {}, select(l, 'shape', Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.label])))),
+      h('td', {}, select(l, 'rotate', ROTATIONS)),
       specials.map((tile) => h('td', {}, h('input', {
         type: 'text', class: 'tiny', value: l.counts[tile.id] ?? 0, title: 'How many, or a share of the board such as 8%',
         oninput: (e) => { const v = e.target.value.trim(); l.counts[tile.id] = /%$/.test(v) ? v : Math.max(0, parseInt(v, 10) || 0); changed(); },
@@ -148,7 +157,7 @@ export async function renderPuzzleEditor(root, ctx) {
       h('h2', {}, 'Levels'),
       h('p', { class: 'muted small' }, 'Played in order; after the last one the endless rules below take over. Counts can be a number or a share of the board (8%).'),
       h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-levels' },
-        h('thead', {}, h('tr', {}, ['#', 'Name', 'Columns × rows', 'Shape', ...specials.map((x) => x.name), 'Placement', 'Size ±', 'Colour ±°', 'Time (s)', ''].map((x) => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['#', 'Name', 'Columns × rows', 'Shape', 'Turned', ...specials.map((x) => x.name), 'Placement', 'Size ±', 'Colour ±°', 'Time (s)', ''].map((x) => h('th', {}, x)))),
         h('tbody', {}, rows))),
       h('button', { class: 'btn small', onclick: () => { pz.levels.push(blankLevel(pz)); rebuild(); } }, '+ Add level'));
   }
@@ -171,7 +180,44 @@ export async function renderPuzzleEditor(root, ctx) {
         f('Colour variety added per level (°)', 'varyHueStep', { min: 0, step: 1 }),
         f('Less time per level (s)', 'timeStepMs', { scale: 1000, min: 0, step: 0.1 }),
         f('Shortest time (s)', 'minTimeMs', { scale: 1000, min: 0.3, step: 0.1 }),
-        f('Surprise every N levels', 'surpriseEvery', { min: 0, step: 1 }, 'A smaller board, a stretched one or another shape (0 = never).')));
+        f('Surprise every N levels', 'surpriseEvery', { min: 0, step: 1 }, 'A smaller board, a stretched one or another shape (0 = never).'),
+        f('Size wobble (cells)', 'jitter', { min: 0, max: 4, step: 1 }, 'Each level up to this many columns and rows bigger or smaller, so sizes vary as they grow.')),
+      h('div', { class: 'row gap wrap small' }, 'Surprises: ', Object.entries(SURPRISES).map(([k, label]) => h('label', { class: 'inline' },
+        h('input', { type: 'checkbox', checked: (E.surprises || []).includes(k), onchange: (e) => { E.surprises = Object.keys(SURPRISES).filter((x) => (x === k ? e.target.checked : (E.surprises || []).includes(x))); changed(); } }),
+        ` ${label}`))));
+  }
+
+  function specialsPanel() {
+    const pz = P();
+    const del = (list, i) => h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { list.splice(i, 1); rebuild(); } }, '✕');
+    const specialRows = pz.specials.map((sp, i) => h('tr', {},
+      h('td', {}, text(sp, 'label', { class: 'pz-ed-name', placeholder: 'Shown as the level name' })),
+      h('td', { class: 'nowrap' }, number(sp.every, 0, { min: 2, step: 1, cls: 'tiny' }), ' to ', number(sp.every, 1, { min: 2, step: 1, cls: 'tiny' })),
+      h('td', {}, number(sp, 'from', { min: 1, step: 1, cls: 'tiny' })),
+      h('td', {}, select(sp.set, 'rotate', ROTATIONS)),
+      h('td', {}, select(sp.set, 'shape', { '': '(as the level)', ...Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.label])) })),
+      h('td', { title: 'Columns and rows times this (a turned board takes more room)' }, number(sp.set, 'size', { min: 0.3, max: 2, step: 0.05, cls: 'tiny' })),
+      h('td', {}, del(pz.specials, i))));
+    const big = Object.fromEntries(pz.tiles.filter((x) => x.id !== pz.fill).map((x) => [x.id, x.name]));
+    const introRows = pz.introduce.map((r, i) => h('tr', {},
+      h('td', {}, select(r, 'tile', big)),
+      h('td', {}, number(r, 'from', { min: 1, step: 1, cls: 'tiny' })),
+      h('td', { class: 'nowrap' }, number(r, 'min', { min: 0, step: 1, cls: 'tiny' }), ' to ', number(r, 'max', { min: 0, step: 1, cls: 'tiny' })),
+      h('td', {}, number(r, 'growEvery', { min: 0, step: 1, cls: 'tiny' })),
+      h('td', {}, del(pz.introduce, i))));
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Special levels & new tiles'),
+      h('p', { class: 'muted small' }, 'Special levels come every so many levels (the gap picked at random, the same in every game): a diagonal board, a cross... The label is added to the level\'s name.'),
+      specialRows.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' },
+        h('thead', {}, h('tr', {}, ['Label', 'Every (levels)', 'From level', 'Turned', 'Shape', 'Size ×', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, specialRows))) : null,
+      h('button', { class: 'btn small', onclick: () => { pz.specials.push({ id: `special${Date.now() % 100000}`, label: 'Diagonal', every: [4, 6], from: 1, set: { rotate: 45, shape: '', size: 0.8 } }); rebuild(); } }, '+ Add special level'),
+      h('p', { class: 'muted small' }, 'New tiles: from a level on, each level has some of a tile on top of its own count (min to max, picked at random; the max goes up by one every N levels, 0 = never). The first level always has at least one.'),
+      introRows.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' },
+        h('thead', {}, h('tr', {}, ['Tile', 'From level', 'How many', 'One more every N levels', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, introRows))) : null,
+      Object.keys(big).length ? h('button', { class: 'btn small', onclick: () => { pz.introduce.push({ tile: Object.keys(big)[0], from: pz.levels.length + 1, min: 0, max: 1, growEvery: 10 }); rebuild(); } }, '+ Bring in a tile') : null,
+      h('p', {}, check(pz, 'portrait', 'On a tall screen (a phone held upright), turn wide boards so they are taller than wide')));
   }
 
   function scoringPanel() {
@@ -186,6 +232,11 @@ export async function renderPuzzleEditor(root, ctx) {
       h('details', {}, h('summary', { class: 'small' }, 'Names a formula can use'),
         h('ul', { class: 'small muted' }, Object.entries(SCORE_VARS).map(([k, v]) => h('li', {}, h('code', {}, k), ` ${v}`)),
           h('li', {}, 'Functions: ', h('code', {}, 'round, floor, ceil, min, max, abs')))),
+      h('div', { class: 'grid-3' },
+        field('Biggest rectangle bonus', number(pz.bonus, 'best', { min: 0, step: 1 }), 'Points for taking the most a level allowed (0 = none).'),
+        field('Streak every N levels', number(pz.bonus, 'streakEvery', { min: 1, step: 1 })),
+        field('Streak points per level', number(pz.bonus, 'streakBonus', { min: 0, step: 1 }), 'At every N in a row: this × the streak (3 in a row: 30, 6 in a row: 60...).')),
+      field('Each finished game starts this many levels later', number(pz.progression, 'perGame', { min: 0, max: 50, step: 1 }), 'Per player name, in their browser (0 = always from level 1). Players can go back to level 1 from the start screen.'),
       field('"Quickest to" milestones', h('input', { type: 'text', value: pz.highScores.milestones.join(', '), oninput: (e) => { pz.highScores.milestones = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n > 0); changed(); } }),
         'A high score table for each: the least play time (from "Go" to the rectangle being fixed, added up over the levels) to reach that total.'),
       h('h3', {}, 'Look'),
@@ -205,7 +256,8 @@ export async function renderPuzzleEditor(root, ctx) {
       h('div', { class: 'row gap wrap' },
         field('Level', levelPick),
         field('Seed', h('span', { class: 'row gap' }, seedIn, h('button', { class: 'btn small', title: 'Another board', onclick: () => { preview.seed = randomSeed() % 100000; seedIn.value = preview.seed; drawPreview(); } }, '🎲'))),
-        h('label', { class: 'inline small' }, h('input', { type: 'checkbox', checked: preview.best, onchange: (e) => { preview.best = e.target.checked; drawPreview(); } }), ' Show the best rectangle')),
+        h('label', { class: 'inline small' }, h('input', { type: 'checkbox', checked: preview.best, onchange: (e) => { preview.best = e.target.checked; drawPreview(); } }), ' Show the best rectangle'),
+        h('label', { class: 'inline small', title: 'As on a phone held upright: wide boards turned to be taller than wide' }, h('input', { type: 'checkbox', checked: preview.upright, onchange: (e) => { preview.upright = e.target.checked; drawPreview(); } }), ' Tall screen')),
       previewBox, stats, h('div', { class: 'row gap' }, playLink)),
     h('section', { class: 'panel' },
       h('h2', {}, 'Difficulty curve'),
@@ -214,22 +266,23 @@ export async function renderPuzzleEditor(root, ctx) {
 
   function drawPreview() {
     const pz = clean(project);
-    const spec = levelSpec(pz, preview.level);
+    let spec = levelSpec(pz, preview.level);
     if (!spec) { previewBox.replaceChildren(h('p', { class: 'muted' }, 'No such level.')); return; }
+    if (preview.upright && pz.portrait) spec = uprightSpec(spec);
     // The board a game with this seed gets at this level (see levelSeed).
     const board = createBoard(pz, spec, levelSeed(preview.seed, preview.level));
     const view = boardView(board, pz, { className: 'pz-ed-board' });
     const b = bestRect(board, pz);
     if (preview.best && b.count) view.mark(b, 'pz-best-ed');
     previewBox.replaceChildren(view.el);
-    view.fit(previewBox.clientWidth || 360, 380);
+    view.fit(previewBox.clientWidth || 360, preview.upright ? 460 : 380);
     const limit = timeLimitOf(pz, spec);
     const vars = scoreVars({ board, puzzle: pz, selected: b.count, best: b.count, timeLeftMs: limit / 2, timeLimitMs: limit, level: preview.level });
     const counts = Object.entries(board.counts).map(([id, n]) => `${n} ${pz.tiles.find((x) => x.id === id)?.name || id}`).join(', ');
     stats.replaceChildren(
       h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
       h('p', { class: 'muted' }, counts),
-      h('p', {}, `Best rectangle: ${b.count} target tiles = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points.`));
+      h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`));
     playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
     playLink.title = 'A test run from this level with this seed: this board first, then the levels after it.';
   }
@@ -242,7 +295,7 @@ export async function renderPuzzleEditor(root, ctx) {
       h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Best (mean)', 'Worst 10%', 'Par', 'Time'].map((x) => h('th', {}, x)))),
       h('tbody', {}, rows.map((r) => h('tr', { class: `${r.spec.generated ? 'pz-gen' : ''} ${r.n === preview.level ? 'pz-ed-current' : ''}`, onclick: () => { preview.level = r.n; drawForms(); refreshSide(); } },
         h('td', {}, String(r.n), r.spec.generated ? h('span', { class: 'muted' }, ' ∞') : null),
-        h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}`),
+        h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}°` : ''}`),
         h('td', {}, Object.entries(r.counts).filter(([id]) => id !== pz.fill).map(([, n]) => n).join(' + ')),
         h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${(r.bestPct.mean / maxPct) * 100}%` } }), h('span', {}, pct(r.bestPct.mean))),
         h('td', {}, pct(r.bestPct.p10)),
@@ -252,7 +305,7 @@ export async function renderPuzzleEditor(root, ctx) {
 
   function refreshLevelPick() {
     const pz = P();
-    const extra = pz.endless.enabled ? 10 : 0;
+    const extra = pz.endless.enabled ? 50 : 0;
     levelPick.replaceChildren(...Array.from({ length: pz.levels.length + extra }, (_, i) => h('option', { value: i + 1, selected: preview.level === i + 1 }, `${i + 1}${i >= pz.levels.length ? ' (endless)' : ''}`)));
   }
 
@@ -376,13 +429,15 @@ export async function renderPuzzleTests(root, ctx) {
       const view = boardView(board, pz, { className: 'pz-replay-board' });
       if (l.bestRect) view.mark(l.bestRect, 'pz-best-ed');
       if (l.rect) view.select(l.rect, l.passed ? 'locked' : 'failed');
+      if (l.taken?.length) view.pieces(l.taken);
       if (l.hits?.length) view.hits(l.hits.map((i) => board.cells[i]));
       if (l.path) view.trace(l.path);
       view.fit(260, 260);
       return h('figure', { class: 'pz-replay' }, view.el,
         h('figcaption', { class: 'small' },
           h('b', {}, `Level ${l.n}`), ` · ${l.cols}×${l.rows} · `,
-          l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
+          l.spec?.name ? `${l.spec.name} · ` : '',
+          l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}${l.bonus ? ` +${l.bonus.total} bonus (${l.streak} in a row)` : ''}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
           h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
     });
     modal(`${run.name || 'Run'}: ${run.total} points`, h('div', { class: 'pz-replays' }, cards.length ? cards : h('p', { class: 'muted' }, 'No levels played.')), undefined, { wide: true });

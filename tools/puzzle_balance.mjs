@@ -26,12 +26,12 @@ const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)
 
 const pct = (x) => `${x.toFixed(1)}%`.padStart(6);
 console.log(`${project.name}: ${seeds} boards per level\n`);
-console.log('level  size       specials  best mean  worst10  range          ties  par');
+console.log('level  size           specials  best mean  worst10  range          ties  par');
 for (const r of rows) {
   const specials = Object.entries(r.counts).filter(([id]) => id !== P.fill).map(([, n]) => n).join('+');
   console.log([
     `${String(r.n).padStart(3)}${r.spec.generated ? '∞' : ' '}`,
-    `  ${`${r.spec.cols}x${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}`.padEnd(11)}`,
+    `  ${`${r.spec.cols}x${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}` : ''}`.padEnd(15)}`,
     specials.padStart(8),
     `  ${pct(r.bestPct.mean)}   `,
     pct(r.bestPct.p10),

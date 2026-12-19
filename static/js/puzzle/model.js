@@ -7,9 +7,13 @@
 //   puzzle: {
 //     mechanic: 'rectSweep',            the core interaction (mechanics/)
 //     mechanicOptions: { ... },         its settings
-//     tiles: [{ id, name, role, icon, color, size }]
+//     tiles: [{ id, name, role, icon, color, size, w, h, value, turn }]
 //                                       role: target (score these) | forbidden
-//                                       (touching one ends the game) | neutral
+//                                       (touching one ends the game) | neutral;
+//                                       w x h: cells it covers (a "piece" when
+//                                       bigger than 1 x 1), value: what it
+//                                       scores (default w x h), turn: may be
+//                                       placed on its side
 //     fill: 'pea',                      the tile every cell starts as
 //     timing: { countdownMs, timeLimitMs },
 //     seeds: 'random' | 'fixed' | 'daily', seed,
@@ -20,7 +24,23 @@
 //     levels: [{ name, cols, rows, shape, mask, counts: { sprout: 4 | '6%' },
 //                placement, vary: { size, hue, light }, timeLimitMs }],
 //     endless: { ... },                 how levels carry on after the list
+//     specials: [{ id, label, every: [4, 6], from, set: { rotate, shape, size } }]
+//                                       every 4-6 levels (at random, the same
+//                                       for every game) a level is different:
+//                                       turned 45 degrees, a cross...
+//     introduce: [{ tile, from, min, max, growEvery }]
+//                                       from level `from` on, each level has
+//                                       min-max of the tile (max grows by one
+//                                       every growEvery levels)
+//     portrait: true,                   on a tall screen, wide boards are
+//                                       turned upright (taller than wide)
 //     scoring: { formula },             points for a level (expr.js formula)
+//     bonus: { best, streakEvery, streakBonus }
+//                                       extra points for the biggest rectangle,
+//                                       and for every streakEvery in a row
+//                                       (streak x streakBonus)
+//     progression: { perGame },         each finished game starts perGame
+//                                       levels later than the one before
 //     highScores: { milestones: [] },   "quickest to N points" tables
 //     look: { background, board, cell, accent, ink },
 //   }
@@ -64,8 +84,20 @@ export function defaultEndless() {
     timeStepMs: 0, // less time per level
     minTimeMs: 1500,
     surpriseEvery: 4, // every Nth level: a smaller board or an odd shape (0 = never)
+    surprises: ['small', 'wide', 'tall', 'shape'],
+    jitter: 0, // each level up to this many cells bigger or smaller each way
   };
 }
+
+export const SURPRISES = {
+  small: 'A smaller board',
+  wide: 'A wide board',
+  tall: 'A tall board',
+  shape: 'An odd shape',
+};
+
+export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
+export const defaultProgression = () => ({ perGame: 0 });
 
 export function defaultPuzzle() {
   return {
@@ -81,7 +113,12 @@ export function defaultPuzzle() {
     seed: 1,
     levels: [{ name: '', cols: 8, rows: 10, shape: 'rect', mask: null, counts: { bad: 4 }, placement: 'random', vary: { size: 0, hue: 0, light: 0 }, timeLimitMs: null }],
     endless: defaultEndless(),
+    specials: [],
+    introduce: [],
+    portrait: true,
     scoring: { formula: DEFAULT_FORMULA },
+    bonus: defaultBonus(),
+    progression: defaultProgression(),
     highScores: { milestones: [250, 500, 1000, 2000] },
     look: { background: '#17211b', board: '#f4f1e6', cell: '#e7e1cc', accent: '#ffcf4a', ink: '#f4f1e6' },
   };
@@ -105,6 +142,7 @@ export function normalizeLevel(l = {}, puzzle) {
     rows: clampInt(l.rows, 2, 60, 10),
     shape: SHAPES[l.shape] ? l.shape : 'rect',
     mask: Array.isArray(l.mask) && l.mask.length ? l.mask.map(String) : null,
+    rotate: num(l.rotate, 0) % 360,
     counts,
     placement: PLACEMENTS[l.placement] ? l.placement : 'random',
     vary: { size: num(l.vary?.size, 0), hue: num(l.vary?.hue, 0), light: num(l.vary?.light, 0) },
@@ -126,6 +164,10 @@ export function normalizePuzzle(pz = {}) {
     emoji: String(t.emoji || ''),
     color: /^#[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '#888888',
     size: Math.max(0.2, Math.min(1, num(t.size, 0.6))),
+    w: clampInt(t.w, 1, 4, 1),
+    h: clampInt(t.h, 1, 4, 1),
+    value: t.value == null || t.value === '' ? null : Math.max(0, num(t.value, 1)),
+    turn: !!t.turn,
   }));
   if (!out.tiles.some((t) => t.id === out.fill)) out.fill = (out.tiles.find((t) => t.role === 'target') || out.tiles[0]).id;
   out.mechanic = mechanicOf(out).id;
@@ -134,11 +176,47 @@ export function normalizePuzzle(pz = {}) {
   out.seeds = SEED_MODES[out.seeds] ? out.seeds : 'random';
   out.levels = (Array.isArray(pz.levels) && pz.levels.length ? pz.levels : base.levels).map((l) => normalizeLevel(l, out));
   out.endless = { ...defaultEndless(), ...(pz.endless || {}) };
+  out.specials = (Array.isArray(pz.specials) ? pz.specials : []).map(normalizeSpecial);
+  out.introduce = (Array.isArray(pz.introduce) ? pz.introduce : []).map(normalizeIntroduce).filter((r) => out.tiles.some((t) => t.id === r.tile));
+  out.portrait = pz.portrait !== false;
   out.scoring = { ...base.scoring, ...(pz.scoring || {}) };
+  out.bonus = { ...defaultBonus(), ...(pz.bonus || {}) };
+  for (const k of Object.keys(out.bonus)) out.bonus[k] = Math.max(0, num(out.bonus[k], 0));
+  out.bonus.streakEvery = Math.max(1, Math.round(out.bonus.streakEvery) || 3);
+  out.progression = { ...defaultProgression(), ...(pz.progression || {}) };
+  out.progression.perGame = clampInt(out.progression.perGame, 0, 50, 0);
   out.highScores = { ...base.highScores, ...(pz.highScores || {}) };
   out.highScores.milestones = [...new Set((out.highScores.milestones || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
   out.look = { ...base.look, ...(pz.look || {}) };
   return out;
+}
+
+export function normalizeSpecial(sp = {}, i = 0) {
+  const lo = clampInt(sp.every?.[0], 2, 200, 5);
+  const hi = Math.max(lo, clampInt(sp.every?.[1], 2, 200, lo));
+  const set = sp.set || {};
+  return {
+    id: String(sp.id || `special${i + 1}`),
+    label: String(sp.label || ''),
+    every: [lo, hi],
+    from: clampInt(sp.from, 1, 1000, 1),
+    set: {
+      rotate: num(set.rotate, 0) % 360,
+      shape: SHAPES[set.shape] ? set.shape : '',
+      size: Math.max(0.3, Math.min(2, num(set.size, 1))),
+    },
+  };
+}
+
+export function normalizeIntroduce(r = {}) {
+  const min = clampInt(r.min, 0, 50, 0);
+  return {
+    tile: String(r.tile || ''),
+    from: clampInt(r.from, 1, 1000, 1),
+    min,
+    max: Math.max(min, clampInt(r.max, 0, 50, 1)),
+    growEvery: clampInt(r.growEvery, 0, 1000, 0),
+  };
 }
 
 // A full puzzle project (the card project's fields too, so every existing
@@ -157,11 +235,17 @@ export function blankPuzzleProject(name = 'Untitled puzzle') {
 
 // ---------------------------------------------------------------- levels
 // The spec of level n (1-based): from the list, then made up by the endless
-// rules, growing from the last listed level. The same n always gives the
-// same spec (the board inside it depends on the game's seed).
+// rules, growing from the last listed level; then the special levels and
+// new tiles are worked in. The same n always gives the same spec (the board
+// inside it depends on the game's seed).
 export function levelSpec(puzzle, n) {
+  const base = baseSpec(puzzle, n);
+  return base && decorate(puzzle, base, n);
+}
+
+function baseSpec(puzzle, n) {
   const list = puzzle.levels;
-  if (n <= list.length) return { ...list[n - 1], n, generated: false };
+  if (n <= list.length) return { ...list[n - 1], counts: { ...list[n - 1].counts }, n, generated: false };
   const E = puzzle.endless;
   if (!E.enabled) return null;
   const last = list[list.length - 1];
@@ -170,20 +254,29 @@ export function levelSpec(puzzle, n) {
   let cols = Math.min(E.maxCols, last.cols + steps * E.colsStep);
   let rows = Math.min(E.maxRows, last.rows + steps * E.rowsStep);
   let shape = last.shape;
-  // Every so often, a surprise: a smaller board, a stretched one or a new shape.
   const rng = makeRng(seedFrom('surprise', n));
-  if (E.surpriseEvery > 0 && k % E.surpriseEvery === 0) {
-    const kind = rng.pick(['small', 'wide', 'tall', 'shape']);
+  // A little bigger or smaller each level, so sizes vary as they grow.
+  if (E.jitter > 0) {
+    const j = Math.round(E.jitter);
+    cols = Math.max(4, Math.min(E.maxCols, cols + rng.int(2 * j + 1) - j));
+    rows = Math.max(4, Math.min(E.maxRows, rows + rng.int(2 * j + 1) - j));
+  }
+  // Every so often, a surprise: a smaller board, a stretched one or a new shape.
+  const kinds = (E.surprises || []).filter((x) => SURPRISES[x]);
+  if (E.surpriseEvery > 0 && k % E.surpriseEvery === 0 && kinds.length) {
+    const kind = rng.pick(kinds);
     if (kind === 'small') { cols = Math.max(5, Math.round(cols * 0.7)); rows = Math.max(5, Math.round(rows * 0.7)); }
     if (kind === 'wide') { const c = cols; cols = Math.min(E.maxCols, Math.round(rows * 1.3)); rows = Math.max(5, Math.round(c * 0.6)); }
     if (kind === 'tall') { cols = Math.max(5, Math.round(cols * 0.6)); rows = Math.min(E.maxRows, Math.round(rows * 1.3)); }
-    if (kind === 'shape') shape = rng.pick(Object.keys(SHAPES).filter((s) => s !== 'rect'));
+    if (kind === 'shape') shape = rng.pick(Object.keys(SHAPES).filter((x) => x !== 'rect'));
   }
   const cells = cols * rows;
   const counts = {};
+  const big = new Set(puzzle.tiles.filter((t) => (t.w || 1) * (t.h || 1) > 1).map((t) => t.id));
   for (const [id, v] of Object.entries(last.counts)) {
     let c = typeof v === 'string' ? (parseFloat(v) / 100) * cells : Number(v) * (cells / (last.cols * last.rows));
-    c = Math.round(c + k * E.addCount);
+    // (Big tiles keep their number: more of them come from `introduce`.)
+    c = Math.round(c + (big.has(id) ? 0 : k * E.addCount));
     counts[id] = Math.min(Math.floor(E.maxDensity * cells), c);
   }
   const time = (last.timeLimitMs ?? puzzle.timing.timeLimitMs) - k * (E.timeStepMs || 0);
@@ -198,6 +291,78 @@ export function levelSpec(puzzle, n) {
     n,
     generated: true,
   };
+}
+
+// Is level n one of this special's levels? They come every `every[0]` to
+// `every[1]` levels from `from`, the gaps picked at random but the same for
+// every game.
+export function isSpecialLevel(sp, n) {
+  let at = sp.from - 1;
+  for (let k = 0; at < n; k++) {
+    const [lo, hi] = sp.every;
+    at += lo + makeRng(seedFrom('special', sp.id, k)).int(hi - lo + 1);
+    if (at === n) return true;
+  }
+  return false;
+}
+
+// Cells a shape keeps out of cols x rows.
+function liveCount(shape, cols, rows) {
+  const live = (SHAPES[shape] || SHAPES.rect).live(cols, rows);
+  let n = 0;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (live(x, y)) n++;
+  return n;
+}
+
+// How many of a tile level n brings in (the same for every game).
+export function introduced(rule, n) {
+  if (n < rule.from) return 0;
+  const max = rule.max + (rule.growEvery ? Math.floor((n - rule.from) / rule.growEvery) : 0);
+  const c = rule.min + makeRng(seedFrom('introduce', rule.tile, n)).int(max - rule.min + 1);
+  // (The first level it can appear on always has one, so it gets noticed.)
+  return n === rule.from ? Math.max(1, c) : c;
+}
+
+function decorate(puzzle, spec, n) {
+  const out = { ...spec, rotate: spec.rotate || 0, special: [] };
+  const big = new Set(puzzle.tiles.filter((t) => (t.w || 1) * (t.h || 1) > 1).map((t) => t.id));
+  const labels = [];
+  for (const sp of puzzle.specials || []) {
+    if (!isSpecialLevel(sp, n)) continue;
+    out.special.push(sp.id);
+    if (sp.label) labels.push(sp.label);
+    const before = out.mask ? null : liveCount(out.shape, out.cols, out.rows);
+    if (sp.set.size !== 1) {
+      out.cols = Math.max(4, Math.round(out.cols * sp.set.size));
+      out.rows = Math.max(4, Math.round(out.rows * sp.set.size));
+      out.mask = null;
+    }
+    if (sp.set.shape) { out.shape = sp.set.shape; out.mask = null; }
+    if (sp.set.rotate) out.rotate = (out.rotate + sp.set.rotate) % 360;
+    // Fewer cells, so fewer special tiles: the board stays as crowded.
+    if (before && !out.mask) {
+      const k = liveCount(out.shape, out.cols, out.rows) / before;
+      if (k !== 1) {
+        out.counts = { ...out.counts };
+        for (const [id, v] of Object.entries(out.counts)) {
+          if (typeof v === 'number' && !big.has(id)) out.counts[id] = Math.max(v ? 1 : 0, Math.round(v * k));
+        }
+      }
+    }
+  }
+  if (labels.length) out.name = [out.name, ...labels].filter(Boolean).join(' · ');
+  for (const r of puzzle.introduce || []) {
+    const c = introduced(r, n);
+    if (c) out.counts = { ...out.counts, [r.tile]: (Number(out.counts[r.tile]) || 0) + c };
+  }
+  return out;
+}
+
+// A spec turned on its side (columns become rows), for tall screens.
+export function uprightSpec(spec) {
+  if (!spec || spec.cols <= spec.rows) return spec;
+  const mask = spec.mask ? Array.from({ length: spec.cols }, (_, x) => spec.mask.map((row) => row[x] ?? '.').join('')) : null;
+  return { ...spec, cols: spec.rows, rows: spec.cols, mask, upright: true };
 }
 
 export const timeLimitOf = (puzzle, spec) => spec?.timeLimitMs ?? puzzle.timing.timeLimitMs;

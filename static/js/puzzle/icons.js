@@ -1,6 +1,8 @@
 // Tile icons, drawn as SVG so they stay sharp at any board size and can be
 // tinted per cell (later levels vary the size and colour of the icons).
-// Each draw(color, r) returns SVG elements centred on 0,0 with radius r.
+// Each draw(colours, r, tile, box) returns SVG elements centred on 0,0 with
+// radius r; box.hl is half the tile's long side (for long tiles such as a
+// carrot, drawn lying left to right; iconFor stands them up when needed).
 // Add an icon here and it appears in the editor's tile list.
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -81,20 +83,62 @@ export const ICONS = {
       s('path', { d: `M ${-0.45 * r} ${-0.45 * r} L ${0.45 * r} ${0.45 * r} M ${0.45 * r} ${-0.45 * r} L ${-0.45 * r} ${0.45 * r}`, stroke: '#fff', 'stroke-width': r * 0.22, 'stroke-linecap': 'round' }),
     ],
   },
+  carrot: {
+    label: 'Carrot (best on a long tile)',
+    draw: (c, r, tile, { hl = r } = {}) => {
+      const a = -hl * 0.55; // the shoulder, where the leaves start
+      const len = hl - a;
+      const body = `M ${a} ${-r} C ${a + len * 0.5} ${-r * 0.92} ${hl - len * 0.12} ${-r * 0.3} ${hl} 0 C ${hl - len * 0.12} ${r * 0.3} ${a + len * 0.5} ${r * 0.92} ${a} ${r} Q ${a - r * 0.7} 0 ${a} ${-r} Z`;
+      const ridges = [0.22, 0.42, 0.62].map((f) => {
+        const x = a + len * f;
+        const t = r * (1 - f * 0.85) * 0.55;
+        return s('path', { d: `M ${x} ${-t} q ${r * 0.12} ${t} 0 ${t * 1.6}`, fill: 'none', stroke: c.dark, 'stroke-width': r * 0.08, 'stroke-linecap': 'round', opacity: 0.7 });
+      });
+      const leaf = shade('#4f9a3a', 0, 0);
+      const leaves = [-0.55, 0, 0.55].map((dy) => s('path', {
+        d: `M ${a - r * 0.35} 0 Q ${a - r * 0.9} ${dy * r * 1.3} ${-hl} ${dy * r * 1.4}`,
+        fill: 'none', stroke: leaf, 'stroke-width': r * 0.28, 'stroke-linecap': 'round',
+      }));
+      return [...leaves, s('path', { d: body, fill: c.base, stroke: c.dark, 'stroke-width': r * 0.08 }), ...ridges,
+        s('ellipse', { cx: a + len * 0.3, cy: -r * 0.45, rx: len * 0.22, ry: r * 0.14, fill: '#fff', opacity: 0.35 })];
+    },
+  },
+  courgette: {
+    label: 'Courgette (best on a long tile)',
+    draw: (c, r, tile, { hl = r } = {}) => {
+      const x0 = -hl + r * 0.2;
+      const x1 = hl - r * 0.35;
+      const w = x1 - x0;
+      const stripes = [-0.45, 0, 0.45].map((dy) => s('path', {
+        d: `M ${x0 + r * 0.5} ${dy * r} Q 0 ${dy * r * 1.15} ${x1 - r * 0.5} ${dy * r}`,
+        fill: 'none', stroke: c.light, 'stroke-width': r * 0.09, 'stroke-linecap': 'round', opacity: 0.55,
+      }));
+      return [
+        s('rect', { x: x1 - r * 0.1, y: -r * 0.28, width: r * 0.55, height: r * 0.56, rx: r * 0.15, fill: shade('#a8b06a', 0, 0), stroke: c.darker, 'stroke-width': r * 0.06 }),
+        s('rect', { x: x0, y: -r, width: w, height: 2 * r, rx: r * 0.95, fill: c.base, stroke: c.darker, 'stroke-width': r * 0.08 }),
+        ...stripes,
+        s('ellipse', { cx: x0 + w * 0.35, cy: -r * 0.5, rx: w * 0.25, ry: r * 0.14, fill: '#fff', opacity: 0.35 }),
+      ];
+    },
+  },
   emoji: {
     label: 'Emoji (set on the tile)',
     draw: (c, r, tile) => [s('text', { 'font-size': r * 1.7, 'text-anchor': 'middle', 'dominant-baseline': 'central', y: r * 0.06 }, document.createTextNode(tile?.emoji || '?'))],
   },
 };
 
-// One tile's icon, tinted for a cell: returns an SVG <g>.
-export function iconFor(tile, { r, hue = 0, light = 0 } = {}) {
+// One tile's icon, tinted for a cell: returns an SVG <g> centred on 0,0.
+// w x h: the cells it covers (a big tile); r defaults to the tile's size.
+export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1 } = {}) {
   const icon = ICONS[tile.icon] || ICONS.dot;
+  const rr = r ?? (tile.size / 2) * Math.min(w, h) * scale;
+  const box = { hl: Math.max(rr, (Math.max(w, h) / 2 - 0.1) * Math.min(1, scale)) };
   const c = {
     base: shade(tile.color, hue, light),
     light: shade(tile.color, hue, light + 18),
     dark: shade(tile.color, hue, light - 16),
     darker: shade(tile.color, hue, light - 26),
   };
-  return s('g', { class: `pz-icon pz-icon-${tile.icon}` }, icon.draw(c, r, tile));
+  const art = icon.draw(c, rr, tile, box);
+  return s('g', { class: `pz-icon pz-icon-${tile.icon}` }, h > w ? s('g', { transform: 'rotate(90)' }, art) : art);
 }
