@@ -65,7 +65,8 @@ export const SEED_MODES = {
   daily: 'The same boards for everyone, changing each day',
 };
 
-export const DEFAULT_FORMULA = 'round(gridPct * timePct / 10)';
+// The share of the biggest rectangle there was, times the share of the time left.
+export const DEFAULT_FORMULA = 'round(bestPct * timePct / 10)';
 
 export function defaultEndless() {
   return {

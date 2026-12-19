@@ -18,7 +18,7 @@ export function greedProject() {
       intro: 'Your plate is full of peas. You want them all, as fast as you can, but there are Brussels sprouts hiding among them.',
       overview: 'Press on a pea and drag. A rectangle grows from where you pressed to your finger, in any direction, and takes every square it reaches into. Lift your finger to keep it. If you pull back and the rectangle would get smaller, it is kept as it was.',
       objective: 'Take as much of the plate as you can in one drag, as quickly as you can. A Brussels sprout in the rectangle ends the game. Later on come big peas (worth 8 squares), carrots (worth 9), giant sprouts and courgettes: a big one is taken once your rectangle covers more than 30% of it.',
-      scoring: 'Your level score is the share of the plate you took, times the share of the time you had left. Take the biggest rectangle there was for a bonus 10 points; do it three levels in a row for 30 more, six in a row for 60 more, and so on. The levels get bigger, with more sprouts, and some plates are turned or cross-shaped.',
+      scoring: 'Your level score is how close you came to the biggest rectangle there was, times the share of the time you had left. Take the biggest rectangle there was for a bonus 10 points; do it three levels in a row for 30 more, six in a row for 60 more, and so on. The levels get bigger, with more sprouts, and some plates are turned or cross-shaped.',
       endGame: 'The game ends when you take a sprout or run out of time. You keep the score you had before that level. Each game you finish starts one level further on.',
       turnRules: '',
       setup: '',
@@ -44,21 +44,21 @@ export function greedProject() {
       // Between 8 x 12 and 12 x 10 to start with; sometimes smaller, or an odd shape.
       levels: [
         L(8, 12, 3),
-        L(9, 10, 4),
-        L(10, 10, 5),
-        L(9, 12, 6),
-        L(12, 8, 5, { name: 'Long plate' }),
-        L(10, 12, 7, { vary: { size: 0.1, hue: 0, light: 0 } }),
-        L(11, 10, 8, { vary: { size: 0.15, hue: 0, light: 0 } }),
-        L(8, 9, 7, { name: 'Side plate', vary: { size: 0.15, hue: 10, light: 0 } }),
-        L(12, 10, 10, { vary: { size: 0.2, hue: 15, light: 4 } }),
-        L(12, 10, 12, { placement: 'even', vary: { size: 0.25, hue: 20, light: 6 } }),
+        L(9, 10, 3),
+        L(10, 10, 4),
+        L(9, 12, 4),
+        L(12, 8, 4, { name: 'Long plate' }),
+        L(10, 12, 5, { vary: { size: 0.1, hue: 0, light: 0 } }),
+        L(11, 10, 5, { vary: { size: 0.15, hue: 0, light: 0 } }),
+        L(8, 9, 4, { name: 'Side plate', vary: { size: 0.15, hue: 10, light: 0 } }),
+        L(12, 10, 6, { vary: { size: 0.2, hue: 15, light: 4 } }),
+        L(12, 10, 7, { placement: 'even', vary: { size: 0.25, hue: 20, light: 6 } }),
       ],
       // Slowly bigger boards (so smaller squares), a cell bigger or smaller
       // each way from level to level, and now and then a surprise size.
       endless: {
         enabled: true, growEvery: 3, colsStep: 1, rowsStep: 1, maxCols: 16, maxRows: 22,
-        addCount: 1, maxDensity: 0.2, varySizeStep: 0.02, maxVarySize: 0.4, varyHueStep: 2, maxVaryHue: 40,
+        addCount: 0.3, maxDensity: 0.12, varySizeStep: 0.02, maxVarySize: 0.4, varyHueStep: 2, maxVaryHue: 40,
         timeStepMs: 0, minTimeMs: 1500, surpriseEvery: 4, surprises: ['small', 'wide', 'tall'], jitter: 1,
       },
       // Every 4-6 levels a diagonal plate (a little smaller, as it takes more
@@ -74,10 +74,11 @@ export function greedProject() {
         { tile: 'courgette', from: 40, min: 0, max: 1, growEvery: 15 },
       ],
       portrait: true,
-      scoring: { formula: 'round(gridPct * timePct / 10)' },
+      // How close to the biggest rectangle there was x the share of time left.
+      scoring: { formula: 'round(bestPct * timePct / 10)' },
       bonus: { best: 10, streakEvery: 3, streakBonus: 10 },
       progression: { perGame: 1 },
-      highScores: { milestones: [250, 500, 1000, 2000] },
+      highScores: { milestones: [500, 1000, 2500, 5000] },
       look: { background: '#1d2a1f', board: '#f6f3e8', cell: '#ebe6d3', accent: '#ffcf4a', ink: '#f6f3e8' },
     },
   };

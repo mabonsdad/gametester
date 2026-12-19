@@ -97,6 +97,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     taken: round.taken?.length ? [...round.taken] : undefined,
     pieces: lv.board.pieces?.length || undefined,
     gridPct: round1(vars.gridPct),
+    bestPct: round1(vars.bestPct),
     timePct: round1(vars.timePct),
     efficiency: lv.best.count ? round1((100 * round.selected) / lv.best.count) : null,
     points,

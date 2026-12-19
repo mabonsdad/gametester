@@ -365,7 +365,10 @@ async function endLevel() {
     const tl = tally(stage, {
       title: t('Level {n} cleared!', { n: rec.n }),
       rows: [
-        { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
+        // (Scored on the share of the biggest rectangle, or of the whole board.)
+        /\bbestPct\b/.test(P().scoring.formula)
+          ? { label: t('{n} of a possible {best} squares', { n: rec.selected, best: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
+          : { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         { label: t('Time left'), value: rec.timePct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         ...(B ? [{ label: t('Points'), value: rec.points, prefix: '+' }] : []),
         ...(B?.best ? [{ label: t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),

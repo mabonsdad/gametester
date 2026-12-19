@@ -174,7 +174,7 @@ export async function renderPuzzleEditor(root, ctx) {
         f('Rows added', 'rowsStep', { min: 0, step: 1 }),
         f('Most columns', 'maxCols', { min: 2, step: 1 }),
         f('Most rows', 'maxRows', { min: 2, step: 1 }),
-        f('Extra specials per level', 'addCount', { min: 0, step: 1 }),
+        f('Extra specials per level', 'addCount', { min: 0, step: 0.1 }, '0.3 = one more every 3 or so levels (big tiles come from "Special levels & new tiles").'),
         f('Most specials (share of board)', 'maxDensity', { min: 0, max: 0.9, step: 0.01 }),
         f('Size variety added per level', 'varySizeStep', { min: 0, step: 0.01 }),
         f('Colour variety added per level (°)', 'varyHueStep', { min: 0, step: 1 }),

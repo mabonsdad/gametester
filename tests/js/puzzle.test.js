@@ -204,15 +204,17 @@ test('presses outside the board or on a hole do not start; moves are clamped to 
 });
 
 // ---------------------------------------------------------------- scoring and runs
-test('level points: the default is board % x time % / 10; formulas can change it', () => {
+test('level points: the default is % of the best x time % / 10; formulas can change it', () => {
   const vars = scoreVars({ board: B, puzzle: P, selected: 15, best: 20, timeLeftMs: 1500, timeLimitMs: 3000, level: 1 });
   assert.equal(vars.gridPct, 50);
   assert.equal(vars.timePct, 50);
   assert.equal(vars.bestPct, 75);
-  assert.equal(levelPoints(P, vars).points, 250);
+  assert.equal(levelPoints(P, vars).points, 375);
+  assert.equal(levelPoints({ scoring: { formula: 'round(gridPct * timePct / 10)' } }, vars).points, 250);
   assert.equal(levelPoints({ scoring: { formula: 'selected * 10 + level' } }, vars).points, 151);
+  assert.equal(scoreVars({ board: B, puzzle: P, selected: 25, best: 20, timeLeftMs: 0, timeLimitMs: 3000, level: 1 }).bestPct, 100, 'beating the solver counts as 100%');
   const bad = levelPoints({ scoring: { formula: 'nope * 2' } }, vars);
-  assert.equal(bad.points, 250);
+  assert.equal(bad.points, 375);
   assert.match(bad.error, /nope/);
   assert.equal(checkFormula('round(gridPct * timePct / 10)'), '');
   assert.match(checkFormula('gridPct *'), /end/);

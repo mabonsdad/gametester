@@ -18,7 +18,7 @@ A puzzle is data (`project.puzzle`) plus a few reusable parts:
 | Board | `puzzle/board.js` | A grid made from a level spec and a seed: shapes (`rect`, `corners`, `diamond`, `cross`, `hole`, or a text mask), placement rules for special tiles (`random`, `spaced`, `even`, `edges`, `centre`), big tiles (pieces covering several cells), per-icon size and colour variety, and a turn (`rotate`, e.g. 45 for a diagonal board). It also holds the solver `bestRect`. |
 | Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. |
 | Levels | `puzzle/model.js` | A list of levels, then **endless** rules that keep making harder ones: bigger boards, more special tiles, more variety, a size "wobble" from level to level, and a "surprise" every N levels (a smaller board or a stretched one). On top of those, **special levels** come every so many levels (Greed: a diagonal board every 4-6, a fat cross every 7-9) and **new tiles** are brought in from given levels. `levelSpec(puzzle, n)` always gives the same spec for the same n. |
-| Scoring | `puzzle/scoring.js` | A safe formula (the same `expr.js` language card games use). Default: `round(gridPct * timePct / 10)`, the share of the board taken times the share of the time left. |
+| Scoring | `puzzle/scoring.js` | A safe formula (the same `expr.js` language card games use). Default: `round(bestPct * timePct / 10)`, how close the player came to the biggest rectangle there was, times the share of the time left (`gridPct`, the share of the whole board, is there too). |
 | Run | `puzzle/run.js` | One sitting, level after level: pure state, so tests and tools can play whole games. It adds the bonuses and turns wide boards upright on tall screens. |
 | High scores | `puzzle/scores.js`, `backend/storage.py` | Three tables: highest score, highest level in one sitting, and quickest (in play time) to each milestone score. |
 | Analysis | `puzzle/analysis.js` | A difficulty curve from solving many boards per level, plus playtest insights from saved runs. |
@@ -61,7 +61,8 @@ random boards matched it.
 
 ### Greed's levels
 
-* Levels 1-10 are listed; after that boards grow by a column and a row every
+* Levels 1-10 are listed (3 sprouts rising to 7); after that sprouts are added
+  slowly (about one every 3 levels, never more than 12% of the plate) and boards grow by a column and a row every
   3 levels up to 16 × 22, a cell bigger or smaller each way from level to
   level. So squares get smaller as the game goes on, but not every level.
 * Every 4-6 levels a **diagonal** plate (turned 45°, and 80% of the size so
@@ -135,10 +136,10 @@ project.puzzle = {
   specials: [{ id: 'diagonal', label: 'Diagonal', every: [4, 6], from: 1, set: { rotate: 45, shape: '', size: 0.8 } }],
   introduce: [{ tile: 'carrot', from: 31, min: 0, max: 1, growEvery: 15 }],
   portrait: true,             // turn wide boards upright on tall screens
-  scoring: { formula: 'round(gridPct * timePct / 10)' },
+  scoring: { formula: 'round(bestPct * timePct / 10)' },
   bonus: { best: 10, streakEvery: 3, streakBonus: 10 },
   progression: { perGame: 1 },
-  highScores: { milestones: [250, 500, 1000, 2000] },
+  highScores: { milestones: [500, 1000, 2500, 5000] },
   look: { background, board, cell, accent, ink },
 }
 ```
