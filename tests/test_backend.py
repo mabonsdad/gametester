@@ -220,6 +220,58 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([e["score"] for e in scores(tok)], [14, 11, 9])
         self.assertEqual(self.call("GET", "/api/play/not-a-real-token-123/scores", auth=False)[0], 404)
 
+    def test_puzzle_high_scores(self):
+        self.login()
+        _, p, _ = self.call("POST", "/api/projects", {"name": "Greed", "kind": "puzzle", "cards": [], "puzzle": {"levels": [{"cols": 8, "rows": 12}]}})
+        pid = p["id"]
+        listed = next(x for x in self.call("GET", "/api/projects")[1] if x["id"] == pid)
+        self.assertEqual((listed["kind"], listed["levelCount"]), ("puzzle", 1))
+        storage = self.lf.app.storage
+        tok = storage.share_create(pid, "A")["token"]
+        scores = lambda t: self.call("GET", f"/api/play/{t}/puzzle-scores", auth=False)[1]["entries"]
+        entry = lambda sid, score, level=1, **kw: {"id": sid, "name": "Robin", "score": score, "level": level, "ms": 5000,
+                                                    "reach": {"250": 3000}, "end": "forbidden", "when": 1000, **kw}
+        run = {"levels": [{"n": 1, "passed": True, "path": [[0, 1, 1]] * 50, "points": 100}], "total": 100}
+        session = lambda sid, status, *scs: {"kind": "puzzle", "state": {"status": status}, "run": run, "scores": list(scs)}
+        # Unfinished: nothing recorded
+        self.call("PUT", f"/api/play/{tok}/sessions/v_r1", session("v_r1", "playing", entry("v_r1", 100)), auth=False)
+        self.assertEqual(scores(tok), [])
+        # Finished: recorded once, however often it is saved
+        for _ in range(2):
+            self.call("PUT", f"/api/play/{tok}/sessions/v_r1", session("v_r1", "ended", entry("v_r1", 100)), auth=False)
+        self.call("PUT", f"/api/play/{tok}/sessions/v_r2", session("v_r2", "ended",
+                  entry("v_r2", 300, level=4, name="A very long name that goes on and on", reach={"250": 2000, "bad": 1, "500": "x"})), auth=False)
+        # Not this run's id / not a number: ignored
+        self.call("PUT", f"/api/play/{tok}/sessions/v_r3", session("v_r3", "ended", entry("v_r1", 999)), auth=False)
+        self.call("PUT", f"/api/play/{tok}/sessions/v_r4", session("v_r4", "ended", entry("v_r4", "lots")), auth=False)
+        got = scores(tok)
+        self.assertEqual([(e["id"], e["score"], e["level"]) for e in got], [("v_r2", 300, 4), ("v_r1", 100, 1)])
+        self.assertEqual(len(got[0]["name"]), 24)
+        self.assertEqual(got[0]["reach"], {"250": 2000})
+        # Puzzle runs stay off the card game table, and the test bench has its own
+        self.assertEqual(self.call("GET", f"/api/play/{tok}/scores", auth=False)[1]["entries"], [])
+        self.assertEqual(self.call("GET", f"/api/projects/{pid}/puzzle-scores")[1]["entries"], [])
+        self.call("PUT", f"/api/projects/{pid}/sessions/v_t1", session("v_t1", "ended", entry("v_t1", 50)))
+        self.assertEqual([e["id"] for e in self.call("GET", f"/api/projects/{pid}/puzzle-scores")[1]["entries"]], ["v_t1"])
+        self.assertEqual(self.call("GET", f"/api/projects/{pid}/puzzle-scores", auth=False)[0], 401)
+        self.assertEqual(self.call("GET", "/api/play/not-a-real-token-123/puzzle-scores", auth=False)[0], 404)
+        # The session list carries each run without its pointer paths
+        runs = [x for x in self.call("GET", f"/api/projects/{pid}/sessions")[1] if x["id"] == "v_r1"]
+        self.assertEqual(runs[0]["kind"], "puzzle")
+        self.assertNotIn("path", runs[0]["run"]["levels"][0])
+        self.assertIn("path", self.call("GET", f"/api/projects/{pid}/sessions/v_r1")[1]["run"]["levels"][0])
+
+    def test_puzzle_scores_keep_every_table(self):
+        storage = self.lf.app.storage
+        rows = [{"id": f"s{i}", "score": 1000 + i, "level": 1, "reach": {}, "when": i} for i in range(30)]
+        rows.append({"id": "quick", "score": 1, "level": 1, "reach": {"250": 10}, "when": 99})
+        rows.append({"id": "deep", "score": 2, "level": 50, "reach": {}, "when": 98})
+        kept = {e["id"] for e in storage.puzzle_keep(rows, keep=5)}
+        self.assertIn("quick", kept)
+        self.assertIn("deep", kept)
+        self.assertIn("s29", kept)
+        self.assertNotIn("s0", kept)
+
     def test_share_ai_turn_limit(self):
         self.login()
         _, p, _ = self.call("POST", "/api/projects", {"name": "G", "cards": []})

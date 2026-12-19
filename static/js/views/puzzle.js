@@ -1,0 +1,395 @@
+// Test bench views for puzzle projects:
+//   renderPuzzleEditor  #/p/<id>/levels  the puzzle as data: mechanic, timing,
+//                       tiles, levels, endless levels, scoring and look, with
+//                       a live board preview and a difficulty curve
+//   renderPuzzleTests   #/p/<id>/tests   how real players got on: a level
+//                       funnel, replays of every level, high scores, share links
+import * as api from '../api.js';
+import { confirmDialog, debounce, field, fmtTime, h, modal, toast } from '../ui.js';
+import { blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf } from '../puzzle/model.js';
+import { MECHANICS, mechanicOf } from '../puzzle/mechanics/index.js';
+import { PLACEMENTS, SHAPES, bestRect, createBoard } from '../puzzle/board.js';
+import { ICONS, iconFor, s } from '../puzzle/icons.js';
+import { boardView } from '../puzzle/render.js';
+import { SCORE_VARS, checkFormula, levelPoints, scoreVars } from '../puzzle/scoring.js';
+import { analyseLevels, playtestInsights } from '../puzzle/analysis.js';
+import { scoreTables } from '../puzzle/scores.js';
+import { scoreTabs } from '../widgets/scoretable.js';
+import { fmtDuration } from '../widgets/loop.js';
+import { randomSeed } from '../puzzle/rng.js';
+import { sharePanel } from './share.js';
+
+const pct = (x) => `${Math.round(x)}%`;
+const secs = (ms) => (ms == null ? '' : `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s`);
+// The puzzle as the game will read it (inputs may hold half-typed values).
+const clean = (project) => normalizePuzzle(JSON.parse(JSON.stringify(project.puzzle)));
+
+function tileIcon(tile, size = 26) {
+  return s('svg', { viewBox: '-0.5 -0.5 1 1', width: size, height: size, class: 'pz-ed-icon' }, iconFor(tile, { r: tile.size / 2 }));
+}
+
+// ================================================================ editor
+export async function renderPuzzleEditor(root, ctx) {
+  const project = ctx.project;
+  const preview = { level: 1, seed: 12345, best: true };
+  const left = h('div', { class: 'pz-ed-forms' });
+  const right = h('div', { class: 'pz-ed-side' });
+  root.append(h('div', { class: 'page wide' },
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', {}, 'Puzzle & levels'),
+        h('p', { class: 'muted' }, 'The game as data: its core mechanic, tiles, levels and scoring. The preview and difficulty curve update as you edit.')),
+      h('div', { class: 'row gap' },
+        h('a', { class: 'btn primary', href: `puzzle.html#p=${project.id}`, target: '_blank', rel: 'noopener' }, 'Play ↗'))),
+    h('div', { class: 'pz-ed' }, left, right)));
+
+  const P = () => project.puzzle;
+  const changed = () => { ctx.changed(); refreshSide(); };
+  // Structural changes (tiles, levels added/removed): tidy the data and redraw the forms.
+  const rebuild = () => { project.puzzle = normalizePuzzle(project.puzzle); ctx.changed(); drawForms(); refreshSide(); };
+
+  const text = (obj, key, attrs = {}) => h('input', { type: 'text', value: obj[key] ?? '', ...attrs, oninput: (e) => { obj[key] = e.target.value; changed(); } });
+  const area = (obj, key, rows = 2) => h('textarea', { rows, value: obj[key] ?? '', oninput: (e) => { obj[key] = e.target.value; changed(); } });
+  const number = (obj, key, { scale = 1, blank, cls = 'narrow', ...attrs } = {}) => h('input', {
+    type: 'number', class: cls, value: obj[key] == null ? '' : Math.round((obj[key] / scale) * 1000) / 1000, ...attrs,
+    oninput: (e) => { obj[key] = e.target.value === '' ? (blank === undefined ? 0 : blank) : Number(e.target.value) * scale; changed(); },
+  });
+  const select = (obj, key, choices, onChange = changed) => h('select', { onchange: (e) => { obj[key] = e.target.value; onChange(); } },
+    Object.entries(choices).map(([v, label]) => h('option', { value: v, selected: String(obj[key]) === v }, typeof label === 'string' ? label : label.label)));
+  const check = (obj, key, label) => h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: (e) => { obj[key] = e.target.checked; changed(); } }), ` ${label}`);
+
+  function drawForms() {
+    left.replaceChildren(gamePanel(), mechanicPanel(), tilesPanel(), levelsPanel(), endlessPanel(), scoringPanel());
+  }
+
+  function gamePanel() {
+    const R = project.rules;
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Game'),
+      h('div', { class: 'grid-2' }, field('Name', text(project, 'name')), field('Description', text(project, 'description'))),
+      field('Intro (shown first)', area(R, 'intro')),
+      field('How to play', area(R, 'overview', 3)),
+      h('div', { class: 'grid-2' }, field('Aim', area(R, 'objective')), field('Scoring', area(R, 'scoring'))),
+      field('The end', area(R, 'endGame')));
+  }
+
+  function mechanicPanel() {
+    const pz = P();
+    const m = mechanicOf(pz);
+    const opts = pz.mechanicOptions;
+    const summary = h('p', { class: 'muted small' }, m.describe({ ...opts }));
+    const optField = ([k, o]) => {
+      const set = (v) => { opts[k] = v; summary.textContent = m.describe({ ...opts }); changed(); };
+      if (o.type === 'bool') return h('label', { class: 'inline', title: o.hint || '' }, h('input', { type: 'checkbox', checked: !!opts[k], onchange: (e) => set(e.target.checked) }), ` ${o.label}`);
+      if (o.type === 'select') return field(o.label, h('select', { onchange: (e) => set(e.target.value) }, Object.entries(o.choices).map(([v, l]) => h('option', { value: v, selected: opts[k] === v }, l))), o.hint);
+      return field(o.label, h('input', { type: 'number', class: 'narrow', min: o.min, max: o.max, step: o.step, value: opts[k], oninput: (e) => set(Number(e.target.value)) }), o.hint);
+    };
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Mechanic & timing'),
+      field('Core mechanic', select(pz, 'mechanic', Object.fromEntries(Object.values(MECHANICS).map((x) => [x.id, x.label])), rebuild)),
+      h('div', { class: 'grid-2' }, Object.entries(m.options || {}).map(optField)),
+      summary,
+      h('div', { class: 'grid-3' },
+        field('Countdown before each level (s)', number(pz.timing, 'countdownMs', { scale: 1000, step: 0.5, min: 0 })),
+        field('Time limit (s)', number(pz.timing, 'timeLimitMs', { scale: 1000, step: 0.5, min: 0.5 }), 'Levels can set their own.'),
+        field('Boards', select(pz, 'seeds', SEED_MODES))),
+      pz.seeds !== 'random' ? field('Board seed', number(pz, 'seed', { step: 1 }), 'Change it for a new set of boards.') : null);
+  }
+
+  function tilesPanel() {
+    const pz = P();
+    const rows = pz.tiles.map((tile, i) => h('tr', {},
+      h('td', {}, tileIcon(tile)),
+      h('td', {}, h('input', { type: 'text', value: tile.id, class: 'narrow', title: 'An id used in levels (letters and numbers)', onchange: (e) => {
+        const id = e.target.value.trim().replace(/[^\w-]/g, '') || tile.id;
+        for (const l of pz.levels) if (l.counts[tile.id] != null) { l.counts[id] = l.counts[tile.id]; delete l.counts[tile.id]; }
+        if (pz.fill === tile.id) pz.fill = id;
+        tile.id = id;
+        rebuild();
+      } })),
+      h('td', {}, text(tile, 'name')),
+      h('td', {}, select(tile, 'role', ROLES, rebuild)),
+      h('td', {}, select(tile, 'icon', Object.fromEntries(Object.entries(ICONS).map(([k, v]) => [k, v.label])), rebuild),
+        tile.icon === 'emoji' ? h('input', { type: 'text', class: 'narrow', value: tile.emoji, placeholder: '🍓', oninput: (e) => { tile.emoji = e.target.value; changed(); } }) : null),
+      h('td', {}, h('input', { type: 'color', value: tile.color, oninput: (e) => { tile.color = e.target.value; changed(); }, onchange: rebuild })),
+      h('td', {}, number(tile, 'size', { step: 0.02, min: 0.2, max: 1 })),
+      h('td', {}, pz.tiles.length > 1 ? h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { pz.tiles.splice(i, 1); rebuild(); } }, '✕') : null)));
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Tiles'),
+      h('p', { class: 'muted small' }, 'The icons on the board. Every cell starts as the fill tile; each level scatters the others over it.'),
+      h('table', { class: 'edit-table' }, h('thead', {}, h('tr', {}, ['', 'Id', 'Name', 'Role', 'Icon', 'Colour', 'Size (of a cell)', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)),
+      h('div', { class: 'row gap wrap' },
+        field('Fill tile', select(pz, 'fill', Object.fromEntries(pz.tiles.map((x) => [x.id, x.name])), rebuild)),
+        h('button', { class: 'btn small', onclick: () => { pz.tiles.push({ id: `t${pz.tiles.length + 1}`, name: 'New tile', role: 'forbidden', icon: 'dot', color: '#c0504d', size: 0.6 }); rebuild(); } }, '+ Add tile')));
+  }
+
+  function levelsPanel() {
+    const pz = P();
+    const specials = pz.tiles.filter((x) => x.id !== pz.fill);
+    const move = (i, d) => { const [l] = pz.levels.splice(i, 1); pz.levels.splice(i + d, 0, l); rebuild(); };
+    const rows = pz.levels.map((l, i) => h('tr', { class: preview.level === i + 1 ? 'pz-ed-current' : '' },
+      h('td', {}, h('button', { class: 'btn small', title: 'Preview this level', onclick: () => { preview.level = i + 1; drawForms(); refreshSide(); } }, String(i + 1))),
+      h('td', {}, text(l, 'name', { class: 'pz-ed-name', placeholder: '(optional)' })),
+      h('td', { class: 'nowrap' }, number(l, 'cols', { min: 2, max: 60, cls: 'tiny' }), ' × ', number(l, 'rows', { min: 2, max: 60, cls: 'tiny' })),
+      h('td', {}, select(l, 'shape', Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.label])))),
+      specials.map((tile) => h('td', {}, h('input', {
+        type: 'text', class: 'tiny', value: l.counts[tile.id] ?? 0, title: 'How many, or a share of the board such as 8%',
+        oninput: (e) => { const v = e.target.value.trim(); l.counts[tile.id] = /%$/.test(v) ? v : Math.max(0, parseInt(v, 10) || 0); changed(); },
+      }))),
+      h('td', {}, select(l, 'placement', Object.fromEntries(Object.entries(PLACEMENTS).map(([k, v]) => [k, v.label.split(':')[0]])))),
+      h('td', { class: 'nowrap', title: 'Icon size varies by up to this much (0.2 = ±20%)' }, number(l.vary, 'size', { step: 0.05, min: 0, max: 0.8, cls: 'tiny' })),
+      h('td', { class: 'nowrap', title: 'Icon colour varies by up to this many degrees round the colour wheel' }, number(l.vary, 'hue', { step: 5, min: 0, max: 180, cls: 'tiny' })),
+      h('td', {}, number(l, 'timeLimitMs', { scale: 1000, step: 0.5, min: 0.3, blank: null, cls: 'tiny', placeholder: secs(pz.timing.timeLimitMs).replace(' s', '') })),
+      h('td', { class: 'nowrap' },
+        h('button', { class: 'icon-btn', title: 'Move up', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+        h('button', { class: 'icon-btn', title: 'Move down', disabled: i === pz.levels.length - 1, onclick: () => move(i, 1) }, '↓'),
+        h('button', { class: 'icon-btn', title: 'Duplicate', onclick: () => { pz.levels.splice(i + 1, 0, normalizeLevel(JSON.parse(JSON.stringify(l)), pz)); rebuild(); } }, '⧉'),
+        pz.levels.length > 1 ? h('button', { class: 'icon-btn', title: 'Delete', onclick: () => { pz.levels.splice(i, 1); preview.level = Math.min(preview.level, pz.levels.length); rebuild(); } }, '✕') : null)));
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Levels'),
+      h('p', { class: 'muted small' }, 'Played in order; after the last one the endless rules below take over. Counts can be a number or a share of the board (8%).'),
+      h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-levels' },
+        h('thead', {}, h('tr', {}, ['#', 'Name', 'Columns × rows', 'Shape', ...specials.map((x) => x.name), 'Placement', 'Size ±', 'Colour ±°', 'Time (s)', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, rows))),
+      h('button', { class: 'btn small', onclick: () => { pz.levels.push(blankLevel(pz)); rebuild(); } }, '+ Add level'));
+  }
+
+  function endlessPanel() {
+    const E = P().endless;
+    const f = (label, key, attrs = {}, hint) => field(label, number(E, key, attrs), hint);
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'After the last level'),
+      check(E, 'enabled', 'Carry on with made-up levels (otherwise the game ends after the last level)'),
+      h('div', { class: 'grid-3 pz-ed-endless' },
+        f('Grow every N levels', 'growEvery', { min: 1, step: 1 }),
+        f('Columns added', 'colsStep', { min: 0, step: 1 }),
+        f('Rows added', 'rowsStep', { min: 0, step: 1 }),
+        f('Most columns', 'maxCols', { min: 2, step: 1 }),
+        f('Most rows', 'maxRows', { min: 2, step: 1 }),
+        f('Extra specials per level', 'addCount', { min: 0, step: 1 }),
+        f('Most specials (share of board)', 'maxDensity', { min: 0, max: 0.9, step: 0.01 }),
+        f('Size variety added per level', 'varySizeStep', { min: 0, step: 0.01 }),
+        f('Colour variety added per level (°)', 'varyHueStep', { min: 0, step: 1 }),
+        f('Less time per level (s)', 'timeStepMs', { scale: 1000, min: 0, step: 0.1 }),
+        f('Shortest time (s)', 'minTimeMs', { scale: 1000, min: 0.3, step: 0.1 }),
+        f('Surprise every N levels', 'surpriseEvery', { min: 0, step: 1 }, 'A smaller board, a stretched one or another shape (0 = never).')));
+  }
+
+  function scoringPanel() {
+    const pz = P();
+    const err = h('div', { class: 'formula-err' }, checkFormula(pz.scoring.formula));
+    const L = pz.look;
+    const colour = (key, label) => field(label, h('input', { type: 'color', value: L[key], oninput: (e) => { L[key] = e.target.value; changed(); } }));
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Scoring & high scores'),
+      field('Level score formula', h('input', { type: 'text', class: 'formula', value: pz.scoring.formula, oninput: (e) => { pz.scoring.formula = e.target.value; err.textContent = checkFormula(e.target.value); changed(); } })),
+      err,
+      h('details', {}, h('summary', { class: 'small' }, 'Names a formula can use'),
+        h('ul', { class: 'small muted' }, Object.entries(SCORE_VARS).map(([k, v]) => h('li', {}, h('code', {}, k), ` ${v}`)),
+          h('li', {}, 'Functions: ', h('code', {}, 'round, floor, ceil, min, max, abs')))),
+      field('"Quickest to" milestones', h('input', { type: 'text', value: pz.highScores.milestones.join(', '), oninput: (e) => { pz.highScores.milestones = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n > 0); changed(); } }),
+        'A high score table for each: the least play time (from "Go" to the rectangle being fixed, added up over the levels) to reach that total.'),
+      h('h3', {}, 'Look'),
+      h('div', { class: 'row gap wrap' }, colour('background', 'Background'), colour('board', 'Board'), colour('cell', 'Cells'), colour('accent', 'Accent'), colour('ink', 'Text')));
+  }
+
+  // ---------------------------------------------------------------- the preview
+  const previewBox = h('div', { class: 'pz-ed-preview' });
+  const stats = h('div', { class: 'small' });
+  const levelPick = h('select', { onchange: (e) => { preview.level = Number(e.target.value); drawForms(); refreshSide(); } });
+  const seedIn = h('input', { type: 'number', class: 'narrow', value: preview.seed, oninput: (e) => { preview.seed = Number(e.target.value) >>> 0; drawPreview(); } });
+  const playLink = h('a', { class: 'btn small', target: '_blank', rel: 'noopener' }, 'Play this board ↗');
+  const curve = h('div', {});
+  right.append(
+    h('section', { class: 'panel pz-ed-sticky' },
+      h('h2', {}, 'Preview'),
+      h('div', { class: 'row gap wrap' },
+        field('Level', levelPick),
+        field('Seed', h('span', { class: 'row gap' }, seedIn, h('button', { class: 'btn small', title: 'Another board', onclick: () => { preview.seed = randomSeed() % 100000; seedIn.value = preview.seed; drawPreview(); } }, '🎲'))),
+        h('label', { class: 'inline small' }, h('input', { type: 'checkbox', checked: preview.best, onchange: (e) => { preview.best = e.target.checked; drawPreview(); } }), ' Show the best rectangle')),
+      previewBox, stats, h('div', { class: 'row gap' }, playLink)),
+    h('section', { class: 'panel' },
+      h('h2', {}, 'Difficulty curve'),
+      h('p', { class: 'muted small' }, 'Each level solved on 40 random boards: the most of the board one rectangle could take without a forbidden tile, and the score for taking it with half the time left ("par").'),
+      curve));
+
+  function drawPreview() {
+    const pz = clean(project);
+    const spec = levelSpec(pz, preview.level);
+    if (!spec) { previewBox.replaceChildren(h('p', { class: 'muted' }, 'No such level.')); return; }
+    // The board a game with this seed gets at this level (see levelSeed).
+    const board = createBoard(pz, spec, levelSeed(preview.seed, preview.level));
+    const view = boardView(board, pz, { className: 'pz-ed-board' });
+    const b = bestRect(board, pz);
+    if (preview.best && b.count) view.mark(b, 'pz-best-ed');
+    previewBox.replaceChildren(view.el);
+    view.fit(previewBox.clientWidth || 360, 380);
+    const limit = timeLimitOf(pz, spec);
+    const vars = scoreVars({ board, puzzle: pz, selected: b.count, best: b.count, timeLeftMs: limit / 2, timeLimitMs: limit, level: preview.level });
+    const counts = Object.entries(board.counts).map(([id, n]) => `${n} ${pz.tiles.find((x) => x.id === id)?.name || id}`).join(', ');
+    stats.replaceChildren(
+      h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
+      h('p', { class: 'muted' }, counts),
+      h('p', {}, `Best rectangle: ${b.count} target tiles = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points.`));
+    playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
+    playLink.title = 'A test run from this level with this seed: this board first, then the levels after it.';
+  }
+
+  function drawCurve() {
+    const pz = clean(project);
+    const rows = analyseLevels(pz, { seeds: 40, to: pz.levels.length + (pz.endless.enabled ? 6 : 0) });
+    const maxPct = Math.max(1, ...rows.map((r) => r.bestPct.mean));
+    curve.replaceChildren(h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-curve' },
+      h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Best (mean)', 'Worst 10%', 'Par', 'Time'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, rows.map((r) => h('tr', { class: `${r.spec.generated ? 'pz-gen' : ''} ${r.n === preview.level ? 'pz-ed-current' : ''}`, onclick: () => { preview.level = r.n; drawForms(); refreshSide(); } },
+        h('td', {}, String(r.n), r.spec.generated ? h('span', { class: 'muted' }, ' ∞') : null),
+        h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}`),
+        h('td', {}, Object.entries(r.counts).filter(([id]) => id !== pz.fill).map(([, n]) => n).join(' + ')),
+        h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${(r.bestPct.mean / maxPct) * 100}%` } }), h('span', {}, pct(r.bestPct.mean))),
+        h('td', {}, pct(r.bestPct.p10)),
+        h('td', {}, String(r.par)),
+        h('td', {}, secs(r.timeLimitMs))))))));
+  }
+
+  function refreshLevelPick() {
+    const pz = P();
+    const extra = pz.endless.enabled ? 10 : 0;
+    levelPick.replaceChildren(...Array.from({ length: pz.levels.length + extra }, (_, i) => h('option', { value: i + 1, selected: preview.level === i + 1 }, `${i + 1}${i >= pz.levels.length ? ' (endless)' : ''}`)));
+  }
+
+  const slowSide = debounce(() => drawCurve(), 500);
+  function refreshSide() {
+    refreshLevelPick();
+    drawPreview();
+    slowSide();
+  }
+
+  drawForms();
+  refreshSide();
+  drawCurve();
+  const onResize = debounce(drawPreview, 150);
+  addEventListener('resize', onResize);
+  return () => removeEventListener('resize', onResize);
+}
+
+// ================================================================ playtests
+export async function renderPuzzleTests(root, ctx) {
+  const project = ctx.project;
+  const pz = normalizePuzzle(project.puzzle);
+  let includeTests = false;
+  const body = h('div', {});
+  root.append(h('div', { class: 'page wide' },
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', {}, 'Playtests'),
+        h('p', { class: 'muted' }, 'Every run played in the player view is saved here: how far players got, where they lost, and how close they came to the best possible rectangle.')),
+      h('div', { class: 'row gap' },
+        h('button', { class: 'btn', onclick: () => load() }, 'Refresh'),
+        h('a', { class: 'btn primary', href: `puzzle.html#p=${project.id}`, target: '_blank', rel: 'noopener' }, 'Play ↗'))),
+    body));
+
+  let sessions = [];
+  let scores = [];
+  async function load() {
+    body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
+    try {
+      sessions = (await api.listSessions(project.id)).filter((x) => x.kind === 'puzzle' && x.run);
+    } catch (e) { body.replaceChildren(h('p', { class: 'warn-box' }, e.message)); return; }
+    try { scores = (await api.puzzleScores(project.id)).entries || []; } catch { scores = []; }
+    draw();
+  }
+
+  function draw() {
+    const I = playtestInsights(sessions, { includeTests });
+    const ends = Object.entries(I.ends).map(([k, n]) => `${n} ${END_TEXT[k] || k}`).join(' · ');
+    body.replaceChildren(
+      h('section', { class: 'panel' },
+        h('h2', {}, 'Summary'),
+        h('label', { class: 'inline small' }, h('input', { type: 'checkbox', checked: includeTests, onchange: (e) => { includeTests = e.target.checked; draw(); } }), ' Include test runs (started part way or with a fixed seed)'),
+        I.runs ? h('div', { class: 'pz-stats' },
+          stat('Runs', I.runs), stat('Players', I.players), stat('Levels cleared (median)', I.levelsCleared),
+          stat('Score (median)', I.medianScore), stat('Best score', I.bestScore)) : h('p', { class: 'muted' }, 'No runs yet. Play the game (or share a link) and come back.'),
+        ends ? h('p', { class: 'muted small' }, `How runs ended: ${ends}`) : null),
+      I.levels.length ? h('section', { class: 'panel' },
+        h('h2', {}, 'Level by level'),
+        h('p', { class: 'muted small' }, '"Of best" compares each cleared selection with the biggest rectangle that board allowed. Reaction is the time from "Go" to pressing; time used runs from "Go" to the rectangle being fixed.'),
+        h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-funnel' },
+          h('thead', {}, h('tr', {}, ['Level', 'Played', 'Cleared', 'Lost to', 'Fixed by', 'Board taken', 'Of best', 'Time left', 'Points', 'Reaction', 'Time used'].map((x) => h('th', {}, x)))),
+          h('tbody', {}, I.levels.map((l) => h('tr', {},
+            h('td', {}, String(l.n)),
+            h('td', {}, String(l.played)),
+            h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${l.clearRate}%` } }), h('span', {}, `${l.cleared} (${pct(l.clearRate)})`)),
+            h('td', { class: 'small' }, Object.entries(l.fails).map(([k, n]) => `${n} ${END_TEXT[k] || k}`).join(', ')),
+            h('td', { class: 'small' }, Object.entries(l.locks).map(([k, n]) => `${n} ${LOCK_TEXT[k] || k}`).join(', ')),
+            h('td', {}, l.cleared ? pct(l.gridPct) : ''),
+            h('td', {}, l.cleared ? pct(l.efficiency) : ''),
+            h('td', {}, l.cleared ? pct(l.timePct) : ''),
+            h('td', {}, l.cleared ? String(Math.round(l.points)) : ''),
+            h('td', {}, l.reactionMs ? secs(Math.round(l.reactionMs / 100) * 100) : ''),
+            h('td', {}, secs(Math.round(l.usedMs / 100) * 100)))))))) : null,
+      scoresPanel(),
+      sessionsPanel(),
+      sharePanel(project, { page: 'puzzle.html', opponents: false, about: 'A share link opens this puzzle in the player view with no password. Each link has its own high score tables, and every run played through it is saved here.' }));
+  }
+
+  const stat = (label, value) => h('div', { class: 'pz-stat' }, h('b', {}, String(value)), h('span', { class: 'muted small' }, label));
+
+  function scoresPanel() {
+    const T = scoreTables(scores, pz.highScores.milestones);
+    const cols = [{ label: 'Name', value: (r) => r.name }, { label: 'Score', value: (r) => r.score, cls: 'num' }, { label: 'Level', value: (r) => r.level, cls: 'num' }, { label: 'When', value: (r) => fmtTime(r.when) }];
+    return h('section', { class: 'panel pz-ed-scores' },
+      h('h2', {}, 'High scores (test bench)'),
+      h('p', { class: 'muted small' }, 'Runs played from the test bench. Each share link keeps its own tables.'),
+      scoreTabs({
+        limit: 20,
+        tabs: [
+          { id: 'score', label: 'Top scores', rows: T.score, columns: cols },
+          { id: 'level', label: 'Highest level', rows: T.level, columns: cols },
+          ...T.fastest.map((f) => ({ id: `f${f.milestone}`, label: `Quickest to ${f.milestone}`, rows: f.rows, columns: [cols[0], { label: 'Time', value: (r) => fmtDuration(r.reach[f.milestone]), cls: 'num' }, cols[3]] })),
+        ],
+      }).el);
+  }
+
+  function sessionsPanel() {
+    const list = sessions.filter((x) => includeTests || !x.run.test).slice(0, 60);
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Runs'),
+      list.length ? h('ul', { class: 'session-list' }, list.map((x) => {
+        const r = x.run;
+        const cleared = (r.levels || []).filter((l) => l.passed).length;
+        return h('li', {},
+          h('div', {},
+            h('strong', {}, r.name || '(no name)'), r.test ? h('span', { class: 'badge' }, 'test') : null,
+            h('div', { class: 'muted small' }, `${r.total} points · ${cleared} level${cleared === 1 ? '' : 's'} cleared · ${END_TEXT[r.end] || (r.status === 'playing' ? 'unfinished' : r.end || '')} · play time ${fmtDuration(r.playMs)} · ${x.source?.via ? `via ${x.source.via} · ` : ''}${fmtTime(x.updated)}`)),
+          h('div', { class: 'row gap' },
+            h('button', { class: 'btn small primary', onclick: () => replay(x) }, 'Replay'),
+            h('button', { class: 'btn small danger', onclick: async () => { if (await confirmDialog('Delete run', `Delete ${r.name || 'this'}'s run?`, 'Delete')) { await api.deleteSession(project.id, x.id); load(); } } }, 'Delete')));
+      })) : h('p', { class: 'muted' }, 'No runs yet.'));
+  }
+
+  // Every level of a run, as it was played: the board (made again from its
+  // seed), the player's rectangle and path, and the best rectangle (dashed).
+  async function replay(x) {
+    let run = x.run;
+    try { run = (await api.getSession(project.id, x.id)).run || run; } catch { /* the summary has all but the paths */ }
+    const cards = (run.levels || []).map((l) => {
+      const spec = l.spec || levelSpec(pz, l.n);
+      const board = createBoard(pz, spec, l.seed);
+      const view = boardView(board, pz, { className: 'pz-replay-board' });
+      if (l.bestRect) view.mark(l.bestRect, 'pz-best-ed');
+      if (l.rect) view.select(l.rect, l.passed ? 'locked' : 'failed');
+      if (l.hits?.length) view.hits(l.hits.map((i) => board.cells[i]));
+      if (l.path) view.trace(l.path);
+      view.fit(260, 260);
+      return h('figure', { class: 'pz-replay' }, view.el,
+        h('figcaption', { class: 'small' },
+          h('b', {}, `Level ${l.n}`), ` · ${l.cols}×${l.rows} · `,
+          l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
+          h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
+    });
+    modal(`${run.name || 'Run'}: ${run.total} points`, h('div', { class: 'pz-replays' }, cards.length ? cards : h('p', { class: 'muted' }, 'No levels played.')), undefined, { wide: true });
+  }
+
+  await load();
+}
+
+const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
+const LOCK_TEXT = { lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };

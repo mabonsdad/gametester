@@ -41,6 +41,9 @@ put data under the public site bucket: it is world-readable.
   changing player text, add the Welsh to `locales/cy.js`;
   `node tools/i18n_check.mjs cy` lists what is missing. Check layouts with `#lang=en-XA`.
 * Run `python3 server.py` and drive it with Playwright (Chromium is preinstalled)
+* Puzzle difficulty curve (exact solver over many boards per level):
+  `node tools/puzzle_balance.mjs [exported.puzzle.json] --seeds 500`.
+  Puzzles are described in docs/PUZZLES.md; the player is `puzzle.html`.
 * Weirdwolves spirit balance (bot games, win rate per spirit):
   `node tools/spirit_balance.mjs 100 1 --json a.json` (run a few copies with
   different seeds in parallel, then `--merge a.json b.json ...`)

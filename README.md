@@ -60,6 +60,15 @@ with any mix of human and AI players.
   fields (`automation.shedding.stackDraws = "any"`). They are edited under
   Rules & setup.
 
+* **Puzzle games**: quick multi-level grid puzzles, built from data: a
+  core mechanic, tiles, levels (then endless harder ones) and a scoring
+  formula. The editor has a live board preview with the best possible move
+  and a difficulty curve. Playtests show a level-by-level funnel and replays.
+  Players get a timer, a countdown and a score tally, with high scores for
+  the top score, the highest level and the quickest time to each milestone.
+  The sample is **Greed**: sweep up the peas in one drag, but never a
+  Brussels sprout. See [docs/PUZZLES.md](docs/PUZZLES.md).
+
 See [docs/PLAN.md](docs/PLAN.md) for the design, the data model, the
 playtesting research and the roadmap.
 

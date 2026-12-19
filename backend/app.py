@@ -119,11 +119,23 @@ def session_get(req, pid, sid):
     return json_response(storage.get_session(pid, sid))
 
 
+def _finished_puzzle(session):
+    return session.get("kind") == "puzzle" and (session.get("state") or {}).get("status") == "ended" and isinstance(session.get("scores"), list)
+
+
 def session_save(req, pid, sid=None):
     session = req.json()
     if sid:
         session["id"] = sid
-    return json_response(storage.save_session(pid, session))
+    out = storage.save_session(pid, session)
+    # A finished puzzle run from the test bench: on the project's own high scores.
+    if _finished_puzzle(session):
+        storage.puzzle_scores_add(storage.puzzle_scores_key(pid=pid), out["id"], session["scores"])
+    return json_response(out)
+
+
+def puzzle_scores(req, pid):
+    return json_response(storage.puzzle_scores_get(storage.puzzle_scores_key(pid=pid)))
 
 
 def session_delete(req, pid, sid):
@@ -220,9 +232,15 @@ def play_session_save(req, token, sid):
     session["source"] = {**(session.get("source") or {}), "kind": "share", "token": token, "via": rec.get("label")}
     out = storage.save_session(rec["projectId"], session)
     # A finished game: its players' scores go on the link's high score table.
-    if (session.get("state") or {}).get("status") == "ended" and isinstance(session.get("scores"), list):
+    if _finished_puzzle(session):
+        storage.puzzle_scores_add(storage.puzzle_scores_key(token=token), sid, session["scores"])
+    elif (session.get("state") or {}).get("status") == "ended" and isinstance(session.get("scores"), list):
         storage.scores_add(token, sid, session["scores"])
     return json_response(out)
+
+
+def play_puzzle_scores(req, token):
+    return json_response(storage.puzzle_scores_get(storage.puzzle_scores_key(token=token)))
 
 
 def play_scores(req, token):
@@ -284,6 +302,7 @@ ROUTES = [
     ("GET", rf"/api/projects/{ID}/sessions/{ID}", session_get, True),
     ("PUT", rf"/api/projects/{ID}/sessions/{ID}", session_save, True),
     ("DELETE", rf"/api/projects/{ID}/sessions/{ID}", session_delete, True),
+    ("GET", rf"/api/projects/{ID}/puzzle-scores", puzzle_scores, True),
     ("GET", r"/api/ai/jobs", jobs_list, True),
     ("POST", r"/api/ai/jobs", jobs_create, True),
     ("GET", rf"/api/ai/jobs/{ID}", job_get, True),
@@ -297,6 +316,7 @@ ROUTES = [
     ("GET", rf"/api/play/{ID}", play_project, False),
     ("PUT", rf"/api/play/{ID}/sessions/{ID}", play_session_save, False),
     ("GET", rf"/api/play/{ID}/scores", play_scores, False),
+    ("GET", rf"/api/play/{ID}/puzzle-scores", play_puzzle_scores, False),
     ("POST", rf"/api/play/{ID}/ai/jobs", play_job_create, False),
     ("GET", rf"/api/play/{ID}/ai/jobs/{ID}", play_job_get, False),
     ("DELETE", rf"/api/play/{ID}/ai/jobs/{ID}", play_job_cancel, False),

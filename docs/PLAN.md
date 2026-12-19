@@ -302,6 +302,17 @@ insights (score chart, lead changes, AI feelings, notes).
     engine can apply.
   * Replay viewer: scrub through a saved session's log.
 
+**Puzzle games (alongside the card games)**
+Done: projects with `kind: "puzzle"` (docs/PUZZLES.md). Mechanics are pure
+state machines (rectangle sweep first). Boards come from seeded level specs,
+with shapes, placement rules and icon variety, plus endless level rules.
+Scoring is a formula. Reusable game widgets (timer, countdown, meter, score,
+tally, high-score tabs). An exact solver drives the difficulty curve and par
+scores. Playtest funnels and level replays. Three high-score tables per share
+link. Sample: Greed.
+Next: offline play, more mechanics, solver-checked placement rules, daily
+challenges.
+
 **Phase 3: batch simulation**
 * Headless runner (Node or Python port of `engine.js`) that plays N games with
   AI seats, using the Claude API with Batches for cost

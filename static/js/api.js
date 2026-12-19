@@ -77,6 +77,7 @@ export async function listProjects() {
   if (mode === 'server') return call('GET', 'api/projects');
   return (LS.get('cgtb.projects', [])).map((id) => LS.get(pKey(id))).filter(Boolean).map((p) => ({
     id: p.id, name: p.name, description: p.description, updated: p.updated, cardCount: p.cards?.length || 0, players: p.players,
+    kind: p.kind || 'cards', levelCount: p.puzzle?.levels?.length || 0,
   })).sort((a, b) => (b.updated || 0) - (a.updated || 0));
 }
 
@@ -122,6 +123,7 @@ export async function listSessions(pid) {
   return LS.get(sIndexKey(pid), []).map((sid) => LS.get(sKey(pid, sid))).filter(Boolean).map((s) => ({
     id: s.id, name: s.name, updated: s.updated, turn: s.state?.turn?.number,
     players: s.state?.players?.map((p) => p.name), status: s.state?.status,
+    kind: s.kind || 'cards', run: s.run, source: s.source,
   })).sort((a, b) => (b.updated || 0) - (a.updated || 0));
 }
 
@@ -166,3 +168,19 @@ export const jobCancel = (id) => call('DELETE', share ? `api/play/${enc(share)}/
 export const listShares = (pid) => call('GET', `api/projects/${enc(pid)}/shares`);
 export const createShare = (pid, body) => call('POST', `api/projects/${enc(pid)}/shares`, body);
 export const revokeShare = (pid, token) => call('DELETE', `api/projects/${enc(pid)}/shares/${enc(token)}`);
+
+// ----------------------------------------------------------- puzzle high scores
+// { entries: [...] } (static/js/puzzle/scores.js): a share link's, or the
+// project's own in the test bench. The server records a run's entry when its
+// finished session is saved; in browser storage they are kept here.
+const psKey = (pid) => `cgtb.pscores.${pid}`;
+export async function puzzleScores(pid) {
+  if (share) return call('GET', `api/play/${enc(share)}/puzzle-scores`);
+  if (mode === 'server') return call('GET', `api/projects/${enc(pid)}/puzzle-scores`);
+  return LS.get(psKey(pid), { entries: [] });
+}
+// Browser storage only (the server keeps its own): entries is the merged list.
+export function keepLocalPuzzleScores(pid, entries) {
+  if (mode === 'server' || share) return;
+  LS.set(psKey(pid), { entries });
+}

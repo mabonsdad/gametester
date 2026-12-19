@@ -1,0 +1,418 @@
+// The puzzle player (puzzle.html): plays any puzzle project, level after
+// level, from its definition - the mechanic, board, tiles, levels and
+// scoring all come from project.puzzle, so a new puzzle needs no code here.
+//
+// Opened from the test bench (puzzle.html#p=<projectId>, with the tester's
+// login) or a share link (puzzle.html#s=<token>, no login). Test options in
+// the address: &level=N starts at level N, &seed=X uses that seed (both
+// mark the run as a test, kept off the high scores).
+//
+// Every run is saved as a session (kind: 'puzzle') with what happened on
+// each level - the board's seed, the rectangle, how it was fixed, reaction
+// and drag times and a sampled pointer path - so the test bench can show
+// level-by-level insights and replay any level.
+import * as api from '../api.js';
+import { uid } from '../model.js';
+import { h } from '../ui.js';
+import { LANGUAGES, detectLocale, localizeProject, locale, ordinal, setLocale, t, tn } from '../i18n.js';
+import { confetti } from '../confetti.js';
+import { gameSeed, normalizePuzzleProject } from './model.js';
+import { createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
+import { boardView } from './render.js';
+import { iconFor, s } from './icons.js';
+import { keepScores, placings, runEntry, scoreTables } from './scores.js';
+import { meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
+import { countdown } from '../widgets/countdown.js';
+import { tally } from '../widgets/tally.js';
+import { scoreTabs } from '../widgets/scoretable.js';
+import { fmtDuration, frameLoop, now } from '../widgets/loop.js';
+
+const app = document.getElementById('app');
+const NAME_KEY = 'cgtb.puzzle.name';
+const PATH_MS = 40; // pointer path: at most one point per 40 ms
+const PATH_MAX = 160;
+
+let raw = null; // the project as saved
+let project = null; // ...in the player's language
+let pid = null;
+let opts = { level: null, seed: null };
+let scores = []; // high score entries
+let scoresError = '';
+let run = null;
+let session = null;
+let playing = null; // the level being played: { lv, round, view, goAt, ... }
+
+const P = () => project.puzzle;
+const tileOf = (id) => P().tiles.find((x) => x.id === id);
+const targets = () => P().tiles.filter((x) => x.role === 'target');
+const forbidden = () => P().tiles.filter((x) => x.role === 'forbidden');
+const savedName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
+const saveName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* private window */ } };
+
+// ================================================================ boot
+async function boot() {
+  setLocale(detectLocale());
+  const hash = location.hash.replace(/^#/, '');
+  const arg = (k) => (hash.match(new RegExp(`(?:^|&)${k}=([\\w-]+)`)) || [])[1];
+  const token = arg('s');
+  pid = arg('p');
+  opts = { level: parseInt(arg('level'), 10) || null, seed: arg('seed') != null ? Number(arg('seed')) >>> 0 : null };
+  await api.init();
+  try {
+    if (token) {
+      api.useShare(token);
+      raw = (await api.getSharedGame()).project;
+      pid = raw.id;
+    } else if (pid) {
+      if (api.needsLogin()) return message(t('Please log in to the test bench first'), h('a', { class: 'wg-btn primary', href: './' }, t('Go to the test bench')));
+      raw = await api.getProject(pid);
+    } else {
+      return message(t('No game selected'), h('p', {}, t('Open this page from a game link (or a project in the test bench).')));
+    }
+  } catch (e) {
+    return message(t('This game is not available'), h('p', {}, e.message));
+  }
+  if (raw.kind !== 'puzzle') { location.replace(`play.html${location.hash}`); return; }
+  localize();
+  await loadScores();
+  welcome();
+}
+
+function localize() {
+  project = localizeProject(normalizePuzzleProject(raw));
+  document.title = project.name;
+  const L = P().look;
+  const root = document.documentElement.style;
+  root.setProperty('--pz-bg', L.background);
+  root.setProperty('--pz-board', L.board);
+  root.setProperty('--pz-accent', L.accent);
+  root.setProperty('--pz-ink', L.ink);
+}
+
+async function loadScores() {
+  try {
+    scores = (await api.puzzleScores(pid)).entries || [];
+    scoresError = '';
+  } catch (e) { scores = []; scoresError = e.message; }
+}
+
+function message(title, body) {
+  app.replaceChildren(h('div', { class: 'pz-page' }, h('div', { class: 'pz-card' }, h('h1', {}, title), body)));
+}
+
+// ================================================================ welcome
+function tileLegend() {
+  const chip = (tile, note) => {
+    const svg = s('svg', { viewBox: '-0.5 -0.5 1 1', class: 'pz-legend-icon', 'aria-hidden': 'true' }, iconFor(tile, { r: tile.size / 2 }));
+    return h('li', { class: `pz-legend-${tile.role}` }, svg, h('span', {}, h('b', {}, tile.name), h('br'), h('span', { class: 'pz-muted' }, note)));
+  };
+  return h('ul', { class: 'pz-legend' },
+    targets().map((x) => chip(x, t('take as many as you can'))),
+    forbidden().map((x) => chip(x, t('never take one'))));
+}
+
+function languagePicker(onChange) {
+  return h('label', { class: 'pz-lang' }, '🌐 ',
+    h('select', { 'aria-label': t('Language'), onchange: (e) => { setLocale(e.target.value, { remember: true }); onChange(); } },
+      LANGUAGES.map((l) => h('option', { value: l.code, selected: l.code === locale() }, l.name))));
+}
+
+function welcome() {
+  stopPlaying();
+  const name = h('input', { type: 'text', maxlength: 24, value: savedName(), placeholder: t('Your name'), autocomplete: 'nickname', 'aria-label': t('Your name') });
+  const start = () => {
+    const n = name.value.trim();
+    if (n) saveName(n);
+    startRun(n || t('Player'));
+  };
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
+  const R = project.rules || {};
+  const test = opts.level || opts.seed != null;
+  app.replaceChildren(h('div', { class: 'pz-page' },
+    h('div', { class: 'pz-card pz-welcome' },
+      h('div', { class: 'pz-title-row' }, h('h1', {}, project.name), languagePicker(() => { localize(); welcome(); })),
+      R.intro ? h('p', { class: 'pz-intro' }, R.intro) : null,
+      tileLegend(),
+      R.overview ? h('p', {}, R.overview) : null,
+      R.objective ? h('p', {}, R.objective) : null,
+      R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
+      R.endGame ? h('p', { class: 'pz-muted' }, R.endGame) : null,
+      test ? h('p', { class: 'pz-test-note' }, t('Test run: starting at level {n}. Not on the high scores.', { n: opts.level || 1 })) : null,
+      h('div', { class: 'pz-start-row' }, name, h('button', { class: 'wg-btn primary big', onclick: start }, t('Start ▶')))),
+    highScores()));
+  // (Not on a phone or tablet: the keyboard would cover the rules.)
+  if (!savedName() && !matchMedia?.('(pointer: coarse)').matches) name.focus({ preventScroll: true });
+}
+
+function highScores(highlight = null) {
+  if (scoresError) return h('div', { class: 'pz-card pz-muted' }, t('High scores are not available: {why}', { why: scoresError }));
+  const T = scoreTables(scores, P().highScores.milestones);
+  const tabs = [
+    { id: 'score', label: t('Top scores'), rows: T.score, columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Score'), value: (r) => r.score, cls: 'num' }, { label: t('Level'), value: (r) => r.level, cls: 'num' }] },
+    { id: 'level', label: t('Highest level'), rows: T.level, columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Level'), value: (r) => r.level, cls: 'num' }, { label: t('Score'), value: (r) => r.score, cls: 'num' }] },
+    ...T.fastest.map((f) => ({
+      id: `fast${f.milestone}`, label: t('Quickest to {n}', { n: f.milestone }), rows: f.rows,
+      columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Time'), value: (r) => fmtDuration(r.reach[f.milestone]), cls: 'num' }],
+      empty: t('Nobody has reached {n} yet.', { n: f.milestone }),
+    })),
+  ];
+  return h('div', { class: 'pz-card' }, scoreTabs({ tabs, highlight, title: t('High scores') }).el);
+}
+
+// ================================================================ a run
+function startRun(name) {
+  const test = !!(opts.level || opts.seed != null);
+  const seed = opts.seed ?? gameSeed(P());
+  run = createRun(project, { seed, name, startLevel: opts.level || 1, test });
+  session = {
+    id: uid('v_'),
+    kind: 'puzzle',
+    name: `${raw.name} - ${name}`,
+    projectId: raw.id,
+    created: Date.now(),
+    state: { status: 'playing', players: [{ id: 'p1', name, controller: 'human' }], turn: { number: run.level }, result: null },
+    run,
+    telemetry: { lang: locale(), screen: { w: innerWidth, h: innerHeight }, touch: matchMedia?.('(pointer: coarse)').matches || false },
+  };
+  buildStage();
+  playLevel();
+}
+
+// The play screen: the widgets along the top, the board below.
+let stage = null;
+let hud = null;
+function buildStage() {
+  hud = {
+    level: statWidget({ label: t('Level'), value: 1 }),
+    meter: meterWidget({ label: t('Taken') }),
+    total: scoreWidget({ label: t('Total') }),
+    timer: timerWidget({ label: t('Time') }),
+  };
+  stage = h('div', { class: 'pz-stage' });
+  app.replaceChildren(h('div', { class: 'pz-game' },
+    h('div', { class: 'pz-hud' }, hud.level.el, hud.meter.el, hud.total.el, hud.timer.el,
+      h('button', { class: 'pz-quit', title: t('Stop'), 'aria-label': t('Stop'), onclick: quit }, '✕')),
+    stage));
+  hud.total.set(run.total, { animate: false });
+}
+
+function fitBoard() {
+  if (!playing?.view || !stage) return;
+  const r = stage.getBoundingClientRect();
+  playing.view.fit(r.width - 8, r.height - 8);
+}
+addEventListener('resize', () => fitBoard());
+
+async function playLevel() {
+  const lv = prepareLevel(project, run);
+  if (!lv) return endRun();
+  const round = startRound(project, lv);
+  const view = boardView(lv.board, P());
+  playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false };
+  stage.replaceChildren(view.el);
+  stage.classList.add('pz-waiting');
+  fitBoard();
+  hud.level.set(lv.spec.name ? `${lv.n} · ${lv.spec.name}` : lv.n);
+  hud.meter.set(0);
+  hud.timer.set(lv.timeLimitMs, lv.timeLimitMs);
+  session.state.turn.number = lv.n;
+  const me = playing;
+  const cd = countdown(stage, { ms: lv.countdownMs });
+  me.countdown = cd;
+  if (!(await cd.done) || playing !== me) return;
+  stage.classList.remove('pz-waiting');
+  me.goAt = now();
+  me.loop = frameLoop((tm) => {
+    const left = lv.timeLimitMs - (tm - me.goAt);
+    hud.timer.set(left, lv.timeLimitMs);
+    if (left <= 0 && !me.round.done) { me.round.timeout(); draw(); endLevel(); }
+  }).start();
+  bindPointer(me);
+}
+
+// ---------------------------------------------------------------- input
+function bindPointer(me) {
+  const el = me.view.el;
+  const at = (e) => me.view.toCell(e.clientX, e.clientY);
+  const sample = (p) => {
+    const tm = now() - me.goAt;
+    if (me.path.length < PATH_MAX && tm - me.lastPathAt >= PATH_MS) {
+      me.path.push([Math.round(tm), Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]);
+      me.lastPathAt = tm;
+    }
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (me.ended || me.round.phase !== 'ready') return;
+    const p = at(e);
+    if (!me.round.down(p)) return;
+    e.preventDefault();
+    el.setPointerCapture?.(e.pointerId);
+    me.pointerId = e.pointerId;
+    me.downAt = now();
+    sample(p);
+    draw();
+    if (me.round.done) endLevel();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (me.ended || e.pointerId !== me.pointerId || me.round.phase !== 'dragging') return;
+    // Every point the device saw since the last frame: a quick flick can
+    // cross a sprout between two frames.
+    const evs = e.getCoalescedEvents?.() || [];
+    for (const ev of evs.length ? evs : [e]) {
+      const p = at(ev);
+      me.round.move(p);
+      sample(p);
+      if (me.round.done) break;
+    }
+    draw();
+    if (me.round.done) endLevel();
+  });
+  const up = (e) => {
+    if (me.ended || e.pointerId !== me.pointerId) return;
+    me.round.up();
+    draw();
+    endLevel();
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+function draw() {
+  const { round, view, lv } = playing;
+  const state = round.phase === 'failed' ? 'failed' : round.phase === 'locked' ? 'locked' : 'live';
+  view.select(round.rect, state);
+  view.band(round.phase === 'dragging' ? round.band() : null);
+  if (round.phase === 'failed') view.hits(round.hits);
+  hud.meter.set(lv.board.live ? (100 * round.selected) / lv.board.live : 0, { state });
+}
+
+// ---------------------------------------------------------------- a level's end
+async function endLevel() {
+  const me = playing;
+  if (!me || me.ended) return;
+  me.ended = true;
+  me.loop?.stop();
+  const tm = now();
+  const usedMs = Math.min(me.lv.timeLimitMs, tm - me.goAt);
+  const before = run.total;
+  const rec = finishLevel(project, run, me.lv, me.round, {
+    usedMs,
+    reactionMs: me.downAt == null ? null : me.downAt - me.goAt,
+    path: me.path,
+  });
+  hud.timer.set(me.lv.timeLimitMs - usedMs, me.lv.timeLimitMs);
+  save();
+  if (rec.passed) {
+    // The biggest rectangle there was (dashed), for a moment before the tally.
+    const missed = rec.bestRect && rec.selected < rec.best;
+    if (missed) me.view.mark(rec.bestRect);
+    const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
+    hud.total.set(run.total);
+    await new Promise((r) => setTimeout(r, missed ? 900 : 350));
+    const tl = tally(stage, {
+      title: t('Level {n} cleared!', { n: rec.n }),
+      rows: [
+        { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
+        { label: t('Time left'), value: rec.timePct, suffix: '%', format: (x) => Number(x).toFixed(0) },
+      ],
+      result: { label: t('Level score'), value: rec.points, prefix: '+' },
+      total: { label: t('Total'), from: before, to: run.total },
+      extra: h('div', { class: 'pz-tally-extra' },
+        rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best ? t('Perfect: the biggest rectangle there was!') : t('The biggest possible: {n} squares (dashed).', { n: rec.best })) : null,
+        reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
+      button: run.status === 'complete' ? t('Finish') : t('Next level ▶'),
+    });
+    if (reached.length || rec.selected >= rec.best) confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] });
+    await tl.done;
+    if (playing !== me) return;
+    if (run.status === 'complete') return endRun();
+    playLevel();
+  } else {
+    stage.classList.add(`pz-lost-${rec.reason}`);
+    await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : 600));
+    if (playing !== me) return;
+    endRun(rec);
+  }
+}
+
+function lostTitle(rec, board) {
+  if (!rec) return t('Game over');
+  if (rec.reason === 'forbidden') {
+    // (The forbidden tile that was taken.)
+    const tile = tileOf(board?.cells[rec.hits?.[0]]?.tile)?.name || forbidden()[0]?.name || '';
+    return t('Oh no, a {tile}!', { tile });
+  }
+  if (rec.reason === 'timeout') return t("Time's up!");
+  return t('Nothing taken!');
+}
+
+async function endRun(rec = null) {
+  const me = playing;
+  // (Test runs, and runs that cleared nothing, stay off the high scores.)
+  const entry = run.test || !levelsCleared(run) ? null : runEntry(run, { sid: session.id });
+  session.state.status = 'ended';
+  session.state.result = { total: run.total, levels: levelsCleared(run), end: run.end };
+  if (entry) session.scores = [entry];
+  await save(true);
+  if (entry) {
+    scores = keepScores(scores, [entry]);
+    api.keepLocalPuzzleScores(pid, scores);
+  }
+  const place = entry ? placings(scores, entry.id, P().highScores.milestones) : null;
+  const best = place && (place.score === 1 || place.level === 1 || Object.values(place.fastest).includes(1));
+  if (best) confetti({ colours: [P().look.accent, '#ffffff', ...targets().map((x) => x.color)] });
+  const done = run.end === 'complete';
+  const tl = tally(stage || app, {
+    title: done ? t('All levels cleared!') : lostTitle(rec, me?.lv.board),
+    subtitle: done ? '' : t('You keep the score from before this level.'),
+    tone: done ? 'good' : 'bad',
+    rows: [
+      { label: t('Levels cleared'), value: run.levels.filter((l) => l.passed).length },
+      { label: t('Play time'), value: Math.round(run.playMs / 100), format: (x) => fmtDuration(x * 100) },
+    ],
+    total: { label: t('Final score'), from: 0, to: run.total },
+    extra: h('div', { class: 'pz-tally-extra' },
+      best ? h('p', { class: 'pz-milestone' }, t('A new best!')) : null,
+      place?.score ? h('p', { class: 'pz-muted' }, t('{place} on the high scores.', { place: ordinal(place.score) })) : null,
+      run.test ? h('p', { class: 'pz-muted' }, t('Test run: not on the high scores.')) : null),
+    buttons: [{ label: t('Play again'), value: 'again', kind: 'primary' }, { label: t('Menu'), value: 'menu' }],
+  });
+  const goMenu = (await tl.done) === 'menu';
+  if (playing !== me && playing) return;
+  playing = null;
+  if (goMenu) { await loadScores(); scores = entry ? keepScores(scores, [entry]) : scores; welcome(); return; }
+  startRun(run.name);
+}
+
+function stopPlaying() {
+  if (!playing) return;
+  playing.loop?.stop();
+  playing.countdown?.cancel();
+  playing.ended = true;
+  playing = null;
+}
+
+async function quit() {
+  if (!run) return welcome();
+  if (run.status === 'playing') {
+    run.status = 'over';
+    run.end = 'quit';
+    session.state.status = 'ended';
+    session.state.result = { total: run.total, levels: levelsCleared(run), end: 'quit' };
+    save(true);
+  }
+  stopPlaying();
+  welcome();
+}
+
+// ---------------------------------------------------------------- saving
+let saving = Promise.resolve();
+function save(wait = false) {
+  if (!session) return Promise.resolve();
+  session.run = run;
+  const copy = JSON.parse(JSON.stringify(session));
+  saving = saving.then(() => api.saveSession(raw.id, copy)).catch((e) => console.warn('save failed', e));
+  return wait ? saving : Promise.resolve();
+}
+
+boot();
