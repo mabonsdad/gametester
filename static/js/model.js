@@ -729,7 +729,10 @@ export function werewolfProject() {
   p.theme = 'werewolf';
   p.description = 'Collect sets of werewolf-village characters from four face-up cards: face down in your Night sets, secret and safe, or face up in your Day sets for double points - where other players can use your lone cards to take a set. Two actions a turn; most points when the deck runs out wins.';
   p.players = { min: 2, max: 4, default: 4 };
-  p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT', thumb: 'img/weirdwolves/thumbs/back.webp', thumbSmall: 'img/weirdwolves/thumbs/back-m.webp' };
+  p.cardBack = { color: '#1f2540', image: 'img/weirdwolves/back.webp', label: 'NIGHT', thumb: 'img/weirdwolves/thumbs/back.webp', thumbSmall: 'img/weirdwolves/thumbs/back-m.webp',
+    // Round pictures for players with no spirit, one per seat in turn, and
+    // the seat colour (hue) that goes with each.
+    faces: [300, 5, 45, 90, 25].map((hue, i) => ({ thumb: `img/weirdwolves/players/player-${i + 1}.webp`, thumbSmall: `img/weirdwolves/players/player-${i + 1}-m.webp`, hue })) };
   p.zones = [
     { id: 'nightpile', name: 'Deck', scope: 'shared', layout: 'stack', faceUp: false, visibility: 'public' },
     { id: 'dayrow', name: 'Face-up cards', scope: 'shared', layout: 'spread', faceUp: true, visibility: 'public' },
