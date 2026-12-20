@@ -67,6 +67,8 @@ export function boardView(board, puzzle, { className = '' } = {}) {
   root.append(plate, cells, icons, over);
   const el = svg;
 
+  // Overlay shapes carry their own fill, so a stylesheet that has not loaded
+  // (or an old cached one) cannot leave them black, SVG's default.
   let selRect = null;
   let bandRect = null;
   const hitEls = [];
@@ -92,13 +94,13 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     },
     select(r, state = 'live') {
       if (!r) { selRect?.remove(); selRect = null; return; }
-      if (!selRect) { selRect = s('rect', { class: 'pz-sel' }); over.append(selRect); }
+      if (!selRect) { selRect = s('rect', { class: 'pz-sel', fill: 'rgba(255, 207, 74, .28)' }); over.append(selRect); }
       setRect(selRect, r);
       selRect.setAttribute('class', `pz-sel pz-sel-${state}`);
     },
     band(b) {
       if (!b) { bandRect?.remove(); bandRect = null; return; }
-      if (!bandRect) { bandRect = s('rect', { class: 'pz-band' }); over.append(bandRect); }
+      if (!bandRect) { bandRect = s('rect', { class: 'pz-band', fill: 'none' }); over.append(bandRect); }
       bandRect.setAttribute('x', b.x); bandRect.setAttribute('y', b.y);
       bandRect.setAttribute('width', Math.max(0.02, b.w)); bandRect.setAttribute('height', Math.max(0.02, b.h));
     },
@@ -111,7 +113,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         if (p && seen.has(p.i)) continue;
         if (p) seen.add(p.i);
         const r = p ? boxOf(p) : { x0: c.x, y0: c.y, x1: c.x, y1: c.y };
-        const e = s('rect', { class: 'pz-hit', x: r.x0 + 0.02, y: r.y0 + 0.02, width: r.x1 - r.x0 + 0.96, height: r.y1 - r.y0 + 0.96, rx: 0.16 });
+        const e = s('rect', { class: 'pz-hit', fill: 'rgba(255, 60, 50, .35)', x: r.x0 + 0.02, y: r.y0 + 0.02, width: r.x1 - r.x0 + 0.96, height: r.y1 - r.y0 + 0.96, rx: 0.16 });
         over.append(e);
         hitEls.push(e);
       }
@@ -123,7 +125,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         for (const k of list) {
           const p = board.pieces[k];
           if (!p) continue;
-          const e = s('rect', { class: `pz-piece ${cls}` });
+          const e = s('rect', { class: `pz-piece ${cls}`, fill: 'none', stroke: '#333', 'stroke-width': 0.06 });
           setRect(e, boxOf(p));
           over.append(e);
           pieceEls.push(e);
@@ -133,7 +135,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     // An extra outline (e.g. the best possible rectangle in the editor or a replay).
     mark(r, cls = 'pz-best') {
       if (!r) return;
-      const e = s('rect', { class: cls });
+      const e = s('rect', { class: cls, fill: 'none' });
       setRect(e, r);
       over.append(e);
       marks.push(e);
@@ -141,7 +143,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     // A pointer path [[ms, x, y], ...] as a line (replays).
     trace(points, cls = 'pz-trace') {
       if (!points?.length) return;
-      const e = s('polyline', { class: cls, points: points.map(([, x, y]) => `${x},${y}`).join(' ') });
+      const e = s('polyline', { class: cls, fill: 'none', points: points.map(([, x, y]) => `${x},${y}`).join(' ') });
       over.append(e);
       marks.push(e);
       const [, x, y] = points[0];

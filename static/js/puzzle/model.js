@@ -41,6 +41,12 @@
 //                                       (streak x streakBonus)
 //     progression: { perGame },         each finished game starts perGame
 //                                       levels later than the one before
+//     target: { share },                each level's target: at least this
+//                                       share of the biggest rectangle the
+//                                       solver finds (0 = no target)
+//     lives: 3,                         a lost level costs a life and is
+//                                       played again on a new board; the
+//                                       game ends with the last life
 //     highScores: { milestones: [] },   "quickest to N points" tables
 //     look: { background, board, cell, accent, ink },
 //   }
@@ -99,6 +105,7 @@ export const SURPRISES = {
 
 export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
+export const defaultTarget = () => ({ share: 0 });
 
 export function defaultPuzzle() {
   return {
@@ -120,6 +127,8 @@ export function defaultPuzzle() {
     scoring: { formula: DEFAULT_FORMULA },
     bonus: defaultBonus(),
     progression: defaultProgression(),
+    target: defaultTarget(),
+    lives: 1,
     highScores: { milestones: [250, 500, 1000, 2000] },
     look: { background: '#17211b', board: '#f4f1e6', cell: '#e7e1cc', accent: '#ffcf4a', ink: '#f4f1e6' },
   };
@@ -186,6 +195,9 @@ export function normalizePuzzle(pz = {}) {
   out.bonus.streakEvery = Math.max(1, Math.round(out.bonus.streakEvery) || 3);
   out.progression = { ...defaultProgression(), ...(pz.progression || {}) };
   out.progression.perGame = clampInt(out.progression.perGame, 0, 50, 0);
+  out.target = { ...defaultTarget(), ...(pz.target || {}) };
+  out.target.share = Math.max(0, Math.min(1, num(out.target.share, 0)));
+  out.lives = clampInt(pz.lives, 1, 9, 1);
   out.highScores = { ...base.highScores, ...(pz.highScores || {}) };
   out.highScores.milestones = [...new Set((out.highScores.milestones || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
   out.look = { ...base.look, ...(pz.look || {}) };

@@ -8,6 +8,11 @@
 //   finishLevel(project, run, lv, round, { usedMs, reactionMs })
 //   run.status: 'playing' | 'over' (lost a level) | 'complete' (no more levels)
 //
+// Targets and lives: each level's target is puzzle.target.share of the
+// biggest rectangle the solver finds on its board; a fixed rectangle short
+// of it loses the level. A lost level costs a life (puzzle.lives) and is
+// played again on a new board; the game is over when the lives run out.
+//
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
 // streakBonus x the streak (3 in a row +30, 6 in a row +60...).
@@ -19,6 +24,7 @@
 import { bestRect, createBoard } from './board.js';
 import { mechanicOf } from './mechanics/index.js';
 import { levelSeed, levelSpec, timeLimitOf, uprightSpec } from './model.js';
+import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 
 export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false } = {}) {
@@ -30,7 +36,9 @@ export function createRun(project, { seed, name = '', startLevel = 1, now = Date
     level: startLevel,
     total: 0,
     status: 'playing',
-    end: null, // why it ended: forbidden | timeout | empty | complete | quit
+    end: null, // why it ended: forbidden | timeout | empty | short | complete | quit
+    lives: project.puzzle.lives || 1,
+    tries: {}, // level -> lost attempts (each retry gets a new board)
     levels: [],
     streak: 0, // levels in a row with the biggest rectangle
     playMs: 0,
@@ -46,17 +54,25 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   let spec = levelSpec(P, n);
   if (!spec) return null;
   if (upright && P.portrait) spec = uprightSpec(spec);
-  const seed = levelSeed(run.seed, n);
+  const attempt = run.tries?.[n] || 0;
+  const seed = attempt ? seedFrom(levelSeed(run.seed, n), 'try', attempt) : levelSeed(run.seed, n);
   const board = createBoard(P, spec, seed);
+  const best = bestRect(board, P);
   return {
-    n, spec, seed, board,
+    n, spec, seed, board, attempt, best,
     timeLimitMs: timeLimitOf(P, spec),
     countdownMs: P.timing.countdownMs,
-    best: bestRect(board, P),
+    target: targetFor(P, best.count),
   };
 }
 
-export const startRound = (project, lv) => mechanicOf(project.puzzle).start(lv.board, project.puzzle, project.puzzle.mechanicOptions);
+// The least a level's selection must hold: a share of the best (rounded up).
+export function targetFor(puzzle, best) {
+  const share = puzzle.target?.share || 0;
+  return share > 0 && best > 0 ? Math.max(1, Math.ceil(best * share - 1e-9)) : 0;
+}
+
+export const startRound = (project, lv) => mechanicOf(project.puzzle).start(lv.board, project.puzzle, { ...project.puzzle.mechanicOptions, target: lv.target || 0 });
 
 export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = null, path = null } = {}) {
   const P = project.puzzle;
@@ -68,12 +84,14 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
   // The biggest rectangle there was (or better: the solver steps through
   // depths into big tiles, so a player can beat it).
   const top = passed && lv.best.count > 0 && round.selected >= lv.best.count;
-  if (passed) run.streak = top ? (run.streak || 0) + 1 : 0;
+  run.streak = top ? (run.streak || 0) + 1 : 0;
   const B = P.bonus || {};
   const bonus = { best: top ? B.best || 0 : 0, streak: top && run.streak % (B.streakEvery || 3) === 0 ? (B.streakBonus || 0) * run.streak : 0 };
   bonus.total = bonus.best + bonus.streak;
   const rec = {
     n: lv.n,
+    attempt: lv.attempt || 0,
+    target: lv.target || 0,
     cols: lv.board.cols,
     rows: lv.board.rows,
     shape: lv.spec.shape,
@@ -119,9 +137,16 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     run.level = lv.n + 1;
     if (!levelSpec(P, run.level)) { run.status = 'complete'; run.end = 'complete'; }
   } else {
-    run.status = 'over';
-    run.end = round.reason;
+    // A life lost: the same level again on a new board, or the end.
+    run.lives = Math.max(0, (run.lives ?? 1) - 1);
+    if (run.lives > 0) {
+      run.tries = { ...(run.tries || {}), [lv.n]: (lv.attempt || 0) + 1 };
+    } else {
+      run.status = 'over';
+      run.end = round.reason;
+    }
   }
+  rec.livesLeft = run.lives;
   return rec;
 }
 

@@ -39,8 +39,15 @@ registries too: add an entry and it appears in the editor.
   back past a cell edge before that counts, so a finger resting on a line
   doesn't end the level by accident. Turn off "Fix the rectangle when it
   shrinks" to let it follow the finger back.
-* A forbidden tile anywhere in the rectangle ends the game at once. The
-  player keeps the total from before that level.
+* A forbidden tile anywhere in the rectangle loses the level at once. With
+  one life the game ends and the player keeps the total from before that
+  level; with more (`puzzle.lives`, Greed: 3) it costs a life and the level
+  is played again on a new board (see below).
+* **Target** (`puzzle.target.share`, Greed: 2/3): before each level the
+  solver finds the biggest rectangle on the board, and the level needs at
+  least that share of it (rounded up). Taking less loses the level with the
+  reason `short`, so a player can't just play safe with a small rectangle.
+  0 turns the target off.
 * Running out of time loses by default. Set **When time runs out mid-drag** to
   "fixes the rectangle" if you'd rather score with no time left.
 * Every point the device reports is checked (coalesced pointer events), so a
@@ -61,8 +68,10 @@ random boards matched it.
 
 ### Greed's levels
 
-* Levels 1-10 are listed (3 sprouts rising to 7); after that sprouts are added
-  slowly (about one every 3 levels, never more than 12% of the plate) and boards grow by a column and a row every
+* Levels 1-10 are listed (3 sprouts rising to 5); after that sprouts are added
+  very slowly (about one every 10 levels, never more than 10% of the plate),
+  since the diagonal and cross plates and the big tiles make it harder
+  anyway. Boards grow by a column and a row every
   3 levels up to 16 × 22, a cell bigger or smaller each way from level to
   level. So squares get smaller as the game goes on, but not every level.
 * Every 4-6 levels a **diagonal** plate (turned 45°, and 80% of the size so
@@ -82,6 +91,17 @@ random boards matched it.
   finishes (not stopped) starts one level later than the one before: level
   1, then 2, then 3... It's kept in the browser per game and player name,
   and the start screen has "Start from level 1 again".
+
+* **Lives** (`puzzle.lives`): a level is lost by taking a sprout, running
+  out of time or falling short of the target. Each loss costs a life (shown
+  as hearts in the bar) and the level is played again on a new board (a new
+  seed for each try). The game ends when the last life goes; the player
+  keeps the score.
+
+Before each level a briefing card says the level, its plate, the target
+(squares and % of the biggest rectangle), which try it is and the lives left;
+"Ready ▶" starts it. Later level rule variants will be announced here too.
+The target is marked on the board meter, which turns green once reached.
 
 Each level starts with a countdown (default 3.0 s, with tenths) in a
 semi-transparent circle, so the player can half see the board and plan. The
@@ -139,13 +159,15 @@ project.puzzle = {
   scoring: { formula: 'round(bestPct * timePct / 10)' },
   bonus: { best: 10, streakEvery: 3, streakBonus: 10 },
   progression: { perGame: 1 },
+  target: { share: 2 / 3 },   // of the best rectangle; 0 = none
+  lives: 3,                   // 1 = the first lost level ends the game
   highScores: { milestones: [500, 1000, 2500, 5000] },
   look: { background, board, cell, accent, ink },
 }
 ```
 
-Older puzzle projects get these switched off (no specials, new tiles, bonus
-or progression; every tile 1 × 1).
+Older puzzle projects get these switched off (no specials, new tiles, bonus,
+progression, target or extra lives; every tile 1 × 1).
 
 Formula names (`selected`, `targets` and `best` count big tiles at their
 value): `selected`, `cells`, `targets`, `forbidden`, `best`,
@@ -155,7 +177,8 @@ value): `selected`, `cells`, `targets`, `forbidden`, `best`,
 **Sessions** (`kind: 'puzzle'`, ids `v_…`) hold `run`: the seed, total, play
 time, milestone times and, for each level, the spec and seed (enough to draw
 the board again, turned and upright as played), the rectangle, the big tiles
-taken, how it ended, the best possible, the points, bonus and streak, the
+taken, how it ended, the best possible, the target, which try it was and
+the lives left, the points, bonus and streak, the
 reaction and drag times, and a sampled pointer path. The session
 list returns runs without their paths.
 

@@ -51,7 +51,7 @@ class SweepRound {
     this.roles = roles(puzzle);
     this.defs = tileDefs(puzzle);
     this.phase = 'ready'; // ready | dragging | locked | failed
-    this.reason = null; // lift | shrink | timeout | forbidden | empty
+    this.reason = null; // lift | shrink | timeout | forbidden | empty | short
     this.rect = null; // the selection: whole cells { x0, y0, x1, y1 }, inclusive
     this.anchor = null; // where the press was (cell units)
     this.pointer = null;
@@ -181,12 +181,17 @@ class SweepRound {
     }
   }
 
+  // Fixed: it must hold minCells, and the level's target if it has one
+  // (options.target, set per level by the run, not in the editor).
   lock(reason) {
     this.phase = 'locked';
     this.reason = reason;
     if (this.selected < this.opts.minCells) {
       this.phase = 'failed';
       this.reason = reason === 'timeout' ? 'timeout' : 'empty';
+    } else if (this.opts.target && this.selected < this.opts.target) {
+      this.phase = 'failed';
+      this.reason = 'short';
     }
   }
 

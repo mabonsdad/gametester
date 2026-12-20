@@ -233,7 +233,9 @@ function playBest(project, run, usedMs = 1500) {
 }
 
 test('a run: cleared levels add up; losing a level ends it with the total from before', () => {
+  // (One life, as puzzles without lives play.)
   const g = greedProject();
+  g.puzzle.lives = 1;
   const run = createRun(g, { seed: 5, name: 'Ann' });
   const a = playBest(g, run);
   assert.equal(a.passed, true);
@@ -365,6 +367,7 @@ test('level analysis gives a falling difficulty curve for Greed', () => {
 
 test('playtest insights: a funnel of levels played, cleared and lost', () => {
   const g = greedProject();
+  g.puzzle.lives = 1;
   const runs = [];
   for (let k = 0; k < 3; k++) {
     const run = createRun(g, { seed: k + 1, name: `P${k}` });
@@ -590,6 +593,7 @@ test('the biggest rectangle scores a bonus; 3 in a row 30 more, 6 in a row 60 mo
   assert.deepEqual(recs.map((r) => r.bonus.total), [10, 10, 40, 10, 10, 70]);
   assert.equal(run.total, recs.reduce((t, r) => t + r.points + r.bonus.total, 0));
   // Missing the best breaks the streak (and gets no bonus).
+  g.puzzle.target.share = 0;
   const lv = prepareLevel(g, run);
   const r = startRound(g, lv);
   const c = lv.board.cells.find((x) => x.tile === 'pea');
@@ -646,4 +650,73 @@ test('the solver says how to make its best selection, and doing that scores it',
       assert.equal(r.selected, b.count, `level ${n} seed ${seed}`);
     }
   }
+});
+
+// ---------------------------------------------------------------- targets and lives
+test('each level has a target of two thirds of the best; falling short loses the level', () => {
+  const g = greedProject();
+  const run = createRun(g, { seed: 8 });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.target, Math.ceil((lv.best.count * 2) / 3));
+  // A selection one short of the target: lost, as "short".
+  const r = startRound(g, lv);
+  const b = lv.best;
+  const { x, y } = b.press;
+  r.down({ x: x + 0.5, y: y + 0.5 });
+  // Grow cell by cell along the best rectangle until just below the target.
+  const cells = [];
+  for (let yy = b.y0; yy <= b.y1; yy++) for (let xx = b.x0; xx <= b.x1; xx++) cells.push([xx, yy]);
+  let last = null;
+  for (const [cx, cy] of cells.sort((p, q) => Math.max(Math.abs(p[0] - x), Math.abs(p[1] - y)) - Math.max(Math.abs(q[0] - x), Math.abs(q[1] - y)))) {
+    const probe = startRound(g, lv);
+    probe.down({ x: x + 0.5, y: y + 0.5 });
+    probe.move({ x: cx + 0.5, y: cy + 0.5 });
+    if (probe.selected < lv.target && probe.phase === 'dragging') last = [cx, cy];
+  }
+  r.move({ x: last[0] + 0.5, y: last[1] + 0.5 });
+  assert.ok(r.selected < lv.target);
+  r.up();
+  assert.equal(r.phase, 'failed');
+  assert.equal(r.reason, 'short');
+  const rec = finishLevel(g, run, lv, r, { usedMs: 900 });
+  assert.equal(rec.passed, false);
+  assert.equal(rec.target, lv.target);
+  // No target when the puzzle sets none.
+  g.puzzle.target.share = 0;
+  assert.equal(prepareLevel(g, run).target, 0);
+});
+
+test('three lives: a lost level is played again on a new board, until the lives run out', () => {
+  const g = greedProject();
+  assert.equal(g.puzzle.lives, 3);
+  const run = createRun(g, { seed: 4 });
+  const first = playBest(g, run);
+  const loseOnce = () => {
+    const lv = prepareLevel(g, run);
+    const r = startRound(g, lv);
+    r.timeout();
+    return [lv, finishLevel(g, run, lv, r, { usedMs: 3000 })];
+  };
+  const [lv1, rec1] = loseOnce();
+  assert.equal(rec1.livesLeft, 2);
+  assert.equal(run.status, 'playing');
+  assert.equal(run.level, 2, 'the same level again');
+  const [lv2, rec2] = loseOnce();
+  assert.equal(lv2.attempt, 1);
+  assert.notEqual(lv2.seed, lv1.seed, 'on a new board');
+  assert.equal(rec2.livesLeft, 1);
+  assert.equal(run.streak, 0, 'a lost level breaks the streak');
+  // Clearing it on the third try carries on, with the lives left.
+  const third = playBest(g, run);
+  assert.equal(third.passed, true);
+  assert.equal(third.attempt, 2);
+  assert.equal(run.level, 3);
+  assert.equal(run.lives, 1);
+  const [, last] = loseOnce();
+  assert.equal(last.livesLeft, 0);
+  assert.equal(run.status, 'over');
+  assert.equal(run.end, 'timeout');
+  assert.equal(run.total, first.points + first.bonus.total + third.points + (third.bonus?.total || 0));
+  // The board of a retry is drawn again from its record.
+  assert.deepEqual(createBoard(g.puzzle, rec2.spec, rec2.seed).cells.map((c) => c.tile), lv2.board.cells.map((c) => c.tile));
 });

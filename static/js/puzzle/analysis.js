@@ -10,6 +10,7 @@ import { bestRect, createBoard } from './board.js';
 import { levelSpec, timeLimitOf } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
+import { targetFor } from './run.js';
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const quantile = (xs, q) => {
@@ -26,6 +27,7 @@ export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt =
   const bests = [];
   const pcts = [];
   const pars = [];
+  const targets = [];
   const ways = [];
   let live = 0;
   const counts = {};
@@ -38,6 +40,8 @@ export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt =
     ways.push(b.ways);
     const vars = scoreVars({ board, puzzle, selected: b.count, best: b.count, timeLeftMs: timeLimitMs * timeFraction, timeLimitMs, level: n });
     pcts.push(vars.gridPct);
+    // The level's target (a share of the best), as a % of the board.
+    targets.push(board.live ? (100 * targetFor(puzzle, b.count)) / board.live : 0);
     pars.push(levelPoints(puzzle, vars).points);
   }
   const avg = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round((v / seeds) * 10) / 10]));
@@ -50,6 +54,7 @@ export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt =
     best: { mean: mean(bests), min: Math.min(...bests), max: Math.max(...bests) },
     bestPct: { mean: mean(pcts), p10: quantile(pcts, 0.1), min: Math.min(...pcts), max: Math.max(...pcts) },
     ways: median(ways),
+    targetPct: mean(targets),
     par: Math.round(mean(pars)),
   };
 }

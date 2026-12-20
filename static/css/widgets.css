@@ -89,3 +89,16 @@
 @media (prefers-reduced-motion: reduce) {
   .wg-cd-go .wg-cd-disc, .wg-tally { animation: none; }
 }
+
+/* A target line on a meter's bar; the bar turns green once it is reached. */
+.wg-meter .wg-bar { overflow: visible; }
+.wg-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--wg-ink); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.wg-meter.wg-reached .wg-fill { background: var(--wg-good); }
+
+/* Lives: hearts, grey when lost. */
+.wg-hearts { display: flex; gap: 2px; color: #ff5a6e; letter-spacing: 0; }
+.wg-heart { font-style: normal; transition: color .3s, transform .3s; }
+.wg-heart-off { color: rgba(255, 255, 255, .2); transform: scale(.85); }
+.wg-lives.wg-lost { animation: wg-shake .45s ease-in-out; }
+@keyframes wg-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .wg-lives.wg-lost { animation: none; } }

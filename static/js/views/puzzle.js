@@ -13,6 +13,7 @@ import { ICONS, iconFor, s } from '../puzzle/icons.js';
 import { boardView } from '../puzzle/render.js';
 import { SCORE_VARS, checkFormula, levelPoints, scoreVars } from '../puzzle/scoring.js';
 import { analyseLevels, playtestInsights } from '../puzzle/analysis.js';
+import { targetFor } from '../puzzle/run.js';
 import { scoreTables } from '../puzzle/scores.js';
 import { scoreTabs } from '../widgets/scoretable.js';
 import { fmtDuration } from '../widgets/loop.js';
@@ -236,6 +237,9 @@ export async function renderPuzzleEditor(root, ctx) {
         field('Biggest rectangle bonus', number(pz.bonus, 'best', { min: 0, step: 1 }), 'Points for taking the most a level allowed (0 = none).'),
         field('Streak every N levels', number(pz.bonus, 'streakEvery', { min: 1, step: 1 })),
         field('Streak points per level', number(pz.bonus, 'streakBonus', { min: 0, step: 1 }), 'At every N in a row: this × the streak (3 in a row: 30, 6 in a row: 60...).')),
+      h('div', { class: 'grid-2' },
+        field('Lives', number(pz, 'lives', { min: 1, max: 9, step: 1 }), 'A lost level costs a life and is played again on a new board; 1 = the first lost level ends the game.'),
+        field('Level target (share of the best)', number(pz.target, 'share', { min: 0, max: 1, step: 0.05 }), 'Each level must take at least this share of the biggest rectangle the solver finds on its board (0.67 = two thirds; 0 = no target). Shown before the level starts.')),
       field('Each finished game starts this many levels later', number(pz.progression, 'perGame', { min: 0, max: 50, step: 1 }), 'Per player name, in their browser (0 = always from level 1). Players can go back to level 1 from the start screen.'),
       field('"Quickest to" milestones', h('input', { type: 'text', value: pz.highScores.milestones.join(', '), oninput: (e) => { pz.highScores.milestones = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n > 0); changed(); } }),
         'A high score table for each: the least play time (from "Go" to the rectangle being fixed, added up over the levels) to reach that total.'),
@@ -282,6 +286,7 @@ export async function renderPuzzleEditor(root, ctx) {
     stats.replaceChildren(
       h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
       h('p', { class: 'muted' }, counts),
+      pz.target.share ? h('p', {}, `Target: at least ${targetFor(pz, b.count)} (${Math.round(pz.target.share * 100)}% of the best).`) : null,
       h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`));
     playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
     playLink.title = 'A test run from this level with this seed: this board first, then the levels after it.';
@@ -292,13 +297,14 @@ export async function renderPuzzleEditor(root, ctx) {
     const rows = analyseLevels(pz, { seeds: 40, to: pz.levels.length + (pz.endless.enabled ? 6 : 0) });
     const maxPct = Math.max(1, ...rows.map((r) => r.bestPct.mean));
     curve.replaceChildren(h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-curve' },
-      h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Best (mean)', 'Worst 10%', 'Par', 'Time'].map((x) => h('th', {}, x)))),
+      h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Best (mean)', 'Worst 10%', 'Target', 'Par', 'Time'].map((x) => h('th', {}, x)))),
       h('tbody', {}, rows.map((r) => h('tr', { class: `${r.spec.generated ? 'pz-gen' : ''} ${r.n === preview.level ? 'pz-ed-current' : ''}`, onclick: () => { preview.level = r.n; drawForms(); refreshSide(); } },
         h('td', {}, String(r.n), r.spec.generated ? h('span', { class: 'muted' }, ' ∞') : null),
         h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}°` : ''}`),
         h('td', {}, Object.entries(r.counts).filter(([id]) => id !== pz.fill).map(([, n]) => n).join(' + ')),
         h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${(r.bestPct.mean / maxPct) * 100}%` } }), h('span', {}, pct(r.bestPct.mean))),
         h('td', {}, pct(r.bestPct.p10)),
+        h('td', {}, r.targetPct ? pct(r.targetPct) : '–'),
         h('td', {}, String(r.par)),
         h('td', {}, secs(r.timeLimitMs))))))));
   }
@@ -435,7 +441,8 @@ export async function renderPuzzleTests(root, ctx) {
       view.fit(260, 260);
       return h('figure', { class: 'pz-replay' }, view.el,
         h('figcaption', { class: 'small' },
-          h('b', {}, `Level ${l.n}`), ` · ${l.cols}×${l.rows} · `,
+          h('b', {}, `Level ${l.n}${l.attempt ? ` (try ${l.attempt + 1})` : ''}`), ` · ${l.cols}×${l.rows} · `,
+          l.target ? `target ${l.target} · ` : '',
           l.spec?.name ? `${l.spec.name} · ` : '',
           l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}${l.bonus ? ` +${l.bonus.total} bonus (${l.streak} in a row)` : ''}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
           h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
@@ -446,5 +453,5 @@ export async function renderPuzzleTests(root, ctx) {
   await load();
 }
 
-const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
+const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', short: 'fell short of the target', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
 const LOCK_TEXT = { lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };

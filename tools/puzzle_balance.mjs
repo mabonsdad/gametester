@@ -9,7 +9,7 @@
 //
 // Columns: level, size, special tiles, best possible as % of the board (mean,
 // worst 10%, min-max), how many rectangles tie for best (median: 1 = a single
-// answer to find), and par points.
+// answer to find), par points, and the level's target as % of the board.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { greedProject } from '../static/js/puzzle/samples.js';
 import { normalizePuzzleProject } from '../static/js/puzzle/model.js';
@@ -26,7 +26,7 @@ const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)
 
 const pct = (x) => `${x.toFixed(1)}%`.padStart(6);
 console.log(`${project.name}: ${seeds} boards per level\n`);
-console.log('level  size           specials  best mean  worst10  range          ties  par');
+console.log('level  size           specials  best mean  worst10  range          ties  par  target');
 for (const r of rows) {
   const specials = Object.entries(r.counts).filter(([id]) => id !== P.fill).map(([, n]) => n).join('+');
   console.log([
@@ -38,6 +38,7 @@ for (const r of rows) {
     `   ${pct(r.bestPct.min)}-${pct(r.bestPct.max).trim()}`.padEnd(17),
     String(r.ways).padStart(4),
     String(r.par).padStart(5),
+    r.targetPct ? `  ${pct(r.targetPct)}` : '',
   ].join(''));
 }
 const out = opt('json', null);

@@ -7,6 +7,9 @@
 // the address: &level=N starts at level N, &seed=X uses that seed (both
 // mark the run as a test, kept off the high scores).
 //
+// Before each level a briefing says what it asks: its target (and, later,
+// any rule of its own); a lost level costs a life and is played again.
+//
 // Each game a player finishes starts puzzle.progression.perGame levels
 // later than the one before (kept in this browser, per game and name).
 //
@@ -24,7 +27,7 @@ import { createRun, finishLevel, levelsCleared, prepareLevel, startRound } from 
 import { boardView } from './render.js';
 import { iconFor, s } from './icons.js';
 import { keepScores, placings, runEntry, scoreTables } from './scores.js';
-import { meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
+import { livesWidget, meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
 import { countdown } from '../widgets/countdown.js';
 import { tally } from '../widgets/tally.js';
 import { scoreTabs } from '../widgets/scoretable.js';
@@ -235,13 +238,15 @@ function buildStage() {
     meter: meterWidget({ label: t('Taken') }),
     total: scoreWidget({ label: t('Total') }),
     timer: timerWidget({ label: t('Time') }),
+    lives: P().lives > 1 ? livesWidget({ label: t('Lives'), max: P().lives }) : null,
   };
   stage = h('div', { class: 'pz-stage' });
   app.replaceChildren(h('div', { class: 'pz-game' },
-    h('div', { class: 'pz-hud' }, hud.level.el, hud.meter.el, hud.total.el, hud.timer.el,
+    h('div', { class: `pz-hud ${hud.lives ? 'pz-hud-lives' : ''}` }, hud.level.el, hud.lives?.el, hud.meter.el, hud.total.el, hud.timer.el,
       h('button', { class: 'pz-quit', title: t('Stop'), 'aria-label': t('Stop'), onclick: quit }, '✕')),
     stage));
   hud.total.set(run.total, { animate: false });
+  hud.lives?.set(run.lives);
 }
 
 function fitBoard() {
@@ -258,16 +263,23 @@ async function playLevel() {
   const round = startRound(project, lv);
   const view = boardView(lv.board, P());
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false };
+  const me = playing;
+  hud.level.set(lv.n);
+  hud.meter.set(0, { mark: markOf(lv) });
+  hud.timer.set(lv.timeLimitMs, lv.timeLimitMs);
+  session.state.turn.number = lv.n;
+  // What the level asks, before its board is shown.
+  stage.className = 'pz-stage';
+  stage.replaceChildren();
+  const b = briefing(lv);
+  me.brief = tally(stage, { title: b.title, subtitle: b.subtitle, extra: h('div', { class: 'pz-brief' }, b.lines), button: t('Ready ▶') });
+  if ((await me.brief.done) === false || playing !== me) return;
+  me.brief = null;
   // (The level's name - "Diagonal", "Fat cross"... - over the board.)
   stage.replaceChildren(view.el, lv.spec.name ? h('div', { class: 'pz-level-tag' }, lv.spec.name) : '');
   stage.classList.toggle('pz-tagged', !!lv.spec.name);
   stage.classList.add('pz-waiting');
   fitBoard();
-  hud.level.set(lv.n);
-  hud.meter.set(0);
-  hud.timer.set(lv.timeLimitMs, lv.timeLimitMs);
-  session.state.turn.number = lv.n;
-  const me = playing;
   const cd = countdown(stage, { ms: lv.countdownMs });
   me.countdown = cd;
   if (!(await cd.done) || playing !== me) return;
@@ -279,6 +291,22 @@ async function playLevel() {
     if (left <= 0 && !me.round.done) { me.round.timeout(); draw(); endLevel(); }
   }).start();
   bindPointer(me);
+}
+
+// The target as a % of the board, for the meter's line.
+const markOf = (lv) => (lv.target && lv.board.live ? (100 * lv.target) / lv.board.live : null);
+
+// A level's briefing: { title, subtitle, lines }. Its target, which try this
+// is, and the lives left; level rule variants will add their lines here.
+function briefing(lv) {
+  const lines = [];
+  if (lv.target) {
+    lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the biggest rectangle on this plate.', { pct: Math.round(P().target.share * 100) })));
+  }
+  if (lv.attempt) lines.push(h('p', {}, t('Try {n}, on a new plate.', { n: lv.attempt + 1 })));
+  if (P().lives > 1) lines.push(h('p', { class: 'pz-brief-lives' }, '♥'.repeat(run.lives), ' ', tn(run.lives, '{n} life left', '{n} lives left')));
+  return { title: t('Level {n}', { n: lv.n }), subtitle: lv.spec.name || '', lines };
 }
 
 // ---------------------------------------------------------------- input
@@ -335,7 +363,7 @@ function draw() {
   view.band(round.phase === 'dragging' ? round.band() : null);
   view.pieces(round.taken, round.phase === 'dragging' ? round.touched : []);
   if (round.phase === 'failed') view.hits(round.hits);
-  hud.meter.set(lv.board.live ? (100 * round.selected) / lv.board.live : 0, { state });
+  hud.meter.set(lv.board.live ? (100 * round.selected) / lv.board.live : 0, { state, mark: markOf(lv) });
 }
 
 // ---------------------------------------------------------------- a level's end
@@ -377,6 +405,7 @@ async function endLevel() {
       result: { label: t('Level score'), value: rec.points + (B?.total || 0), prefix: '+' },
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
+        rec.target ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
         rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best ? t('Perfect: the biggest rectangle there was!') : t('The biggest possible: {n} squares (dashed).', { n: rec.best })) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
       button: run.status === 'complete' ? t('Finish') : t('Next level ▶'),
@@ -388,9 +417,24 @@ async function endLevel() {
     playLevel();
   } else {
     stage.classList.add(`pz-lost-${rec.reason}`);
-    await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : 600));
+    hud.lives?.set(run.lives);
+    // Short of the target: show what was there to take.
+    if (rec.reason === 'short' && rec.bestRect) me.view.mark(rec.bestRect);
+    await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' ? 900 : 600));
     if (playing !== me) return;
-    endRun(rec);
+    if (run.status !== 'playing') return endRun(rec);
+    // A life lost: the same level again, on a new plate.
+    const tl = tally(stage, {
+      title: lostTitle(rec, me.lv.board),
+      subtitle: tn(run.lives, 'You have {n} life left.', 'You have {n} lives left.'),
+      tone: 'bad',
+      extra: h('div', { class: 'pz-tally-extra' },
+        rec.reason === 'short' ? h('p', { class: 'pz-muted' }, t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null),
+      button: t('Try again ▶'),
+    });
+    await tl.done;
+    if (playing !== me) return;
+    playLevel();
   }
 }
 
@@ -402,6 +446,7 @@ function lostTitle(rec, board) {
     return t('Oh no, a {tile}!', { tile });
   }
   if (rec.reason === 'timeout') return t("Time's up!");
+  if (rec.reason === 'short') return t('Short of the target!');
   return t('Nothing taken!');
 }
 
@@ -425,7 +470,7 @@ async function endRun(rec = null) {
   const done = run.end === 'complete';
   const tl = tally(stage || app, {
     title: done ? t('All levels cleared!') : lostTitle(rec, me?.lv.board),
-    subtitle: done ? '' : t('You keep the score from before this level.'),
+    subtitle: done ? '' : P().lives > 1 ? t('No lives left. You keep your score.') : t('You keep the score from before this level.'),
     tone: done ? 'good' : 'bad',
     rows: [
       { label: t('Levels cleared'), value: run.levels.filter((l) => l.passed).length },
@@ -450,6 +495,7 @@ function stopPlaying() {
   if (!playing) return;
   playing.loop?.stop();
   playing.countdown?.cancel();
+  playing.brief?.close(false);
   playing.ended = true;
   playing = null;
 }

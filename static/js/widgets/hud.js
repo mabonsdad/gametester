@@ -25,19 +25,41 @@ export function timerWidget({ label = t('Time'), warnMs = 1000 } = {}) {
   };
 }
 
-// A percentage (0-100) with a bar: set(pct).
+// A percentage (0-100) with a bar: set(pct, { state, mark }). mark (a %)
+// draws a target line on the bar; reaching it adds the class wg-reached.
 export function meterWidget({ label = t('Level'), digits = 0 } = {}) {
   const value = h('b', { class: 'wg-value' }, '0');
   const fill = h('i', { class: 'wg-fill' });
+  const tick = h('i', { class: 'wg-mark', hidden: true });
   const el = h('div', { class: 'wg wg-meter' },
-    h('span', { class: 'wg-label' }, label), value, h('span', { class: 'wg-unit' }, '%'), h('span', { class: 'wg-bar' }, fill));
+    h('span', { class: 'wg-label' }, label), value, h('span', { class: 'wg-unit' }, '%'), h('span', { class: 'wg-bar' }, fill, tick));
   return {
     el,
-    set(pct, { state = '' } = {}) {
+    set(pct, { state = '', mark = null } = {}) {
       const p = Math.max(0, Math.min(100, pct || 0));
       value.textContent = p.toFixed(digits);
       fill.style.transform = `scaleX(${p / 100})`;
       el.dataset.state = state;
+      tick.hidden = mark == null;
+      if (mark != null) tick.style.left = `${Math.max(0, Math.min(100, mark))}%`;
+      el.classList.toggle('wg-reached', mark != null && p >= mark - 1e-9);
+    },
+  };
+}
+
+// Lives as hearts: set(n) (one goes grey, with a shake, when n drops).
+export function livesWidget({ label = t('Lives'), max = 3 } = {}) {
+  const hearts = Array.from({ length: max }, () => h('i', { class: 'wg-heart', 'aria-hidden': 'true' }, '♥'));
+  const row = h('b', { class: 'wg-value wg-hearts' }, hearts);
+  const el = h('div', { class: 'wg wg-lives', role: 'img' }, h('span', { class: 'wg-label' }, label), row);
+  let shown = max;
+  return {
+    el,
+    set(n) {
+      hearts.forEach((x, i) => x.classList.toggle('wg-heart-off', i >= n));
+      if (n < shown && !reducedMotion()) { el.classList.remove('wg-lost'); void el.offsetWidth; el.classList.add('wg-lost'); }
+      shown = n;
+      el.setAttribute('aria-label', `${label}: ${n}`);
     },
   };
 }
