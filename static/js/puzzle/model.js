@@ -47,7 +47,8 @@
 //     lives: 3,                         a lost level costs a life and is
 //                                       played again on a new board; the
 //                                       game ends with the last life
-//     variants: [{ id, name, base, every, from, rects, timeLimitMs,
+//     variants: [{ id, name, base, every, from, mechanic, rects, blasts,
+//                  timeLimitMs, revealMs, find: { count, addEvery, max },
 //                  target: { share, shareTo, rampTo } }]
 //                                       rule variants: puzzle types on the same
 //                                       board. The base one (Greed: sPEAd) is
@@ -56,14 +57,22 @@
 //                                       specials) takes the level, e.g.
 //                                       StrategPEA: 3 rectangles in 30 s, their
 //                                       union against a target that rises from
-//                                       `share` to `shareTo` by level `rampTo`
+//                                       `share` to `shareTo` by level `rampTo`;
+//                                       TorPEAdo: blow up `blasts` forbidden
+//                                       tiles, then one rectangle; DisaPEAr
+//                                       (mechanic memoryTap): `find.count`
+//                                       targets among forbidden tiles, shown
+//                                       for revealMs, then tap them all.
+//                                       When two scheduled variants fall on
+//                                       one level, one is picked at random
+//                                       (the same in every game).
 //     highScores: { milestones: [] },   "quickest to N points" tables
 //     look: { background, board, cell, accent, ink },
 //   }
 //
 // Card projects have no kind (or kind: 'cards') and are unaffected.
 import { normalizeProject, uid } from '../model.js';
-import { mechanicOf, mechanicOptions } from './mechanics/index.js';
+import { MECHANICS, mechanicOf, mechanicOptions } from './mechanics/index.js';
 import { makeRng, seedFrom } from './rng.js';
 import { PLACEMENTS, SHAPES } from './board.js';
 
@@ -117,7 +126,7 @@ export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
 export const defaultTarget = () => ({ share: 0 });
 // The rules of a level with no variant.
-export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, rects: 1, timeLimitMs: null, target: null, every: [5, 5], from: 1 });
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1 });
 
 export function defaultPuzzle() {
   return {
@@ -246,8 +255,17 @@ export function normalizeVariant(v = {}, i = 0) {
     base: !!v.base,
     every: [lo, hi],
     from: clampInt(v.from, 1, 1000, 1),
+    // '' = the puzzle's own mechanic; memoryTap = DisaPEAr.
+    mechanic: MECHANICS[v.mechanic] ? v.mechanic : '',
     rects: clampInt(v.rects, 1, 9, 1),
+    blasts: clampInt(v.blasts, 0, 5, 0),
     timeLimitMs: v.timeLimitMs == null || v.timeLimitMs === '' ? null : clampInt(v.timeLimitMs, 300, 600000, 3000),
+    revealMs: clampInt(v.revealMs, 500, 60000, 5000),
+    find: {
+      count: clampInt(v.find?.count, 1, 100, 3),
+      addEvery: clampInt(v.find?.addEvery, 0, 1000, 6),
+      max: Math.max(clampInt(v.find?.count, 1, 100, 3), clampInt(v.find?.max, 1, 100, 10)),
+    },
     // null: the puzzle's own target (puzzle.target).
     target: T && T.share != null && T.share !== '' ? {
       share: share(T.share),
@@ -268,7 +286,15 @@ export function variantOf(puzzle, spec) {
 // on level `from`, then one every `every[0]`-`every[1]` levels (the gaps
 // picked at random, the same for every game).
 export function scheduledVariant(puzzle, n) {
-  return (puzzle.variants || []).find((v) => !v.base && (n === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, n))) || null;
+  const due = (puzzle.variants || []).filter((v) => !v.base && (n === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, n)));
+  return due.length > 1 ? due[makeRng(seedFrom('variant-pick', n)).int(due.length)] : due[0] || null;
+}
+
+// DisaPEAr: how many targets to find on level n.
+export function findCount(variant, n) {
+  const f = variant.find || { count: 3, addEvery: 0, max: 3 };
+  const more = f.addEvery ? Math.floor(Math.max(0, n - variant.from) / f.addEvery) : 0;
+  return Math.min(f.max, f.count + more);
 }
 
 // The share of the best a level must take: the variant's (rising from

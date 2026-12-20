@@ -179,7 +179,8 @@ export function createBoard(puzzle, spec, seed) {
   const cols = Math.max(1, Math.round(spec.cols));
   const rows = Math.max(1, Math.round(spec.rows));
   const live = Array.isArray(spec.mask) && spec.mask.length ? maskLive(spec.mask) : (SHAPES[spec.shape] || SHAPES.rect).live(cols, rows);
-  const fill = puzzle.fill || puzzle.tiles[0]?.id;
+  // (spec.fill: another filler, e.g. DisaPEAr's plate of sprouts.)
+  const fill = spec.fill || puzzle.fill || puzzle.tiles[0]?.id;
   const defs = tileDefs(puzzle);
   const board = { cols, rows, seed, rotate: Number(spec.rotate) || 0, cells: [], pieces: [], counts: {}, live: 0 };
   for (let y = 0; y < rows; y++) {
@@ -534,4 +535,36 @@ function popcount(x) {
   x -= (x >>> 1) & 0x55555555;
   x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
   return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+
+// ---------------------------------------------------------------- a blast first
+// TorPEAdo: the player may first blow up one forbidden tile (or big tile),
+// leaving a crater (nothing to take, nothing to fear), then make one
+// rectangle. Each forbidden tile is tried as the one to blow up.
+// -> bestRect's answer for the best one, with blast: cell index (for a
+// piece, one of its cells), or null when blowing nothing up is as good.
+export const CRATER = '__crater';
+
+export function blasted(board, i) {
+  const c = board.cells[i];
+  if (!c) return board;
+  const cells = board.cells.slice();
+  const pieces = board.pieces ? board.pieces.slice() : [];
+  const gone = c.piece != null ? board.pieces[c.piece].cells : [i];
+  if (c.piece != null) pieces[c.piece] = { ...pieces[c.piece], tile: CRATER };
+  for (const k of gone) cells[k] = { ...cells[k], tile: CRATER, piece: null };
+  return { ...board, cells, pieces };
+}
+
+export function bestBlast(board, puzzle) {
+  const R = roles(puzzle);
+  let best = { ...bestRect(board, puzzle), blast: null };
+  const seen = new Set();
+  for (const c of board.cells) {
+    if (!R.forbidden.has(c.tile)) continue;
+    if (c.piece != null) { if (seen.has(c.piece)) continue; seen.add(c.piece); }
+    const b = bestRect(blasted(board, c.i), puzzle);
+    if (b.count > best.count) best = { ...b, blast: c.i };
+  }
+  return best;
 }

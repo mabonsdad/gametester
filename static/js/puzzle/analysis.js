@@ -7,10 +7,10 @@
 // are to get it, and the "par" score for a player who finds it in a given
 // share of the time.
 import { createBoard } from './board.js';
-import { levelSpec, timeLimitOf } from './model.js';
+import { levelSpec, timeLimitOf, variantOf } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
-import { solveLevel } from './run.js';
+import { solveLevel, variantSpec } from './run.js';
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const quantile = (xs, q) => {
@@ -20,10 +20,13 @@ const quantile = (xs, q) => {
 };
 export const median = (xs) => quantile(xs, 0.5);
 
-export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt = 'analysis', variant = '' } = {}) {
+export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt = 'analysis', variant = '', blastSeeds = 12 } = {}) {
   let spec = levelSpec(puzzle, n);
   if (!spec) return null;
   if (variant && puzzle.variants?.some((v) => v.id === variant)) spec = { ...spec, variant };
+  spec = variantSpec(puzzle, spec);
+  // (TorPEAdo solves a board once per forbidden tile: fewer boards.)
+  if (variantOf(puzzle, spec).blasts) seeds = Math.min(seeds, blastSeeds);
   const timeLimitMs = timeLimitOf(puzzle, spec);
   const bests = [];
   const pcts = [];

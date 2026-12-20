@@ -13,7 +13,7 @@ import { ICONS, iconFor, s } from '../puzzle/icons.js';
 import { boardView } from '../puzzle/render.js';
 import { SCORE_VARS, checkFormula, levelPoints, scoreVars } from '../puzzle/scoring.js';
 import { analyseLevels, playtestInsights } from '../puzzle/analysis.js';
-import { bestMarks, solveLevel } from '../puzzle/run.js';
+import { bestMarks, solveLevel, variantSpec } from '../puzzle/run.js';
 import { scoreTables } from '../puzzle/scores.js';
 import { scoreTabs } from '../widgets/scoretable.js';
 import { fmtDuration } from '../widgets/loop.js';
@@ -90,7 +90,7 @@ export async function renderPuzzleEditor(root, ctx) {
     };
     return h('section', { class: 'panel' },
       h('h2', {}, 'Mechanic & timing'),
-      field('Core mechanic', select(pz, 'mechanic', Object.fromEntries(Object.values(MECHANICS).map((x) => [x.id, x.label])), rebuild)),
+      field('Core mechanic', select(pz, 'mechanic', Object.fromEntries(Object.values(MECHANICS).filter((x) => x.id !== 'memoryTap').map((x) => [x.id, x.label])), rebuild)),
       h('div', { class: 'grid-2' }, Object.entries(m.options || {}).map(optField)),
       summary,
       h('div', { class: 'grid-3' },
@@ -235,31 +235,39 @@ export async function renderPuzzleEditor(root, ctx) {
         changed();
       },
     });
+    const na = () => h('span', { class: 'muted' }, '–');
     const rows = pz.variants.map((v, i) => h('tr', {},
       h('td', {}, text(v, 'name', { class: 'pz-ed-name' })),
+      h('td', {}, select(v, 'mechanic', { '': 'Rectangles', memoryTap: 'Memory tap' }, rebuild)),
       h('td', { title: 'The usual rules: every level not taken by a scheduled variant' }, h('input', { type: 'radio', name: 'pz-base-variant', checked: !!v.base, onchange: () => { pz.variants.forEach((x) => { x.base = x === v; }); rebuild(); } })),
       h('td', {}, v.base ? h('span', { class: 'muted' }, '–') : number(v, 'from', { min: 1, step: 1, cls: 'tiny' })),
       h('td', { class: 'nowrap' }, v.base ? h('span', { class: 'muted' }, '–') : h('span', {}, number(v.every, 0, { min: 1, step: 1, cls: 'tiny' }), ' to ', number(v.every, 1, { min: 1, step: 1, cls: 'tiny' }))),
-      h('td', {}, number(v, 'rects', { min: 1, max: 9, step: 1, cls: 'tiny' })),
+      h('td', {}, v.mechanic === 'memoryTap' ? na() : number(v, 'rects', { min: 1, max: 9, step: 1, cls: 'tiny' })),
+      h('td', { title: 'Forbidden tiles the player may blow up before the rectangle (one rectangle only)' }, v.mechanic === 'memoryTap' || v.rects > 1 ? na() : number(v, 'blasts', { min: 0, max: 5, step: 1, cls: 'tiny' })),
       h('td', {}, number(v, 'timeLimitMs', { scale: 1000, step: 0.5, min: 0.3, blank: null, cls: 'tiny', placeholder: secs(pz.timing.timeLimitMs).replace(' s', '') })),
-      h('td', { class: 'nowrap' }, share(v, 'share'), ' → ', share(v, 'shareTo', { disabled: !v.target }), ' by ', h('input', {
+      h('td', { title: 'Memory tap: how long the board shows before it hides' }, v.mechanic === 'memoryTap' ? number(v, 'revealMs', { scale: 1000, step: 0.5, min: 0.5, cls: 'tiny' }) : na()),
+      h('td', { class: 'nowrap', title: 'Memory tap: targets to find, one more every N levels, at most' }, v.mechanic === 'memoryTap'
+        ? h('span', {}, number(v.find, 'count', { min: 1, step: 1, cls: 'tiny' }), ' +1 every ', number(v.find, 'addEvery', { min: 0, step: 1, cls: 'tiny' }), ' max ', number(v.find, 'max', { min: 1, step: 1, cls: 'tiny' }))
+        : na()),
+      h('td', { class: 'nowrap' }, v.mechanic === 'memoryTap' ? h('span', { class: 'muted small' }, 'all of them') : h('span', {}, share(v, 'share'), ' → ', share(v, 'shareTo', { disabled: !v.target }), ' by ', h('input', {
         type: 'number', class: 'tiny', min: 1, step: 1, value: v.target?.rampTo ?? '', disabled: !v.target,
         oninput: (e) => { if (v.target) { v.target.rampTo = Number(e.target.value) || 40; changed(); } },
-      })),
+      }))),
       h('td', {}, del(i))));
-    const addStrategpea = () => {
+    // Greed's variants (an older Greed project can add them here).
+    const add = (preset) => {
       if (!pz.variants.some((v) => v.base)) pz.variants.unshift({ id: 'spead', name: 'sPEAd', base: true });
-      pz.variants.push({ id: pz.variants.some((v) => v.id === 'strategpea') ? `variant${Date.now() % 100000}` : 'strategpea', name: 'StrategPEA', every: [3, 5], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } });
+      pz.variants.push({ ...JSON.parse(JSON.stringify(preset)), id: pz.variants.some((v) => v.id === preset.id) ? `variant${Date.now() % 100000}` : preset.id });
       rebuild();
     };
     return h('section', { class: 'panel' },
       h('h2', {}, 'Rule variants'),
-      h('p', { class: 'muted small' }, 'Puzzle types on the same boards. The base one is every level\'s rules unless a scheduled one takes the level: the first on its "from" level, then one every so many levels (the gap picked at random, the same in every game). A variant can ask for several rectangles (squares inside more than one count once; the level ends when the last is fixed, and time running out before then loses it), have its own time limit, and its own target: a share of the most that many rectangles could take, rising to a second share by a level. The briefing before each level names the variant.'),
+      h('p', { class: 'muted small' }, 'Puzzle types on the same boards. The base one is every level\'s rules unless a scheduled one takes the level: the first on its "from" level, then one every so many levels (the gap picked at random, the same in every game; when two fall on one level, one is picked at random). A rectangles variant can ask for several (squares inside more than one count once; the level ends when the last is fixed, and time running out before then loses it) or let the first presses blow up forbidden tiles (blasts), with its own time limit and target: a share of the best the solver finds, rising to a second share by a level. A memory tap variant turns the plate over (all forbidden tiles but a few targets), shows it for a while, hides it, and every target must be tapped. The briefing before each level names the variant, with a line of rules and a little animation.'),
       rows.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' },
-        h('thead', {}, h('tr', {}, ['Name', 'Base', 'First level', 'Then every', 'Rectangles', 'Time (s)', 'Target share → rising to, by level', ''].map((x) => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['Name', 'Kind', 'Base', 'First level', 'Then every', 'Rectangles', 'Blasts', 'Time (s)', 'Shown for (s)', 'To find', 'Target share → rising to, by level', ''].map((x) => h('th', {}, x)))),
         h('tbody', {}, rows))) : null,
       h('div', { class: 'row gap wrap' },
-        h('button', { class: 'btn small', onclick: addStrategpea }, '+ Add StrategPEA (3 rectangles, 30 s)'),
+        VARIANT_PRESETS.map((v) => h('button', { class: 'btn small', onclick: () => add(v) }, `+ Add ${v.name} (${v.hint})`)),
         h('button', { class: 'btn small', onclick: () => { pz.variants.push({ id: `variant${Date.now() % 100000}`, name: 'New variant', base: !pz.variants.length, every: [4, 6], from: 3, rects: 1, timeLimitMs: null, target: null }); rebuild(); } }, '+ Add variant')));
   }
 
@@ -314,26 +322,29 @@ export async function renderPuzzleEditor(root, ctx) {
     const pz = clean(project);
     let spec = levelSpec(pz, preview.level);
     if (!spec) { previewBox.replaceChildren(h('p', { class: 'muted' }, 'No such level.')); return; }
+    spec = variantSpec(pz, spec);
     if (preview.upright && pz.portrait) spec = uprightSpec(spec);
     // The board a game with this seed gets at this level (see levelSeed).
     const board = createBoard(pz, spec, levelSeed(preview.seed, preview.level));
     const view = boardView(board, pz, { className: 'pz-ed-board' });
     const lv = solveLevel(pz, board, spec);
     const b = lv.best;
-    if (preview.best && b.count) (b.rects || [b]).forEach((r) => view.mark(r, 'pz-best-ed'));
+    if (preview.best && b.count && lv.kind !== 'memory') (b.rects || [b]).forEach((r) => view.mark(r, 'pz-best-ed'));
+    if (preview.best && b.blast != null) view.blasts([b.blast], { burst: false });
     previewBox.replaceChildren(view.el);
     view.fit(previewBox.clientWidth || 360, preview.upright ? 460 : 380);
     const limit = timeLimitOf(pz, spec);
     const vars = scoreVars({ board, puzzle: pz, selected: b.count, best: b.count, timeLeftMs: limit / 2, timeLimitMs: limit, level: preview.level });
     const counts = Object.entries(board.counts).map(([id, n]) => `${n} ${pz.tiles.find((x) => x.id === id)?.name || id}`).join(', ');
-    stats.replaceChildren(
+    // (In a div: replaceChildren would write a null out as "null".)
+    stats.replaceChildren(h('div', {},
       h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
       h('p', { class: 'muted' }, counts),
-      lv.variant.name ? h('p', {}, `Rules: ${lv.variant.name}${lv.rects > 1 ? ` (${lv.rects} rectangles)` : ''}.`) : null,
-      lv.target ? h('p', {}, `Target: at least ${lv.target} (${Math.round(lv.share * 100)}% of the best).`) : null,
-      lv.rects > 1
+      lv.variant.name ? h('p', {}, `Rules: ${lv.variant.name}${lv.rects > 1 ? ` (${lv.rects} rectangles)` : lv.blasts ? ` (blow up ${lv.blasts} first)` : lv.kind === 'memory' ? ` (shown ${secs(lv.revealMs)}, then find all ${b.count})` : ''}.`) : null,
+      lv.target && lv.kind !== 'memory' ? h('p', {}, `Target: at least ${lv.target} (${Math.round(lv.share * 100)}% of the best).`) : null,
+      lv.kind === 'memory' ? null : lv.rects > 1
         ? h('p', {}, `Best ${lv.rects} rectangles together: ${b.count} = ${pct(vars.gridPct)} of the board (the best ${b.byCount.map((n, i) => `${i + 1}: ${n}`).join(', ')}). Par: ${levelPoints(pz, vars).points} points.`)
-        : h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`));
+        : h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`)));
     playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
     playLink.title = 'A test run from this level with this seed: this board first, then the levels after it.';
   }
@@ -347,7 +358,7 @@ export async function renderPuzzleEditor(root, ctx) {
       h('tbody', {}, rows.map((r) => h('tr', { class: `${r.spec.generated ? 'pz-gen' : ''} ${r.n === preview.level ? 'pz-ed-current' : ''}`, onclick: () => { preview.level = r.n; drawForms(); refreshSide(); } },
         h('td', {}, String(r.n), r.spec.generated ? h('span', { class: 'muted' }, ' ∞') : null),
         h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}°` : ''}`),
-        h('td', {}, Object.entries(r.counts).filter(([id]) => id !== pz.fill).map(([, n]) => n).join(' + ')),
+        h('td', {}, Object.entries(r.counts).filter(([id]) => id !== (r.spec.fill || pz.fill)).map(([, n]) => n).join(' + ')),
         h('td', {}, pz.variants.find((v) => v.id === r.variant && !v.base) ? r.variantName : ''),
         h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${(r.bestPct.mean / maxPct) * 100}%` } }), h('span', {}, pct(r.bestPct.mean))),
         h('td', {}, pct(r.bestPct.p10)),
@@ -484,6 +495,8 @@ export async function renderPuzzleTests(root, ctx) {
       if (l.rects?.length) view.rects(l.rects.filter((r) => !l.rect || JSON.stringify(r) !== JSON.stringify(l.rect)));
       if (l.rect) view.select(l.rect, l.passed ? 'locked' : 'failed');
       if (l.taken?.length) view.pieces(l.taken);
+      if (l.blasts?.length) view.blasts(l.blasts, { burst: false });
+      if (l.found?.length) view.reveal(l.found);
       if (l.hits?.length) view.hits(l.hits.map((i) => board.cells[i]));
       if (l.path) view.trace(l.path);
       view.fit(260, 260);
@@ -492,7 +505,7 @@ export async function renderPuzzleTests(root, ctx) {
           h('b', {}, `Level ${l.n}${l.attempt ? ` (try ${l.attempt + 1})` : ''}`), ` · ${l.cols}×${l.rows} · `,
           l.target ? `target ${l.target} · ` : '',
           l.spec?.name ? `${l.spec.name} · ` : '',
-          l.variant && pz.variants.find((v) => v.id === l.variant && !v.base) ? `${pz.variants.find((v) => v.id === l.variant).name}${l.rects ? ` (${l.rects.length} made)` : ''} · ` : '',
+          l.variant && pz.variants.find((v) => v.id === l.variant && !v.base) ? `${pz.variants.find((v) => v.id === l.variant).name}${l.rects ? ` (${l.rects.length} made)` : ''}${l.blasts ? ` (${l.blasts.length} blown up)` : ''}${l.found ? ` (${l.found.length} of ${l.best} found)` : ''} · ` : '',
           l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}${l.bonus ? ` +${l.bonus.total} bonus (${l.streak} in a row)` : ''}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
           h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
     });
@@ -502,5 +515,12 @@ export async function renderPuzzleTests(root, ctx) {
   await load();
 }
 
+// Greed's rule variants, to add to a project (see samples.js).
+const VARIANT_PRESETS = [
+  { id: 'strategpea', name: 'StrategPEA', hint: '3 rectangles, 30 s', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
+  { id: 'torpeado', name: 'TorPEAdo', hint: 'blow up a sprout, 12 s', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
+  { id: 'disapear', name: 'DisaPEAr', hint: 'remember the peas, 10 s', every: [5, 8], from: 7, mechanic: 'memoryTap', timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
+];
+
 const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', short: 'fell short of the target', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
-const LOCK_TEXT = { lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };
+const LOCK_TEXT = { found: 'finding them all', lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };

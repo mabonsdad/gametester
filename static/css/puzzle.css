@@ -71,8 +71,23 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
 .pz-brief p { margin: 6px 0 0; }
 .pz-brief-target { font-size: 22px; font-weight: 700; color: var(--pz-accent); }
 .pz-brief-lives { color: #ff5a6e; }
-.pz-brief-variant { line-height: 1.4; }
-.pz-brief-variant b { display: block; font-size: 20px; letter-spacing: .02em; color: var(--pz-ink); margin-bottom: 2px; }
+/* Rule variants: a name badge, one line of rules and a little animation. */
+.pz-variant-name { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--pz-accent); color: #1d1d1d; font-weight: 800; letter-spacing: .03em; }
+.pz-demo { display: block; width: 132px; height: auto; flex: none; border-radius: 10px; }
+.pz-brief-variant { display: flex; gap: 14px; align-items: center; line-height: 1.4; margin: 4px 0 10px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+.pz-brief-variant .pz-variant-name { font-size: 18px; }
+.pz-brief-variant p { margin: 6px 0 0; }
+.pz-variants { margin: 14px 0; }
+.pz-variants h2 { font-size: 16px; margin: 0 0 8px; }
+.pz-variants ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.pz-variant { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+.pz-variant .pz-demo { width: 104px; }
+.pz-variant p { margin: 4px 0 0; font-size: 13px; line-height: 1.35; }
+.pz-best-blast { stroke-dasharray: .14 .1; }
+@media (max-width: 520px) {
+  .pz-brief-variant { flex-direction: column; align-items: flex-start; }
+  .pz-brief-variant .pz-demo { width: 150px; }
+}
 .pz-sel-fixed { stroke-width: .07; }
 @media (max-width: 520px) {
   .pz-hud.pz-hud-lives { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px; }

@@ -23,7 +23,8 @@ import { uid } from '../model.js';
 import { h } from '../ui.js';
 import { LANGUAGES, detectLocale, localizeProject, locale, ordinal, setLocale, t, tn } from '../i18n.js';
 import { confetti } from '../confetti.js';
-import { gameSeed, normalizePuzzleProject } from './model.js';
+import { findCount, gameSeed, normalizePuzzleProject } from './model.js';
+import { demoKind, variantDemo } from './demo.js';
 import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
 import { iconFor, s } from './icons.js';
@@ -149,6 +150,37 @@ function tileLegend() {
     forbidden().map((x) => chip(x, big(x) ? t('never take more than {pct}% of one', { pct }) : t('never take one'))));
 }
 
+// ---------------------------------------------------------------- rule variants
+const hasVariants = () => P().variants.length > 1;
+// (One-word names in lower case mid-sentence - "pea" - but not "Brussels sprout".)
+const tileName = (tile) => { const n = tile?.name || ''; return /\s/.test(n) ? n : n.toLowerCase(); };
+const goodTile = () => tileOf(P().fill) || targets()[0];
+const badTile = () => forbidden().find((x) => (x.w || 1) * (x.h || 1) === 1) || forbidden()[0];
+
+// One line saying what a variant's levels ask. n: targets to find (DisaPEAr).
+function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {}) {
+  const sec = Math.round(ms / 100) / 10;
+  const kind = demoKind(v);
+  if (kind === 'memory') {
+    return t('Remember the {n} squares with a {tile}: after {r} seconds every square hides under a ?. Then tap all {n} in {s} seconds. Tap anything else and you lose a life.',
+      { n: n ?? findCount(v, v.from), tile: tileName(goodTile()), r: Math.round(v.revealMs / 100) / 10, s: sec });
+  }
+  if (kind === 'blast') return t('Tap a {tile} to blow it up, then drag one rectangle, in {s} seconds. Get close to the best there is.', { tile: tileName(badTile()), s: sec });
+  if (kind === 'multi') return t('Draw {n} rectangles in {s} seconds. Together they must reach the target; a square inside two of them counts once.', { n: v.rects, s: sec });
+  return t('Press, drag one rectangle round the {tile}s and lift, in {s} seconds.', { tile: tileName(goodTile()), s: sec });
+}
+
+// The start screen's list of level kinds (when there is more than one).
+function variantList() {
+  if (!hasVariants()) return null;
+  return h('div', { class: 'pz-variants' },
+    h('h2', {}, tn(P().variants.length, '{n} kind of level', '{n} kinds of level')),
+    h('ul', {}, P().variants.map((v) => h('li', { class: 'pz-variant' },
+      variantDemo(v, P()),
+      h('div', {}, h('b', { class: 'pz-variant-name' }, v.name), v.base ? null : h('span', { class: 'pz-muted' }, ` · ${t('from level {n}', { n: v.from })}`),
+        h('p', {}, variantRules(v)))))));
+}
+
 function languagePicker(onChange) {
   return h('label', { class: 'pz-lang' }, '🌐 ',
     h('select', { 'aria-label': t('Language'), onchange: (e) => { setLocale(e.target.value, { remember: true }); onChange(); } },
@@ -184,6 +216,7 @@ function welcome() {
       h('div', { class: 'pz-title-row' }, h('h1', {}, project.name), languagePicker(() => { localize(); welcome(); })),
       R.intro ? h('p', { class: 'pz-intro' }, R.intro) : null,
       tileLegend(),
+      variantList(),
       R.overview ? h('p', {}, R.overview) : null,
       R.objective ? h('p', {}, R.objective) : null,
       R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
@@ -288,6 +321,20 @@ async function playLevel() {
   me.countdown = cd;
   if (!(await cd.done) || playing !== me) return;
   stage.classList.remove('pz-waiting');
+  // DisaPEAr: the board for revealMs, then every square under a '?' (the
+  // clock starts then).
+  if (lv.kind === 'memory') {
+    const until = now() + lv.revealMs;
+    await new Promise((done) => {
+      me.loop = frameLoop((tm) => {
+        showTag(me, until - tm);
+        if (tm >= until) { me.loop.stop(); done(); }
+      }).start();
+    });
+    if (playing !== me) return;
+    view.cover(true);
+    showTag(me);
+  }
   me.goAt = now();
   me.loop = frameLoop((tm) => {
     const left = lv.timeLimitMs - (tm - me.goAt);
@@ -297,12 +344,18 @@ async function playLevel() {
   bindPointer(me);
 }
 
-function showTag(me) {
+// memoLeft: the time left to remember a DisaPEAr board.
+function showTag(me, memoLeft = null) {
   const { lv, round } = me;
-  const parts = [lv.spec.name];
-  if (lv.rects > 1) {
-    parts.push(lv.variant.name);
+  const parts = [lv.spec.name, hasVariants() || lv.rects > 1 ? lv.variant.name : ''];
+  if (lv.kind === 'memory') {
+    parts.push(memoLeft != null
+      ? t('remember! {s}', { s: (Math.max(0, memoLeft) / 1000).toFixed(1) })
+      : t('{n} of {of} found', { n: round.found.length, of: lv.best.count }));
+  } else if (lv.rects > 1) {
     parts.push(t('rectangle {n} of {of}', { n: Math.min(lv.rects, round.fixed.length + (round.done ? 0 : 1)), of: lv.rects }));
+  } else if (lv.blasts && round.blastsLeft > 0 && round.phase === 'ready') {
+    parts.push(t('tap a {tile} to blow it up', { tile: tileName(badTile()) }));
   }
   const text = parts.filter(Boolean).join(' · ');
   me.tag.textContent = text;
@@ -316,15 +369,17 @@ const markOf = (lv) => (lv.target && lv.board.live ? (100 * lv.target) / lv.boar
 // is, and the lives left; level rule variants will add their lines here.
 function briefing(lv) {
   const lines = [];
-  // The rule variant (when the puzzle has more than one).
-  if (P().variants.length > 1 || lv.rects > 1) {
-    const secs = Math.round(lv.timeLimitMs / 100) / 10;
-    lines.push(h('p', { class: 'pz-brief-variant' }, h('b', {}, lv.variant.name || ''), ' ',
-      lv.rects > 1
-        ? t('Draw {n} rectangles in {s} seconds. Together they must reach the target; a square inside two of them counts once.', { n: lv.rects, s: secs })
-        : t('One rectangle in {s} seconds.', { s: secs })));
+  // The rule variant (when the puzzle has more than one): its name, what it
+  // asks, and a little animation of the moves.
+  if (hasVariants() || lv.rects > 1) {
+    lines.push(h('div', { class: `pz-brief-variant pz-brief-${demoKind(lv.variant)}` },
+      variantDemo(lv.variant, P()),
+      h('div', {}, h('b', { class: 'pz-variant-name' }, lv.variant.name || ''),
+        h('p', {}, variantRules(lv.variant, { ms: lv.timeLimitMs, n: lv.best.count })))));
   }
-  if (lv.target) {
+  if (lv.kind === 'memory') {
+    // (Every target must be found: no separate target line.)
+  } else if (lv.target) {
     const pct = Math.round(lv.share * 100);
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
     lines.push(h('p', { class: 'pz-muted' }, lv.rects > 1
@@ -391,6 +446,17 @@ function bindPointer(me) {
 function draw() {
   const { round, view, lv } = playing;
   const state = round.phase === 'failed' ? 'failed' : round.phase === 'locked' ? 'locked' : 'live';
+  if (lv.kind === 'memory') {
+    const shown = playing.shown || (playing.shown = new Set());
+    const fresh = round.found.filter((i) => !shown.has(i));
+    fresh.forEach((i) => shown.add(i));
+    view.reveal(fresh);
+    if (round.phase === 'failed') { view.reveal(round.hits.map((c) => c.i), 'pz-hidden'); view.hits(round.hits); }
+    if (playing.tag) showTag(playing);
+    hud.meter.set(lv.best.count ? (100 * round.selected) / lv.best.count : 0, { state, mark: null });
+    return;
+  }
+  if (round.blasts?.length) view.blasts(round.blasts);
   view.select(round.rect, state);
   view.rects((round.rects || []).filter((r) => r !== round.rect));
   if (playing.tag) showTag(playing);
@@ -419,7 +485,7 @@ async function endLevel() {
   if (rec.passed) {
     // The biggest rectangle there was (dashed), for a moment before the tally.
     const missed = bestMarks(rec).length && rec.selected < rec.best;
-    if (missed) bestMarks(rec).forEach((r) => me.view.mark(r));
+    if (missed) showBest(me, rec);
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
     await new Promise((r) => setTimeout(r, missed ? 900 : 350));
@@ -428,19 +494,21 @@ async function endLevel() {
       title: t('Level {n} cleared!', { n: rec.n }),
       rows: [
         // (Scored on the share of the biggest rectangle, or of the whole board.)
-        /\bbestPct\b/.test(P().scoring.formula)
+        me.lv.kind === 'memory'
+          ? { label: t('Found all {n}', { n: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
+          : /\bbestPct\b/.test(P().scoring.formula)
           ? { label: t('{n} of a possible {best} squares', { n: rec.selected, best: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
           : { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         { label: t('Time left'), value: rec.timePct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         ...(B ? [{ label: t('Points'), value: rec.points, prefix: '+' }] : []),
-        ...(B?.best ? [{ label: t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),
+        ...(B?.best ? [{ label: me.lv.kind === 'memory' ? t('All found bonus') : t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),
         ...(B?.streak ? [{ label: t('{n} in a row!', { n: rec.streak }), value: B.streak, prefix: '+', cls: 'pz-bonus' }] : []),
       ],
       result: { label: t('Level score'), value: rec.points + (B?.total || 0), prefix: '+' },
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
-        rec.target ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
-        rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+        rec.target && me.lv.kind !== 'memory' ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
+        rec.best && me.lv.kind !== 'memory' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? (rec.rects ? t('Perfect: as much as {n} rectangles could take!', { n: rec.rects.length }) : t('Perfect: the biggest rectangle there was!'))
           : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
@@ -455,7 +523,13 @@ async function endLevel() {
     stage.classList.add(`pz-lost-${rec.reason}`);
     hud.lives?.set(run.lives);
     // Short of the target: show what was there to take.
-    if (rec.reason === 'short') bestMarks(rec).forEach((r) => me.view.mark(r));
+    if (rec.reason === 'short') showBest(me, rec);
+    // DisaPEAr: where they all were.
+    if (me.lv.kind === 'memory') {
+      me.view.cover(false);
+      me.view.hits(rec.hits.map((i) => me.lv.board.cells[i]));
+      me.lv.board.cells.filter((c) => c.tile === P().fill && !rec.found.includes(c.i)).forEach((c) => me.view.mark({ x0: c.x, y0: c.y, x1: c.x, y1: c.y }));
+    }
     await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' ? 900 : 600));
     if (playing !== me) return;
     if (run.status !== 'playing') return endRun(rec);
@@ -468,12 +542,23 @@ async function endLevel() {
         rec.reason === 'short' ? h('p', { class: 'pz-muted' }, rec.rects
           ? t('You took {n}; the target was {target} (the most {k} rectangles could take, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best, k: rec.rects.length })
           : t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null,
-        rec.reason === 'timeout' && me.lv.rects > 1 ? h('p', { class: 'pz-muted' }, t('{n} of {of} rectangles made.', { n: me.round.fixed.length, of: me.lv.rects })) : null),
+        rec.reason === 'timeout' && me.lv.rects > 1 ? h('p', { class: 'pz-muted' }, t('{n} of {of} rectangles made.', { n: me.round.fixed.length, of: me.lv.rects })) : null,
+        me.lv.kind === 'memory' ? h('p', { class: 'pz-muted' }, t('{n} of {of} found (the others are dashed).', { n: rec.selected, of: rec.best })) : null),
       button: t('Try again ▶'),
     });
     await tl.done;
     if (playing !== me) return;
     playLevel();
+  }
+}
+
+// The best there was, dashed (and for TorPEAdo, the tile to blow up).
+function showBest(me, rec) {
+  bestMarks(rec).forEach((r) => me.view.mark(r));
+  const b = rec.bestBlast != null ? me.lv.board.cells[rec.bestBlast] : null;
+  if (b && !(rec.blasts || []).includes(rec.bestBlast)) {
+    const p = b.piece != null ? me.lv.board.pieces[b.piece] : null;
+    me.view.mark(p ? { x0: p.x, y0: p.y, x1: p.x + p.w - 1, y1: p.y + p.h - 1 } : { x0: b.x, y0: b.y, x1: b.x, y1: b.y }, 'pz-best pz-best-blast');
   }
 }
 
