@@ -41,6 +41,22 @@
 //                                       (streak x streakBonus)
 //     progression: { perGame },         each finished game starts perGame
 //                                       levels later than the one before
+//     target: { share },                each level's target: at least this
+//                                       share of the biggest rectangle the
+//                                       solver finds (0 = no target)
+//     lives: 3,                         a lost level costs a life and is
+//                                       played again on a new board; the
+//                                       game ends with the last life
+//     variants: [{ id, name, base, every, from, rects, timeLimitMs,
+//                  target: { share, shareTo, rampTo } }]
+//                                       rule variants: puzzle types on the same
+//                                       board. The base one (Greed: sPEAd) is
+//                                       every level's rules unless a scheduled
+//                                       one (every 3-5 levels from `from`, like
+//                                       specials) takes the level, e.g.
+//                                       StrategPEA: 3 rectangles in 30 s, their
+//                                       union against a target that rises from
+//                                       `share` to `shareTo` by level `rampTo`
 //     highScores: { milestones: [] },   "quickest to N points" tables
 //     look: { background, board, cell, accent, ink },
 //   }
@@ -99,6 +115,9 @@ export const SURPRISES = {
 
 export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
+export const defaultTarget = () => ({ share: 0 });
+// The rules of a level with no variant.
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, rects: 1, timeLimitMs: null, target: null, every: [5, 5], from: 1 });
 
 export function defaultPuzzle() {
   return {
@@ -120,6 +139,9 @@ export function defaultPuzzle() {
     scoring: { formula: DEFAULT_FORMULA },
     bonus: defaultBonus(),
     progression: defaultProgression(),
+    target: defaultTarget(),
+    lives: 1,
+    variants: [],
     highScores: { milestones: [250, 500, 1000, 2000] },
     look: { background: '#17211b', board: '#f4f1e6', cell: '#e7e1cc', accent: '#ffcf4a', ink: '#f4f1e6' },
   };
@@ -186,6 +208,10 @@ export function normalizePuzzle(pz = {}) {
   out.bonus.streakEvery = Math.max(1, Math.round(out.bonus.streakEvery) || 3);
   out.progression = { ...defaultProgression(), ...(pz.progression || {}) };
   out.progression.perGame = clampInt(out.progression.perGame, 0, 50, 0);
+  out.target = { ...defaultTarget(), ...(pz.target || {}) };
+  out.target.share = Math.max(0, Math.min(1, num(out.target.share, 0)));
+  out.lives = clampInt(pz.lives, 1, 9, 1);
+  out.variants = (Array.isArray(pz.variants) ? pz.variants : []).map(normalizeVariant);
   out.highScores = { ...base.highScores, ...(pz.highScores || {}) };
   out.highScores.milestones = [...new Set((out.highScores.milestones || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
   out.look = { ...base.look, ...(pz.look || {}) };
@@ -207,6 +233,53 @@ export function normalizeSpecial(sp = {}, i = 0) {
       size: Math.max(0.3, Math.min(2, num(set.size, 1))),
     },
   };
+}
+
+export function normalizeVariant(v = {}, i = 0) {
+  const lo = clampInt(v.every?.[0], 1, 200, 5);
+  const hi = Math.max(lo, clampInt(v.every?.[1], 1, 200, lo));
+  const T = v.target;
+  const share = (x) => Math.max(0, Math.min(1, num(x, 0)));
+  return {
+    id: String(v.id || `variant${i + 1}`),
+    name: String(v.name || v.id || `Variant ${i + 1}`),
+    base: !!v.base,
+    every: [lo, hi],
+    from: clampInt(v.from, 1, 1000, 1),
+    rects: clampInt(v.rects, 1, 9, 1),
+    timeLimitMs: v.timeLimitMs == null || v.timeLimitMs === '' ? null : clampInt(v.timeLimitMs, 300, 600000, 3000),
+    // null: the puzzle's own target (puzzle.target).
+    target: T && T.share != null && T.share !== '' ? {
+      share: share(T.share),
+      shareTo: T.shareTo == null || T.shareTo === '' ? null : share(T.shareTo),
+      rampTo: clampInt(T.rampTo, 1, 1000, 40),
+    } : null,
+  };
+}
+
+// The rule variant a level is played with (the base one, or PLAIN_VARIANT
+// when the puzzle has none).
+export function variantOf(puzzle, spec) {
+  const list = puzzle.variants || [];
+  return list.find((v) => v.id === spec?.variant) || list.find((v) => v.base) || PLAIN_VARIANT;
+}
+
+// The scheduled variant of level n (not the base one), or null: the first
+// on level `from`, then one every `every[0]`-`every[1]` levels (the gaps
+// picked at random, the same for every game).
+export function scheduledVariant(puzzle, n) {
+  return (puzzle.variants || []).find((v) => !v.base && (n === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, n))) || null;
+}
+
+// The share of the best a level must take: the variant's (rising from
+// share to shareTo between its first level and rampTo), else the puzzle's.
+export function targetShare(puzzle, spec) {
+  const v = variantOf(puzzle, spec);
+  const T = v.target;
+  if (!T) return puzzle.target?.share || 0;
+  if (T.shareTo == null || !spec?.n) return T.share;
+  const k = T.rampTo > v.from ? Math.max(0, Math.min(1, (spec.n - v.from) / (T.rampTo - v.from))) : 1;
+  return T.share + (T.shareTo - T.share) * k;
 }
 
 export function normalizeIntroduce(r = {}) {
@@ -325,7 +398,9 @@ export function introduced(rule, n) {
 }
 
 function decorate(puzzle, spec, n) {
-  const out = { ...spec, rotate: spec.rotate || 0, special: [] };
+  const out = { ...spec, n, rotate: spec.rotate || 0, special: [] };
+  const v = scheduledVariant(puzzle, n) || (puzzle.variants || []).find((x) => x.base);
+  out.variant = v ? v.id : '';
   const big = new Set(puzzle.tiles.filter((t) => (t.w || 1) * (t.h || 1) > 1).map((t) => t.id));
   const labels = [];
   for (const sp of puzzle.specials || []) {
@@ -366,7 +441,8 @@ export function uprightSpec(spec) {
   return { ...spec, cols: spec.rows, rows: spec.cols, mask, upright: true };
 }
 
-export const timeLimitOf = (puzzle, spec) => spec?.timeLimitMs ?? puzzle.timing.timeLimitMs;
+// (A variant's own time limit comes first: StrategPEA's 30 s on any level.)
+export const timeLimitOf = (puzzle, spec) => variantOf(puzzle, spec).timeLimitMs ?? spec?.timeLimitMs ?? puzzle.timing.timeLimitMs;
 
 // The seed for a game: random, the project's fixed seed, or today's.
 export function gameSeed(puzzle, { now = Date.now(), random = Math.random } = {}) {

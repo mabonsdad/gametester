@@ -6,6 +6,7 @@
 //   view.fit(width, height)            size it to the space (keeps square cells)
 //   view.toCell(clientX, clientY)      -> { x, y } in cell units
 //   view.select(rect, state)           state: live | locked | failed
+//   view.rects(list)                   rectangles already fixed (several a level)
 //   view.band(band) view.hits(cells) view.pieces(taken, touched)
 //   view.mark(rect, cls)  view.clear()
 //
@@ -67,7 +68,10 @@ export function boardView(board, puzzle, { className = '' } = {}) {
   root.append(plate, cells, icons, over);
   const el = svg;
 
+  // Overlay shapes carry their own fill, so a stylesheet that has not loaded
+  // (or an old cached one) cannot leave them black, SVG's default.
   let selRect = null;
+  const fixedEls = [];
   let bandRect = null;
   const hitEls = [];
   const pieceEls = [];
@@ -92,13 +96,23 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     },
     select(r, state = 'live') {
       if (!r) { selRect?.remove(); selRect = null; return; }
-      if (!selRect) { selRect = s('rect', { class: 'pz-sel' }); over.append(selRect); }
+      if (!selRect) { selRect = s('rect', { class: 'pz-sel', fill: 'rgba(255, 207, 74, .28)' }); over.append(selRect); }
       setRect(selRect, r);
       selRect.setAttribute('class', `pz-sel pz-sel-${state}`);
     },
+    rects(list = []) {
+      fixedEls.splice(0).forEach((e) => e.remove());
+      for (const r of list) {
+        const e = s('rect', { class: 'pz-sel pz-sel-locked pz-sel-fixed', fill: 'rgba(255, 207, 74, .28)' });
+        setRect(e, r);
+        // (Under the one being dragged.)
+        over.prepend(e);
+        fixedEls.push(e);
+      }
+    },
     band(b) {
       if (!b) { bandRect?.remove(); bandRect = null; return; }
-      if (!bandRect) { bandRect = s('rect', { class: 'pz-band' }); over.append(bandRect); }
+      if (!bandRect) { bandRect = s('rect', { class: 'pz-band', fill: 'none' }); over.append(bandRect); }
       bandRect.setAttribute('x', b.x); bandRect.setAttribute('y', b.y);
       bandRect.setAttribute('width', Math.max(0.02, b.w)); bandRect.setAttribute('height', Math.max(0.02, b.h));
     },
@@ -111,7 +125,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         if (p && seen.has(p.i)) continue;
         if (p) seen.add(p.i);
         const r = p ? boxOf(p) : { x0: c.x, y0: c.y, x1: c.x, y1: c.y };
-        const e = s('rect', { class: 'pz-hit', x: r.x0 + 0.02, y: r.y0 + 0.02, width: r.x1 - r.x0 + 0.96, height: r.y1 - r.y0 + 0.96, rx: 0.16 });
+        const e = s('rect', { class: 'pz-hit', fill: 'rgba(255, 60, 50, .35)', x: r.x0 + 0.02, y: r.y0 + 0.02, width: r.x1 - r.x0 + 0.96, height: r.y1 - r.y0 + 0.96, rx: 0.16 });
         over.append(e);
         hitEls.push(e);
       }
@@ -123,7 +137,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         for (const k of list) {
           const p = board.pieces[k];
           if (!p) continue;
-          const e = s('rect', { class: `pz-piece ${cls}` });
+          const e = s('rect', { class: `pz-piece ${cls}`, fill: 'none', stroke: '#333', 'stroke-width': 0.06 });
           setRect(e, boxOf(p));
           over.append(e);
           pieceEls.push(e);
@@ -133,24 +147,32 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     // An extra outline (e.g. the best possible rectangle in the editor or a replay).
     mark(r, cls = 'pz-best') {
       if (!r) return;
-      const e = s('rect', { class: cls });
+      const e = s('rect', { class: cls, fill: 'none' });
       setRect(e, r);
       over.append(e);
       marks.push(e);
     },
     // A pointer path [[ms, x, y], ...] as a line (replays).
+    // (A 4th number in a point starts the drag of another rectangle.)
     trace(points, cls = 'pz-trace') {
       if (!points?.length) return;
-      const e = s('polyline', { class: cls, points: points.map(([, x, y]) => `${x},${y}`).join(' ') });
-      over.append(e);
-      marks.push(e);
-      const [, x, y] = points[0];
-      const dot = s('circle', { class: `${cls}-start`, cx: x, cy: y, r: 0.14 });
-      over.append(dot);
-      marks.push(dot);
+      const strokes = [];
+      for (const p of points) {
+        if (!strokes.length || (p[3] ?? 0) !== (strokes[strokes.length - 1][0][3] ?? 0)) strokes.push([]);
+        strokes[strokes.length - 1].push(p);
+      }
+      for (const st of strokes) {
+        const e = s('polyline', { class: cls, fill: 'none', points: st.map(([, x, y]) => `${x},${y}`).join(' ') });
+        over.append(e);
+        marks.push(e);
+        const [, x, y] = st[0];
+        const dot = s('circle', { class: `${cls}-start`, cx: x, cy: y, r: 0.14 });
+        over.append(dot);
+        marks.push(dot);
+      }
     },
     clear() {
-      this.select(null); this.band(null); this.hits([]); this.pieces();
+      this.select(null); this.rects([]); this.band(null); this.hits([]); this.pieces();
       marks.splice(0).forEach((e) => e.remove());
     },
   };

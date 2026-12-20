@@ -5,11 +5,14 @@
 //   node tools/puzzle_balance.mjs                     Greed, 200 boards a level
 //   node tools/puzzle_balance.mjs my.puzzle.json      an exported puzzle project
 //   options: --seeds 500  --to 20 (last level)  --time 0.5 (share of time left
-//            for par)  --json out.json
+//            for par)  --variant strategpea (every level with that rule
+//            variant)  --json out.json
 //
 // Columns: level, size, special tiles, best possible as % of the board (mean,
 // worst 10%, min-max), how many rectangles tie for best (median: 1 = a single
-// answer to find), and par points.
+// answer to find), par points, the level's target as % of the board, and
+// its rule variant. With several rectangles (StrategPEA) "best" is the most
+// they could take together.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { greedProject } from '../static/js/puzzle/samples.js';
 import { normalizePuzzleProject } from '../static/js/puzzle/model.js';
@@ -22,11 +25,11 @@ const project = file ? normalizePuzzleProject(JSON.parse(readFileSync(file, 'utf
 const P = project.puzzle;
 const seeds = Number(opt('seeds', 200));
 const to = Number(opt('to', P.levels.length + (P.endless.enabled ? 10 : 0)));
-const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)) });
+const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)), variant: opt('variant', '') });
 
 const pct = (x) => `${x.toFixed(1)}%`.padStart(6);
 console.log(`${project.name}: ${seeds} boards per level\n`);
-console.log('level  size           specials  best mean  worst10  range          ties  par');
+console.log('level  size           specials  best mean  worst10  range          ties  par  target  variant');
 for (const r of rows) {
   const specials = Object.entries(r.counts).filter(([id]) => id !== P.fill).map(([, n]) => n).join('+');
   console.log([
@@ -38,6 +41,8 @@ for (const r of rows) {
     `   ${pct(r.bestPct.min)}-${pct(r.bestPct.max).trim()}`.padEnd(17),
     String(r.ways).padStart(4),
     String(r.par).padStart(5),
+    r.targetPct ? `  ${pct(r.targetPct)}` : '        ',
+    r.variant && P.variants.find((v) => v.id === r.variant && !v.base) ? `  ${r.variantName}` : '',
   ].join(''));
 }
 const out = opt('json', null);

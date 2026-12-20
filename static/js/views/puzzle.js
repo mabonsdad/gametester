@@ -8,11 +8,12 @@ import * as api from '../api.js';
 import { confirmDialog, debounce, field, fmtTime, h, modal, toast } from '../ui.js';
 import { SURPRISES, blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf, uprightSpec } from '../puzzle/model.js';
 import { MECHANICS, mechanicOf } from '../puzzle/mechanics/index.js';
-import { PLACEMENTS, SHAPES, bestRect, createBoard } from '../puzzle/board.js';
+import { PLACEMENTS, SHAPES, createBoard } from '../puzzle/board.js';
 import { ICONS, iconFor, s } from '../puzzle/icons.js';
 import { boardView } from '../puzzle/render.js';
 import { SCORE_VARS, checkFormula, levelPoints, scoreVars } from '../puzzle/scoring.js';
 import { analyseLevels, playtestInsights } from '../puzzle/analysis.js';
+import { bestMarks, solveLevel } from '../puzzle/run.js';
 import { scoreTables } from '../puzzle/scores.js';
 import { scoreTabs } from '../widgets/scoretable.js';
 import { fmtDuration } from '../widgets/loop.js';
@@ -62,7 +63,7 @@ export async function renderPuzzleEditor(root, ctx) {
   const check = (obj, key, label) => h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: (e) => { obj[key] = e.target.checked; changed(); } }), ` ${label}`);
 
   function drawForms() {
-    left.replaceChildren(gamePanel(), mechanicPanel(), tilesPanel(), levelsPanel(), endlessPanel(), specialsPanel(), scoringPanel());
+    left.replaceChildren(gamePanel(), mechanicPanel(), tilesPanel(), levelsPanel(), endlessPanel(), specialsPanel(), variantsPanel(), scoringPanel());
   }
 
   function gamePanel() {
@@ -220,6 +221,48 @@ export async function renderPuzzleEditor(root, ctx) {
       h('p', {}, check(pz, 'portrait', 'On a tall screen (a phone held upright), turn wide boards so they are taller than wide')));
   }
 
+  // Rule variants: puzzle types on the same boards (Greed: sPEAd, StrategPEA).
+  function variantsPanel() {
+    const pz = P();
+    const del = (i) => h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { pz.variants.splice(i, 1); rebuild(); } }, '✕');
+    // A variant's own target (blank share = the puzzle's target).
+    const share = (v, key, attrs = {}) => h('input', {
+      type: 'number', class: 'tiny', min: 0, max: 1, step: 0.05, value: v.target?.[key] ?? '', placeholder: key === 'share' ? String(Math.round(pz.target.share * 100) / 100) : '', ...attrs,
+      oninput: (e) => {
+        const x = e.target.value === '' ? null : Number(e.target.value);
+        if (key === 'share' && x == null) v.target = null;
+        else v.target = { share: v.target?.share ?? pz.target.share, shareTo: v.target?.shareTo ?? null, rampTo: v.target?.rampTo ?? 40, [key]: x };
+        changed();
+      },
+    });
+    const rows = pz.variants.map((v, i) => h('tr', {},
+      h('td', {}, text(v, 'name', { class: 'pz-ed-name' })),
+      h('td', { title: 'The usual rules: every level not taken by a scheduled variant' }, h('input', { type: 'radio', name: 'pz-base-variant', checked: !!v.base, onchange: () => { pz.variants.forEach((x) => { x.base = x === v; }); rebuild(); } })),
+      h('td', {}, v.base ? h('span', { class: 'muted' }, '–') : number(v, 'from', { min: 1, step: 1, cls: 'tiny' })),
+      h('td', { class: 'nowrap' }, v.base ? h('span', { class: 'muted' }, '–') : h('span', {}, number(v.every, 0, { min: 1, step: 1, cls: 'tiny' }), ' to ', number(v.every, 1, { min: 1, step: 1, cls: 'tiny' }))),
+      h('td', {}, number(v, 'rects', { min: 1, max: 9, step: 1, cls: 'tiny' })),
+      h('td', {}, number(v, 'timeLimitMs', { scale: 1000, step: 0.5, min: 0.3, blank: null, cls: 'tiny', placeholder: secs(pz.timing.timeLimitMs).replace(' s', '') })),
+      h('td', { class: 'nowrap' }, share(v, 'share'), ' → ', share(v, 'shareTo', { disabled: !v.target }), ' by ', h('input', {
+        type: 'number', class: 'tiny', min: 1, step: 1, value: v.target?.rampTo ?? '', disabled: !v.target,
+        oninput: (e) => { if (v.target) { v.target.rampTo = Number(e.target.value) || 40; changed(); } },
+      })),
+      h('td', {}, del(i))));
+    const addStrategpea = () => {
+      if (!pz.variants.some((v) => v.base)) pz.variants.unshift({ id: 'spead', name: 'sPEAd', base: true });
+      pz.variants.push({ id: pz.variants.some((v) => v.id === 'strategpea') ? `variant${Date.now() % 100000}` : 'strategpea', name: 'StrategPEA', every: [3, 5], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } });
+      rebuild();
+    };
+    return h('section', { class: 'panel' },
+      h('h2', {}, 'Rule variants'),
+      h('p', { class: 'muted small' }, 'Puzzle types on the same boards. The base one is every level\'s rules unless a scheduled one takes the level: the first on its "from" level, then one every so many levels (the gap picked at random, the same in every game). A variant can ask for several rectangles (squares inside more than one count once; the level ends when the last is fixed, and time running out before then loses it), have its own time limit, and its own target: a share of the most that many rectangles could take, rising to a second share by a level. The briefing before each level names the variant.'),
+      rows.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' },
+        h('thead', {}, h('tr', {}, ['Name', 'Base', 'First level', 'Then every', 'Rectangles', 'Time (s)', 'Target share → rising to, by level', ''].map((x) => h('th', {}, x)))),
+        h('tbody', {}, rows))) : null,
+      h('div', { class: 'row gap wrap' },
+        h('button', { class: 'btn small', onclick: addStrategpea }, '+ Add StrategPEA (3 rectangles, 30 s)'),
+        h('button', { class: 'btn small', onclick: () => { pz.variants.push({ id: `variant${Date.now() % 100000}`, name: 'New variant', base: !pz.variants.length, every: [4, 6], from: 3, rects: 1, timeLimitMs: null, target: null }); rebuild(); } }, '+ Add variant')));
+  }
+
   function scoringPanel() {
     const pz = P();
     const err = h('div', { class: 'formula-err' }, checkFormula(pz.scoring.formula));
@@ -236,6 +279,9 @@ export async function renderPuzzleEditor(root, ctx) {
         field('Biggest rectangle bonus', number(pz.bonus, 'best', { min: 0, step: 1 }), 'Points for taking the most a level allowed (0 = none).'),
         field('Streak every N levels', number(pz.bonus, 'streakEvery', { min: 1, step: 1 })),
         field('Streak points per level', number(pz.bonus, 'streakBonus', { min: 0, step: 1 }), 'At every N in a row: this × the streak (3 in a row: 30, 6 in a row: 60...).')),
+      h('div', { class: 'grid-2' },
+        field('Lives', number(pz, 'lives', { min: 1, max: 9, step: 1 }), 'A lost level costs a life and is played again on a new board; 1 = the first lost level ends the game.'),
+        field('Level target (share of the best)', number(pz.target, 'share', { min: 0, max: 1, step: 0.05 }), 'Each level must take at least this share of the biggest rectangle the solver finds on its board (0.67 = two thirds; 0 = no target). Shown before the level starts.')),
       field('Each finished game starts this many levels later', number(pz.progression, 'perGame', { min: 0, max: 50, step: 1 }), 'Per player name, in their browser (0 = always from level 1). Players can go back to level 1 from the start screen.'),
       field('"Quickest to" milestones', h('input', { type: 'text', value: pz.highScores.milestones.join(', '), oninput: (e) => { pz.highScores.milestones = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n > 0); changed(); } }),
         'A high score table for each: the least play time (from "Go" to the rectangle being fixed, added up over the levels) to reach that total.'),
@@ -261,7 +307,7 @@ export async function renderPuzzleEditor(root, ctx) {
       previewBox, stats, h('div', { class: 'row gap' }, playLink)),
     h('section', { class: 'panel' },
       h('h2', {}, 'Difficulty curve'),
-      h('p', { class: 'muted small' }, 'Each level solved on 40 random boards: the most of the board one rectangle could take without a forbidden tile, and the score for taking it with half the time left ("par").'),
+      h('p', { class: 'muted small' }, 'Each level solved on 40 random boards: the most of the board one rectangle (or a variant\'s rectangles together) could take without a forbidden tile, and the score for taking it with half the time left ("par").'),
       curve));
 
   function drawPreview() {
@@ -272,8 +318,9 @@ export async function renderPuzzleEditor(root, ctx) {
     // The board a game with this seed gets at this level (see levelSeed).
     const board = createBoard(pz, spec, levelSeed(preview.seed, preview.level));
     const view = boardView(board, pz, { className: 'pz-ed-board' });
-    const b = bestRect(board, pz);
-    if (preview.best && b.count) view.mark(b, 'pz-best-ed');
+    const lv = solveLevel(pz, board, spec);
+    const b = lv.best;
+    if (preview.best && b.count) (b.rects || [b]).forEach((r) => view.mark(r, 'pz-best-ed'));
     previewBox.replaceChildren(view.el);
     view.fit(previewBox.clientWidth || 360, preview.upright ? 460 : 380);
     const limit = timeLimitOf(pz, spec);
@@ -282,7 +329,11 @@ export async function renderPuzzleEditor(root, ctx) {
     stats.replaceChildren(
       h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
       h('p', { class: 'muted' }, counts),
-      h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`));
+      lv.variant.name ? h('p', {}, `Rules: ${lv.variant.name}${lv.rects > 1 ? ` (${lv.rects} rectangles)` : ''}.`) : null,
+      lv.target ? h('p', {}, `Target: at least ${lv.target} (${Math.round(lv.share * 100)}% of the best).`) : null,
+      lv.rects > 1
+        ? h('p', {}, `Best ${lv.rects} rectangles together: ${b.count} = ${pct(vars.gridPct)} of the board (the best ${b.byCount.map((n, i) => `${i + 1}: ${n}`).join(', ')}). Par: ${levelPoints(pz, vars).points} points.`)
+        : h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`));
     playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
     playLink.title = 'A test run from this level with this seed: this board first, then the levels after it.';
   }
@@ -292,13 +343,15 @@ export async function renderPuzzleEditor(root, ctx) {
     const rows = analyseLevels(pz, { seeds: 40, to: pz.levels.length + (pz.endless.enabled ? 6 : 0) });
     const maxPct = Math.max(1, ...rows.map((r) => r.bestPct.mean));
     curve.replaceChildren(h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table pz-curve' },
-      h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Best (mean)', 'Worst 10%', 'Par', 'Time'].map((x) => h('th', {}, x)))),
+      h('thead', {}, h('tr', {}, ['Level', 'Size', 'Specials', 'Rules', 'Best (mean)', 'Worst 10%', 'Target', 'Par', 'Time'].map((x) => h('th', {}, x)))),
       h('tbody', {}, rows.map((r) => h('tr', { class: `${r.spec.generated ? 'pz-gen' : ''} ${r.n === preview.level ? 'pz-ed-current' : ''}`, onclick: () => { preview.level = r.n; drawForms(); refreshSide(); } },
         h('td', {}, String(r.n), r.spec.generated ? h('span', { class: 'muted' }, ' ∞') : null),
         h('td', { class: 'nowrap' }, `${r.spec.cols}×${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}°` : ''}`),
         h('td', {}, Object.entries(r.counts).filter(([id]) => id !== pz.fill).map(([, n]) => n).join(' + ')),
+        h('td', {}, pz.variants.find((v) => v.id === r.variant && !v.base) ? r.variantName : ''),
         h('td', { class: 'pz-bar-cell' }, h('span', { class: 'pz-bar', style: { width: `${(r.bestPct.mean / maxPct) * 100}%` } }), h('span', {}, pct(r.bestPct.mean))),
         h('td', {}, pct(r.bestPct.p10)),
+        h('td', {}, r.targetPct ? pct(r.targetPct) : '–'),
         h('td', {}, String(r.par)),
         h('td', {}, secs(r.timeLimitMs))))))));
   }
@@ -427,7 +480,8 @@ export async function renderPuzzleTests(root, ctx) {
       const spec = l.spec || levelSpec(pz, l.n);
       const board = createBoard(pz, spec, l.seed);
       const view = boardView(board, pz, { className: 'pz-replay-board' });
-      if (l.bestRect) view.mark(l.bestRect, 'pz-best-ed');
+      bestMarks(l).forEach((r) => view.mark(r, 'pz-best-ed'));
+      if (l.rects?.length) view.rects(l.rects.filter((r) => !l.rect || JSON.stringify(r) !== JSON.stringify(l.rect)));
       if (l.rect) view.select(l.rect, l.passed ? 'locked' : 'failed');
       if (l.taken?.length) view.pieces(l.taken);
       if (l.hits?.length) view.hits(l.hits.map((i) => board.cells[i]));
@@ -435,8 +489,10 @@ export async function renderPuzzleTests(root, ctx) {
       view.fit(260, 260);
       return h('figure', { class: 'pz-replay' }, view.el,
         h('figcaption', { class: 'small' },
-          h('b', {}, `Level ${l.n}`), ` · ${l.cols}×${l.rows} · `,
+          h('b', {}, `Level ${l.n}${l.attempt ? ` (try ${l.attempt + 1})` : ''}`), ` · ${l.cols}×${l.rows} · `,
+          l.target ? `target ${l.target} · ` : '',
           l.spec?.name ? `${l.spec.name} · ` : '',
+          l.variant && pz.variants.find((v) => v.id === l.variant && !v.base) ? `${pz.variants.find((v) => v.id === l.variant).name}${l.rects ? ` (${l.rects.length} made)` : ''} · ` : '',
           l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}${l.bonus ? ` +${l.bonus.total} bonus (${l.streak} in a row)` : ''}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
           h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
     });
@@ -446,5 +502,5 @@ export async function renderPuzzleTests(root, ctx) {
   await load();
 }
 
-const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
+const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', short: 'fell short of the target', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
 const LOCK_TEXT = { lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };

@@ -10,6 +10,12 @@
 // drag can stop part way into a big tile without taking it. A forbidden
 // piece loses the round only once it is taken like that.
 //
+// Several rectangles (options.rects, set per level by its rule variant, e.g.
+// StrategPEA: 3): each is fixed the same way (on lift, or at its biggest
+// when it shrinks) and the next press starts another. Squares inside more
+// than one count once. The level ends when the last one is fixed; time
+// running out before then loses it.
+//
 // Pure logic, no DOM: points are in cell units (x from 0 to cols, y from 0 to
 // rows; the cell at column 2, row 3 spans x 2-3 and y 3-4). The page turns
 // pointer positions into these, so the same rules run in tests and tools.
@@ -50,8 +56,8 @@ class SweepRound {
     this.opts = { ...defaults(), ...options };
     this.roles = roles(puzzle);
     this.defs = tileDefs(puzzle);
-    this.phase = 'ready'; // ready | dragging | locked | failed
-    this.reason = null; // lift | shrink | timeout | forbidden | empty
+    this.phase = 'ready'; // ready | dragging | locked | failed (ready again between rectangles)
+    this.reason = null; // lift | shrink | timeout | forbidden | empty | short
     this.rect = null; // the selection: whole cells { x0, y0, x1, y1 }, inclusive
     this.anchor = null; // where the press was (cell units)
     this.pointer = null;
@@ -63,7 +69,13 @@ class SweepRound {
     this.area = null; // the area that counts for pieces, in cell units
     this.ax = null; // per-axis state
     this.ay = null;
+    this.need = Math.max(1, Math.round(this.opts.rects || 1)); // rectangles to make
+    this.fixed = []; // rectangles already fixed: { rect, how, cells, taken }
+    this.mine = { cells: [], taken: [] }; // what the rectangle being dragged takes
   }
+
+  // Rectangles fixed so far (for drawing and the record).
+  get rects() { return this.fixed.map((f) => f.rect); }
 
   get done() { return this.phase === 'locked' || this.phase === 'failed'; }
 
@@ -132,7 +144,7 @@ class SweepRound {
 
   timeout() {
     if (this.done) return;
-    if (this.phase === 'dragging' && this.opts.onTimeout === 'lock') return this.lock('timeout');
+    if (this.phase === 'dragging' && this.opts.onTimeout === 'lock' && this.fixed.length + 1 >= this.need) return this.lock('timeout');
     this.phase = 'failed';
     this.reason = 'timeout';
   }
@@ -154,26 +166,25 @@ class SweepRound {
     this.area = { x0: ax0, y0: ay0, x1: ax1, y1: ay1 };
     const cells = cellsIn(this.board, this.rect);
     const R = this.roles;
-    let value = 0;
     const hits = [];
     const pieces = new Set();
+    const mine = { cells: [], taken: [] };
     for (const c of cells) {
       if (c.piece != null) { pieces.add(c.piece); continue; }
       if (R.forbidden.has(c.tile)) hits.push(c);
-      else if (R.target.has(c.tile)) value += this.defs[c.tile]?.value ?? 1;
+      else if (R.target.has(c.tile)) mine.cells.push(c.i);
     }
-    this.taken = [];
     this.touched = [];
     for (const k of pieces) {
       const p = this.board.pieces[k];
       if (coverage(p, this.area) > this.opts.pieceThreshold + EPS) {
-        this.taken.push(k);
+        mine.taken.push(k);
         if (R.forbidden.has(p.tile)) hits.push(...p.cells.map((i) => this.board.cells[i]));
-        else if (R.target.has(p.tile)) value += p.value;
       } else this.touched.push(k);
     }
+    this.mine = mine;
     this.hits = hits;
-    this.selected = value;
+    this.count();
     this.peak = Math.max(this.peak, this.selected);
     if (this.hits.length) {
       this.phase = 'failed';
@@ -181,12 +192,45 @@ class SweepRound {
     }
   }
 
+  // What all the rectangles take together, each square and piece once.
+  count() {
+    const cells = new Set(this.mine.cells);
+    const taken = new Set(this.mine.taken);
+    for (const f of this.fixed) {
+      for (const i of f.cells) cells.add(i);
+      for (const k of f.taken) taken.add(k);
+    }
+    let value = 0;
+    for (const i of cells) value += this.defs[this.board.cells[i].tile]?.value ?? 1;
+    for (const k of taken) if (this.roles.target.has(this.board.pieces[k].tile)) value += this.board.pieces[k].value;
+    this.taken = [...taken];
+    this.selected = value;
+  }
+
+  // Fixed: with more rectangles to make, it is kept and the next press
+  // starts another. The last one must bring the total to minCells, and to
+  // the level's target if it has one (options.target, set per level by the
+  // run, not in the editor).
   lock(reason) {
+    this.fixed.push({ rect: this.rect, how: reason, cells: this.mine.cells, taken: this.mine.taken });
+    this.mine = { cells: [], taken: [] };
+    if (this.fixed.length < this.need) {
+      this.phase = 'ready';
+      this.reason = null;
+      this.rect = null;
+      this.anchor = null;
+      this.pointer = null;
+      this.touched = [];
+      return;
+    }
     this.phase = 'locked';
     this.reason = reason;
     if (this.selected < this.opts.minCells) {
       this.phase = 'failed';
       this.reason = reason === 'timeout' ? 'timeout' : 'empty';
+    } else if (this.opts.target && this.selected < this.opts.target) {
+      this.phase = 'failed';
+      this.reason = 'short';
     }
   }
 

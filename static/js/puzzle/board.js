@@ -398,3 +398,140 @@ export function bestRect(board, puzzle, { threshold = puzzle.mechanicOptions?.pi
   }
   return best;
 }
+
+// ---------------------------------------------------------------- several rectangles
+// The most n rectangles could take together (StrategPEA): squares inside
+// more than one count once. Each rectangle is made of whole cells, has no
+// forbidden tile, takes the pieces it covers more than `threshold` of (a
+// forbidden piece only up to that), and has a corner to press on.
+//
+// Making a rectangle bigger never takes less, so the best n can always be
+// grown into maximal ones (ones that can't grow a row or column either way
+// without taking something forbidden). Those are listed (a few hundred at
+// most), each as a bit set of what it takes (a piece of value v is v bits),
+// and the best union of n is found by a search that drops a branch once
+// it can't beat the best so far. The player can also stop part way into a
+// big tile, so this is what is surely possible, not always the very most.
+//
+// -> { count, rects: [{ x0, y0, x1, y1, value, press: [x, y] }], byCount }
+//    byCount[k - 1] is the most k rectangles could take.
+export function bestRects(board, puzzle, n = 3, { threshold = puzzle.mechanicOptions?.pieceThreshold ?? 0.3, maxCandidates = 500 } = {}) {
+  const R = roles(puzzle);
+  const defs = tileDefs(puzzle);
+  const { cols, rows } = board;
+  const W = cols + 1;
+  const good = new Int32Array(W * (rows + 1));
+  const bad = new Int32Array(W * (rows + 1));
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const c = board.cells[y * cols + x];
+      const k = (y + 1) * W + x + 1;
+      const single = c.piece == null;
+      good[k] = good[k - 1] + good[k - W] - good[k - W - 1] + (single && R.target.has(c.tile) ? defs[c.tile]?.value ?? 1 : 0);
+      bad[k] = bad[k - 1] + bad[k - W] - bad[k - W - 1] + (single && R.forbidden.has(c.tile) ? 1 : 0);
+    }
+  }
+  const sum = (a, x0, y0, x1, y1) => a[(y1 + 1) * W + x1 + 1] - a[y0 * W + x1 + 1] - a[(y1 + 1) * W + x0] + a[y0 * W + x0];
+  const T = threshold + 1e-9;
+  const pieces = (board.pieces || []).filter((p) => R.target.has(p.tile) || R.forbidden.has(p.tile));
+  const badPieces = pieces.filter((p) => R.forbidden.has(p.tile));
+  const goodPieces = pieces.filter((p) => R.target.has(p.tile));
+  const whole = (x0, y0, x1, y1) => ({ x0, y0, x1: x1 + 1, y1: y1 + 1 });
+  const ok = (x0, y0, x1, y1) => {
+    if (x0 < 0 || y0 < 0 || x1 >= cols || y1 >= rows || sum(bad, x0, y0, x1, y1)) return false;
+    if (badPieces.length) {
+      const a = whole(x0, y0, x1, y1);
+      for (const p of badPieces) if (coverage(p, a) > T) return false;
+    }
+    return true;
+  };
+  // A corner to press on: a tile, and not a forbidden piece.
+  const pressable = (x, y) => {
+    const c = board.cells[y * cols + x];
+    return !!c.tile && !(c.piece != null && R.forbidden.has(board.pieces[c.piece].tile));
+  };
+  const cands = [];
+  for (let y0 = 0; y0 < rows; y0++) {
+    for (let y1 = y0; y1 < rows; y1++) {
+      for (let x0 = 0; x0 < cols; x0++) {
+        if (!ok(x0, y0, x0, y1)) continue;
+        // The widest it goes from x0 (taking more only gets worse further on).
+        let x1 = x0;
+        while (ok(x0, y0, x1 + 1, y1)) x1++;
+        if (ok(x0 - 1, y0, x1, y1) || ok(x0, y0 - 1, x1, y1) || ok(x0, y0, x1, y1 + 1)) continue;
+        const press = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].find(([x, y]) => pressable(x, y));
+        if (!press) continue;
+        const a = whole(x0, y0, x1, y1);
+        const took = goodPieces.filter((p) => coverage(p, a) > T);
+        const value = sum(good, x0, y0, x1, y1) + took.reduce((t, p) => t + p.value, 0);
+        if (value > 0) cands.push({ x0, y0, x1, y1, value, press, took });
+      }
+    }
+  }
+  cands.sort((a, b) => b.value - a.value);
+  if (cands.length > maxCandidates) cands.length = maxCandidates;
+  // Bit sets: one bit per target cell, then `value` bits per target piece.
+  const offset = new Map();
+  let nbits = cols * rows;
+  for (const p of goodPieces) { offset.set(p.i, nbits); nbits += p.value; }
+  const words = Math.ceil(nbits / 32);
+  const set = (b, i) => { b[i >>> 5] |= 1 << (i & 31); };
+  const bits = cands.map((c) => {
+    const b = new Uint32Array(words);
+    for (let y = c.y0; y <= c.y1; y++) {
+      for (let x = c.x0; x <= c.x1; x++) {
+        const cell = board.cells[y * cols + x];
+        if (cell.piece == null && R.target.has(cell.tile)) {
+          // (A one-cell tile worth more than 1 is rare; count it once.)
+          set(b, y * cols + x);
+        }
+      }
+    }
+    for (const p of c.took) for (let k = 0; k < p.value; k++) set(b, offset.get(p.i) + k);
+    return b;
+  });
+  const search = (k) => {
+    let best = 0;
+    let pick = [];
+    const stack = Array.from({ length: k + 1 }, () => new Uint32Array(words));
+    const chosen = [];
+    const go = (start, depth, count) => {
+      if (count > best) { best = count; pick = chosen.slice(); }
+      if (depth === k) return;
+      const cur = stack[depth];
+      const next = stack[depth + 1];
+      for (let i = start; i < cands.length; i++) {
+        // Each one still to choose adds at most its own value (sorted, so
+        // nothing after this can do better either).
+        if (count + cands[i].value * (k - depth) <= best) break;
+        const b = bits[i];
+        let c = 0;
+        for (let w = 0; w < words; w++) { const v = cur[w] | b[w]; next[w] = v; c += popcount(v); }
+        if (c === count) continue;
+        chosen.push(i);
+        go(i + 1, depth + 1, c);
+        chosen.pop();
+      }
+    };
+    go(0, 0, 0);
+    return { count: best, pick };
+  };
+  const byCount = [];
+  let top = { count: 0, pick: [] };
+  for (let k = 1; k <= n; k++) {
+    top = search(k);
+    byCount.push(top.count);
+  }
+  return {
+    count: top.count,
+    rects: top.pick.map((i) => { const { took, ...r } = cands[i]; return r; }),
+    byCount,
+    candidates: cands.length,
+  };
+}
+
+function popcount(x) {
+  x -= (x >>> 1) & 0x55555555;
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
