@@ -15,8 +15,10 @@
 //
 // To add one: write mechanics/<name>.js with that shape and list it here.
 import { rectSweep } from './rectsweep.js';
+import { memoryTap } from './memorytap.js';
 
-export const MECHANICS = { [rectSweep.id]: rectSweep };
+// (A rule variant can play a level with another mechanic: DisaPEAr is memoryTap.)
+export const MECHANICS = { [rectSweep.id]: rectSweep, [memoryTap.id]: memoryTap };
 
 export const mechanicOf = (puzzle) => MECHANICS[puzzle?.mechanic] || rectSweep;
 

@@ -17,9 +17,9 @@ export function greedProject() {
     rules: {
       intro: 'Your plate is full of peas. You want them all, as fast as you can, but there are Brussels sprouts hiding among them. You have 3 lives.',
       overview: 'Press on a pea and drag. A rectangle grows from where you pressed to your finger, in any direction, and takes every square it reaches into. Lift your finger to keep it. If you pull back and the rectangle would get smaller, it is kept as it was.',
-      objective: 'sPEAd levels: take as much of the plate as you can in one drag, as quickly as you can, in 3 seconds. Each level sets a target: at least two thirds of the most you could take. A Brussels sprout in the rectangle loses the level. Every few levels comes a StrategPEA level instead: you have 30 seconds to draw 3 rectangles, and together they must reach the target (a square inside two of them counts once). Later on come big peas (worth 8 squares), carrots (worth 9), giant sprouts and courgettes: a big one is taken once your rectangle covers more than 30% of it.',
+      objective: 'There are four kinds of level, and the card before each one says which. sPEAd: take as much of the plate as you can in one drag, in 3 seconds; each level sets a target, at least two thirds of the most you could take, and a Brussels sprout in the rectangle loses the level. StrategPEA: draw 3 rectangles in 30 seconds; together they must reach the target (a square inside two of them counts once). TorPEAdo: tap a sprout to blow it up, then drag one rectangle, in 12 seconds; get close to the best there is. DisaPEAr: the plate is all sprouts but a few peas; remember where the peas are before they hide, then tap every one in 10 seconds. Later on come big peas (worth 8 squares), carrots (worth 9), giant sprouts and courgettes: a big one is taken once your rectangle covers more than 30% of it.',
       scoring: 'Your level score is how close you came to the biggest rectangle there was, times the share of the time you had left. Take the biggest rectangle there was for a bonus 10 points; do it three levels in a row for 30 more, six in a row for 60 more, and so on. The levels get bigger, with more sprouts, and some plates are turned or cross-shaped.',
-      endGame: 'You lose a life if you take a sprout, run out of time (on StrategPEA levels: before your third rectangle) or fall short of the target, and then try that level again on a new plate. When your last life is gone the game ends, and you keep your score. Each game you finish starts one level further on.',
+      endGame: 'You lose a life if you take or tap a sprout, run out of time (on StrategPEA levels: before your third rectangle; on DisaPEAr levels: before you find every pea) or fall short of the target, and then try that level again on a new plate. When your last life is gone the game ends, and you keep your score. Each game you finish starts one level further on.',
       turnRules: '',
       setup: '',
       turnEnd: '',
@@ -83,14 +83,22 @@ export function greedProject() {
       // Each level: take at least two thirds of the most there was to take.
       target: { share: 2 / 3 },
       lives: 3,
-      // Rule variants: the same plates, different puzzles. sPEAd is the usual
-      // one; every 3-5 levels from level 3 a StrategPEA level: 3 rectangles in
-      // 30 s, together at least a share of the most 3 could take, from 60%
-      // (two good rectangles will do) up to 90% by level 40 (the two best
-      // and most of the third).
+      // Rule variants: the same plates, different puzzles, mixed in. sPEAd is
+      // the usual one.
+      // * StrategPEA (level 3, then every 4-6): 3 rectangles in 30 s, together
+      //   at least a share of the most 3 could take, from 60% (two good
+      //   rectangles will do) to 90% by level 40 (the two best and most of
+      //   the third).
+      // * TorPEAdo (level 5, then every 4-7): blow up one sprout, then one
+      //   rectangle in 12 s, close to the best there is (85%, then 95%).
+      // * DisaPEAr (level 7, then every 5-8): all sprouts but 3 peas (one
+      //   more every 6 levels, up to 10), shown for 5 s; then tap them all
+      //   in 10 s.
       variants: [
         { id: 'spead', name: 'sPEAd', base: true },
-        { id: 'strategpea', name: 'StrategPEA', every: [3, 5], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
+        { id: 'strategpea', name: 'StrategPEA', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
+        { id: 'torpeado', name: 'TorPEAdo', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
+        { id: 'disapear', name: 'DisaPEAr', every: [5, 8], from: 7, mechanic: 'memoryTap', timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
       ],
       highScores: { milestones: [500, 1000, 2500, 5000] },
       look: { background: '#1d2a1f', board: '#f6f3e8', cell: '#ebe6d3', accent: '#ffcf4a', ink: '#f6f3e8' },

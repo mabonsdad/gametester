@@ -25,13 +25,13 @@ const project = file ? normalizePuzzleProject(JSON.parse(readFileSync(file, 'utf
 const P = project.puzzle;
 const seeds = Number(opt('seeds', 200));
 const to = Number(opt('to', P.levels.length + (P.endless.enabled ? 10 : 0)));
-const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)), variant: opt('variant', '') });
+const rows = analyseLevels(P, { seeds, to, timeFraction: Number(opt('time', 0.5)), variant: opt('variant', ''), blastSeeds: seeds });
 
 const pct = (x) => `${x.toFixed(1)}%`.padStart(6);
 console.log(`${project.name}: ${seeds} boards per level\n`);
 console.log('level  size           specials  best mean  worst10  range          ties  par  target  variant');
 for (const r of rows) {
-  const specials = Object.entries(r.counts).filter(([id]) => id !== P.fill).map(([, n]) => n).join('+');
+  const specials = Object.entries(r.counts).filter(([id]) => id !== (r.spec.fill || P.fill)).map(([, n]) => n).join('+');
   console.log([
     `${String(r.n).padStart(3)}${r.spec.generated ? '∞' : ' '}`,
     `  ${`${r.spec.cols}x${r.spec.rows}${r.spec.shape !== 'rect' ? ` ${r.spec.shape}` : ''}${r.spec.rotate ? ` ↻${r.spec.rotate}` : ''}`.padEnd(15)}`,

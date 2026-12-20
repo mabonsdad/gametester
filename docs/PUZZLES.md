@@ -14,7 +14,7 @@ A puzzle is data (`project.puzzle`) plus a few reusable parts:
 
 | Part | Where | What it is |
 |---|---|---|
-| Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`. |
+| Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`, and `memoryTap` for DisaPEAr levels. |
 | Board | `puzzle/board.js` | A grid made from a level spec and a seed: shapes (`rect`, `corners`, `diamond`, `cross`, `hole`, or a text mask), placement rules for special tiles (`random`, `spaced`, `even`, `edges`, `centre`), big tiles (pieces covering several cells), per-icon size and colour variety, and a turn (`rotate`, e.g. 45 for a diagonal board). It also holds the solver `bestRect`. |
 | Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. |
 | Levels | `puzzle/model.js` | A list of levels, then **endless** rules that keep making harder ones: bigger boards, more special tiles, more variety, a size "wobble" from level to level, and a "surprise" every N levels (a smaller board or a stretched one). On top of those, **special levels** come every so many levels (Greed: a diagonal board every 4-6, a fat cross every 7-9) and **new tiles** are brought in from given levels. `levelSpec(puzzle, n)` always gives the same spec for the same n. |
@@ -66,13 +66,14 @@ part way into the last row and column (in steps), which can take a target
 piece while leaving a forbidden one. A brute-force check of the mechanic on
 random boards matched it.
 
-### Rule variants (sPEAd and StrategPEA)
+### Rule variants (sPEAd, StrategPEA, TorPEAdo, DisaPEAr)
 
 Several puzzle types can share the same boards (`puzzle.variants`). The
 **base** variant is every level's rules unless a scheduled one takes the
 level: the first on its `from` level, then one every `every[0]`-`every[1]`
 levels (the gaps picked at random, the same in every game, like specials).
-A variant can set:
+When two are due on the same level, one is picked at random (also the same
+in every game). A variant can set:
 
 * `rects`: rectangles to make. Each is fixed as usual (on lift, or at its
   biggest when it shrinks) and the next press starts another; squares
@@ -80,21 +81,44 @@ A variant can set:
   fixed. A sprout in any of them loses at once, and so does time running
   out before the last is fixed.
 * `timeLimitMs`: its own time limit (on any level).
+* `blasts`: forbidden tiles the first presses blow up instead of taking (a
+  big one whole). Each leaves a crater, neither taken nor forbidden; the
+  next press on anything else starts the rectangle. The solver
+  (`bestBlast`) tries each forbidden tile as the one to blow up.
+* `mechanic: 'memoryTap'` (`mechanics/memorytap.js`), with `revealMs` and
+  `find: { count, addEvery, max }`: the plate is turned over, all of the
+  first one-cell forbidden tile but `find` targets (one more every
+  `addEvery` levels, up to `max`), with no big tiles. It is shown for
+  `revealMs` after the countdown, then every square hides under a "?" and the
+  clock starts; every target must be tapped. A forbidden tile tapped loses
+  at once.
 * `target: { share, shareTo, rampTo }`: its own target, a share of the most
   `rects` rectangles could take together, rising from `share` on its first
   level to `shareTo` by level `rampTo`. Without one, the puzzle's target.
 
-Greed has **sPEAd** (the base: one rectangle in 3 s) and **StrategPEA**: on
-level 3, then every 3-5 levels, 3 rectangles in 30 s. Its target rises from
-60% of the best three (two good rectangles will do) to 90% by level 40. On a
-typical board the best two take about three quarters of what the best three
-do, so by then it needs the two biggest and most of the third.
+Greed has four, about 57% of levels being sPEAd:
 
-The briefing names the level's variant and its rules, and the tag over the
-board counts the rectangles ("StrategPEA · rectangle 2 of 3"). The editor's
-"Rule variants" panel lists them (and adds StrategPEA to an older Greed
-project); `puzzle.html#p=<id>&variant=strategpea` plays every level as
-StrategPEA (a test run).
+* **sPEAd** (the base): one rectangle in 3 s.
+* **StrategPEA**: on level 3, then every 4-6 levels, 3 rectangles in 30 s.
+  Its target rises from 60% of the best three (two good rectangles will do)
+  to 90% by level 40. On a typical board the best two take about three
+  quarters of what the best three do, so by then it needs the two biggest and
+  most of the third.
+* **TorPEAdo**: on level 5, then every 4-7 levels. Blow up one sprout, then
+  one rectangle in 12 s, at least 85% of the solver's best (95% by level 40).
+* **DisaPEAr**: on level 7, then every 5-8 levels. All sprouts but 3 peas (one
+  more every 6 levels, up to 10), shown for 5 s; then tap every pea in 10 s.
+
+The start screen lists the kinds of level, and the briefing names the
+level's: a badge, one line of rules (made from its settings, so they stay
+true when a designer changes them) and a little looping animation of the
+moves (`puzzle/demo.js`: a 6 × 4 plate of the puzzle's own tiles and a
+finger; still with reduced motion). The tag over the board names the variant
+on every level and counts progress ("StrategPEA · rectangle 2 of 3",
+"TorPEAdo · tap a Brussels sprout to blow it up", "DisaPEAr · remember!
+4.2", "2 of 5 found"). The editor's "Rule variants" panel lists them (and
+adds Greed's to an older project); `puzzle.html#p=<id>&variant=torpeado`
+plays every level with one (a test run).
 
 **The solver for several rectangles** (`bestRects` in `board.js`) lists the
 maximal rectangles (ones that can't grow a row or column either way without
@@ -201,8 +225,12 @@ project.puzzle = {
   target: { share: 2 / 3 },   // of the best rectangle; 0 = none
   lives: 3,                   // 1 = the first lost level ends the game
   variants: [{ id: 'spead', name: 'sPEAd', base: true },
-             { id: 'strategpea', name: 'StrategPEA', every: [3, 5], from: 3, rects: 3, timeLimitMs: 30000,
-               target: { share: 0.6, shareTo: 0.9, rampTo: 40 } }],
+             { id: 'strategpea', name: 'StrategPEA', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000,
+               target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
+             { id: 'torpeado', name: 'TorPEAdo', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000,
+               target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
+             { id: 'disapear', name: 'DisaPEAr', every: [5, 8], from: 7, mechanic: 'memoryTap',
+               timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } }],
   highScores: { milestones: [500, 1000, 2500, 5000] },
   look: { background, board, cell, accent, ink },
 }
@@ -220,7 +248,8 @@ value): `selected`, `cells`, `targets`, `forbidden`, `best`,
 time, milestone times and, for each level, the spec and seed (enough to draw
 the board again, turned and upright as played), the rectangle, the big tiles
 taken, how it ended, the best possible, the target, the rule variant (with
-its rectangles and the solver's best ones), which try it was and
+its rectangles and the solver's best ones, the tiles blown up and the
+solver's, the targets found), which try it was and
 the lives left, the points, bonus and streak, the
 reaction and drag times, and a sampled pointer path. The session
 list returns runs without their paths.

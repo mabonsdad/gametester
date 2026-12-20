@@ -15,7 +15,10 @@
 //
 // Rule variants (puzzle.variants): a level's variant can ask for several
 // rectangles (StrategPEA: 3 in 30 s). Then the solver finds the most that
-// many could take together, and the target is a share of that.
+// many could take together, and the target is a share of that. TorPEAdo
+// (blasts: 1) lets the first press blow up a forbidden tile: the solver
+// tries each one. DisaPEAr (mechanic memoryTap) turns the plate over - all
+// forbidden tiles but a few targets - and every target must be found.
 //
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
@@ -25,9 +28,9 @@
 // to the rectangle being fixed; the countdowns and score screens are not
 // counted. run.reach records the play time at which the total first reached
 // each high-score milestone (the "quickest to N points" tables).
-import { bestRect, bestRects, createBoard } from './board.js';
-import { mechanicOf } from './mechanics/index.js';
-import { levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf } from './model.js';
+import { bestBlast, bestRect, bestRects, createBoard, roles, tileDefs } from './board.js';
+import { MECHANICS, mechanicOf } from './mechanics/index.js';
+import { findCount, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 
@@ -60,6 +63,7 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   let spec = levelSpec(P, n);
   if (!spec) return null;
   if (run.variant && P.variants.some((v) => v.id === run.variant)) spec = { ...spec, variant: run.variant };
+  spec = variantSpec(P, spec);
   if (upright && P.portrait) spec = uprightSpec(spec);
   const attempt = run.tries?.[n] || 0;
   const seed = attempt ? seedFrom(levelSeed(run.seed, n), 'try', attempt) : levelSeed(run.seed, n);
@@ -72,15 +76,33 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   };
 }
 
+// A level's spec as its variant plays it: DisaPEAr's plate is all forbidden
+// tiles (the first one-cell kind) but a few targets (the filler), no big tiles.
+export function variantSpec(puzzle, spec) {
+  const v = variantOf(puzzle, spec);
+  if (v.mechanic !== 'memoryTap' || spec.fill) return spec;
+  const defs = tileDefs(puzzle);
+  const R = roles(puzzle);
+  const bg = puzzle.tiles.find((t) => R.forbidden.has(t.id) && !defs[t.id].multi);
+  if (!bg) return spec;
+  return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1) }, placement: 'random' };
+}
+
 // What a level asks on this board: its variant, the rectangles it takes,
 // the best the solver finds (best.count; best.rects with several) and the
 // target.
 export function solveLevel(puzzle, board, spec) {
   const variant = variantOf(puzzle, spec);
+  if (variant.mechanic === 'memoryTap') {
+    // Every target must be found.
+    const count = mechanicOf({ mechanic: 'memoryTap' }).start(board, puzzle, {}).need;
+    return { variant, kind: 'memory', rects: 1, blasts: 0, best: { count }, share: 1, target: count, revealMs: variant.revealMs };
+  }
   const rects = variant.rects || 1;
-  const best = rects > 1 ? bestRects(board, puzzle, rects) : bestRect(board, puzzle);
+  const blasts = rects === 1 ? variant.blasts || 0 : 0;
+  const best = rects > 1 ? bestRects(board, puzzle, rects) : blasts ? bestBlast(board, puzzle) : bestRect(board, puzzle);
   const share = targetShare(puzzle, spec);
-  return { variant, rects, best, share, target: targetFor(puzzle, best.count, share) };
+  return { variant, kind: 'sweep', rects, blasts, best, share, target: targetFor(puzzle, best.count, share) };
 }
 
 // The least a level's selection must hold: a share of the best (rounded up).
@@ -88,7 +110,11 @@ export function targetFor(puzzle, best, share = puzzle.target?.share || 0) {
   return share > 0 && best > 0 ? Math.max(1, Math.ceil(best * share - 1e-9)) : 0;
 }
 
-export const startRound = (project, lv) => mechanicOf(project.puzzle).start(lv.board, project.puzzle, { ...project.puzzle.mechanicOptions, target: lv.target || 0, rects: lv.rects || 1 });
+export function startRound(project, lv) {
+  const P = project.puzzle;
+  const m = MECHANICS[lv.variant?.mechanic] || mechanicOf(P);
+  return m.start(lv.board, P, { ...P.mechanicOptions, target: lv.target || 0, rects: lv.rects || 1, blasts: lv.blasts || 0 });
+}
 
 export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = null, path = null } = {}) {
   const P = project.puzzle;
@@ -118,11 +144,11 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     spec: {
       name: lv.spec.name || '', cols: lv.spec.cols, rows: lv.spec.rows, shape: lv.spec.shape, mask: lv.spec.mask, rotate: lv.spec.rotate || 0,
       counts: { ...lv.spec.counts }, placement: lv.spec.placement, vary: { ...lv.spec.vary }, generated: lv.spec.generated,
-      special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '',
+      special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '', fill: lv.spec.fill || undefined,
     },
     counts: { ...lv.board.counts },
     best: lv.best.count,
-    bestRect: lv.best.count && !lv.best.rects ? { x0: lv.best.x0, y0: lv.best.y0, x1: lv.best.x1, y1: lv.best.y1 } : null,
+    bestRect: lv.best.count && lv.best.x0 != null ? { x0: lv.best.x0, y0: lv.best.y0, x1: lv.best.x1, y1: lv.best.y1 } : null,
     bestRects: lv.best.rects ? lv.best.rects.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 })) : undefined,
     passed,
     reason: round.reason,
@@ -130,6 +156,9 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     peak: round.peak,
     rect: round.rect,
     rects: (lv.rects || 1) > 1 ? round.rects : undefined,
+    blasts: round.blasts?.length ? [...round.blasts] : undefined,
+    bestBlast: lv.best.blast ?? undefined,
+    found: round.found ? [...round.found] : undefined,
     hits: (round.hits || []).map((c) => c.i),
     taken: round.taken?.length ? [...round.taken] : undefined,
     pieces: lv.board.pieces?.length || undefined,

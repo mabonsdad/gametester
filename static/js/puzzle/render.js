@@ -9,6 +9,9 @@
 //   view.rects(list)                   rectangles already fixed (several a level)
 //   view.band(band) view.hits(cells) view.pieces(taken, touched)
 //   view.mark(rect, cls)  view.clear()
+//   view.blasts(cells)                 tiles blown up (TorPEAdo): a crater each
+//   view.cover(on) view.reveal(cells)  every tile hidden under a '?' (DisaPEAr),
+//                                      and the ones found shown again
 //
 // A board with `rotate` (degrees) is drawn turned; toCell turns the
 // pointer back, so the mechanic always works in plain cell units.
@@ -65,7 +68,15 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     icons.append(g);
   }
   const over = s('g', { class: 'pz-over' });
-  root.append(plate, cells, icons, over);
+  const coverG = s('g', { class: 'pz-cover' });
+  const blastG = s('g', { class: 'pz-blasts' });
+  root.append(plate, cells, icons, blastG, coverG, over);
+  const iconOf = (i) => {
+    const c = board.cells[i];
+    return c?.piece != null ? icons.querySelector(`[data-piece="${c.piece}"]`) : icons.querySelector(`[data-i="${i}"]`);
+  };
+  const covers = new Map(); // cell -> its '?'
+  const blown = new Set();
   const el = svg;
 
   // Overlay shapes carry their own fill, so a stylesheet that has not loaded
@@ -144,6 +155,55 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         }
       }
     },
+    // Blown up: the tile goes, a crater stays (with a burst the first time).
+    blasts(list = [], { burst = true } = {}) {
+      for (const i of list) {
+        const c = board.cells[i];
+        const p = c?.piece != null ? board.pieces[c.piece] : null;
+        const key = p ? `p${p.i}` : i;
+        if (!c || blown.has(key)) continue;
+        blown.add(key);
+        const icon = iconOf(i);
+        if (icon) icon.setAttribute('opacity', '0');
+        const x = p ? p.x + p.w / 2 : c.x + 0.5;
+        const y = p ? p.y + p.h / 2 : c.y + 0.5;
+        const r = p ? Math.min(p.w, p.h) * 0.36 : 0.34;
+        blastG.append(s('circle', { class: 'pz-crater', cx: x, cy: y, r, fill: '#7a5a34', opacity: 0.5 }),
+          s('circle', { class: 'pz-crater', cx: x - r * 0.25, cy: y - r * 0.2, r: r * 0.45, fill: '#5a4022', opacity: 0.5 }));
+        if (!burst) continue;
+        const b = s('circle', { class: 'pz-burst', cx: x, cy: y, r: 0.1, fill: '#ffb238', opacity: 0.9 });
+        b.append(s('animate', { attributeName: 'r', from: 0.1, to: r * 3.2, dur: '0.45s', fill: 'freeze' }),
+          s('animate', { attributeName: 'opacity', from: 0.9, to: 0, dur: '0.45s', fill: 'freeze' }));
+        over.append(b);
+        setTimeout(() => b.remove(), 600);
+      }
+    },
+    // Every tile under a '?' (or shown again).
+    cover(on = true) {
+      covers.forEach((g) => g.remove());
+      covers.clear();
+      if (!on) return;
+      for (const c of board.cells) {
+        if (!c.tile) continue;
+        const g = s('g', { class: 'pz-q' },
+          s('rect', { x: c.x + GAP / 2, y: c.y + GAP / 2, width: 1 - GAP, height: 1 - GAP, rx: 0.14, fill: L.cell || '#e9e4d0' }),
+          s('text', { x: c.x + 0.5, y: c.y + 0.69, 'text-anchor': 'middle', 'font-size': 0.56, 'font-weight': 700, fill: '#a39b84' }, '?'));
+        coverG.append(g);
+        covers.set(c.i, g);
+      }
+    },
+    // Found (or hit): shown again, outlined.
+    reveal(list = [], cls = 'pz-found') {
+      for (const i of list) {
+        const c = board.cells[i];
+        const cellsOf = c?.piece != null ? board.pieces[c.piece].cells : [i];
+        for (const k of cellsOf) { covers.get(k)?.remove(); covers.delete(k); }
+        if (!c || cls === 'pz-hidden') continue;
+        const e = s('rect', { class: cls, fill: 'rgba(123, 217, 106, .3)', stroke: '#5bbf4a', 'stroke-width': 0.08, x: c.x + 0.04, y: c.y + 0.04, width: 0.92, height: 0.92, rx: 0.16 });
+        over.append(e);
+        marks.push(e);
+      }
+    },
     // An extra outline (e.g. the best possible rectangle in the editor or a replay).
     mark(r, cls = 'pz-best') {
       if (!r) return;
@@ -172,7 +232,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
       }
     },
     clear() {
-      this.select(null); this.rects([]); this.band(null); this.hits([]); this.pieces();
+      this.select(null); this.rects([]); this.band(null); this.hits([]); this.pieces(); this.cover(false);
       marks.splice(0).forEach((e) => e.remove());
     },
   };

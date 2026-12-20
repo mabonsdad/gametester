@@ -16,6 +16,11 @@
 // than one count once. The level ends when the last one is fixed; time
 // running out before then loses it.
 //
+// Blasts (options.blasts, set by a rule variant, e.g. TorPEAdo: 1): while
+// any are left, pressing on a forbidden tile blows it up instead (a big one
+// whole), leaving a crater that is neither taken nor forbidden; the next
+// press on anything else starts the rectangle.
+//
 // Pure logic, no DOM: points are in cell units (x from 0 to cols, y from 0 to
 // rows; the cell at column 2, row 3 spans x 2-3 and y 3-4). The page turns
 // pointer positions into these, so the same rules run in tests and tools.
@@ -72,6 +77,22 @@ class SweepRound {
     this.need = Math.max(1, Math.round(this.opts.rects || 1)); // rectangles to make
     this.fixed = []; // rectangles already fixed: { rect, how, cells, taken }
     this.mine = { cells: [], taken: [] }; // what the rectangle being dragged takes
+    this.blastsLeft = Math.max(0, Math.round(this.opts.blasts || 0));
+    this.blasts = []; // cells pressed to blow up (a big tile: the cell pressed)
+    this.blown = new Set(); // cells blown up
+    this.blownPieces = new Set();
+  }
+
+  // Blown up, or never forbidden.
+  isForbidden(c) { return !!c && !this.blown.has(c.i) && this.roles.forbidden.has(c.tile); }
+
+  blast(c) {
+    this.blastsLeft--;
+    this.blasts.push(c.i);
+    if (c.piece != null) {
+      this.blownPieces.add(c.piece);
+      for (const i of this.board.pieces[c.piece].cells) this.blown.add(i);
+    } else this.blown.add(c.i);
   }
 
   // Rectangles fixed so far (for drawing and the record).
@@ -92,6 +113,8 @@ class SweepRound {
     if (p.x < 0 || p.y < 0 || p.x >= this.board.cols || p.y >= this.board.rows) return false;
     const cell = this.board.cells[Math.floor(p.y) * this.board.cols + Math.floor(p.x)];
     if (!cell?.tile) return false; // a hole: not a place to start
+    // (With a blast left, a forbidden tile is blown up, not taken.)
+    if (this.blastsLeft > 0 && this.isForbidden(cell)) { this.blast(cell); return true; }
     this.anchor = { x: p.x, y: p.y };
     this.pointer = { ...this.anchor };
     // Per axis: the press (s), the cells covered (lo-hi), and how far the
@@ -170,6 +193,7 @@ class SweepRound {
     const pieces = new Set();
     const mine = { cells: [], taken: [] };
     for (const c of cells) {
+      if (this.blown.has(c.i)) continue;
       if (c.piece != null) { pieces.add(c.piece); continue; }
       if (R.forbidden.has(c.tile)) hits.push(c);
       else if (R.target.has(c.tile)) mine.cells.push(c.i);
