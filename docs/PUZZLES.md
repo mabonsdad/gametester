@@ -14,7 +14,7 @@ A puzzle is data (`project.puzzle`) plus a few reusable parts:
 
 | Part | Where | What it is |
 |---|---|---|
-| Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`, and `memoryTap` for DisaPEAr levels. |
+| Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`, `memoryTap` for DisaPEAr levels and `pathDraw` for PEAthfinder ones. |
 | Board | `puzzle/board.js` | A grid made from a level spec and a seed: shapes (`rect`, `corners`, `diamond`, `cross`, `hole`, or a text mask), placement rules for special tiles (`random`, `spaced`, `even`, `edges`, `centre`), big tiles (pieces covering several cells), per-icon size and colour variety, and a turn (`rotate`, e.g. 45 for a diagonal board). It also holds the solver `bestRect`. |
 | Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. |
 | Levels | `puzzle/model.js` | A list of levels, then **endless** rules that keep making harder ones: bigger boards, more special tiles, more variety, a size "wobble" from level to level, and a "surprise" every N levels (a smaller board or a stretched one). On top of those, **special levels** come every so many levels (Greed: a diagonal board every 4-6, a fat cross every 7-9) and **new tiles** are brought in from given levels. `levelSpec(puzzle, n)` always gives the same spec for the same n. |
@@ -66,7 +66,7 @@ part way into the last row and column (in steps), which can take a target
 piece while leaving a forbidden one. A brute-force check of the mechanic on
 random boards matched it.
 
-### Rule variants (sPEAd, StrategPEA, TorPEAdo, DisaPEAr)
+### Rule variants (sPEAd, StrategPEA, TorPEAdo, DisaPEAr, PEAthfinder, ExactliPEA, CarROTation)
 
 Several puzzle types can share the same boards (`puzzle.variants`). The
 **base** variant is every level's rules unless a scheduled one takes the
@@ -92,11 +92,52 @@ in every game). A variant can set:
   `revealMs` after the countdown, then every square hides under a "?" and the
   clock starts; every target must be tapped. A forbidden tile tapped loses
   at once.
+* `mechanic: 'pathDraw'` (`mechanics/pathdraw.js`): press on the start
+  square (a ring) and drag a path through side-by-side squares to the end
+  square (a flag), never onto a forbidden tile or a hole and never through a
+  square twice; it takes the target value of the squares it goes through (a
+  big tile once). The path steps one square at a time towards the finger, so
+  a quick drag fills in the squares between; coming back onto the square
+  before steps back; a finger only cutting across a sprout's corner waits,
+  and only one well inside it (0.2 of a square) loses. Lifting pauses the
+  path, and a press near its end picks it up. The flag stays closed until
+  the path holds the target, so the level is lost only by a sprout or time.
+  The start and end (`pathEnds`) are target squares near the two ends of the
+  plate's long side, joined by open squares, picked from the board's seed.
+  The longest path is too slow to find exactly, so `bestPath` starts from a
+  shortest path and keeps pushing a step of it sideways into two free
+  squares (a → b becomes a → a' → b' → b) while that takes more, in ten
+  random orders, keeping the best: it reaches 85-93% of a plate's open
+  squares in a few milliseconds. Players can beat it, rarely by much. (A
+  path between squares of different chessboard colours visits an even
+  number of squares, so all of them is not always possible.)
+* `exact: { min, max }`: one rectangle of exactly a number of target
+  squares, picked from the board's seed among the values a rectangle can
+  take (`rectValues` lists every one, with how many rectangles take it and
+  one of them) between `min` and `max` of the biggest. Fixed with any other
+  number, the level is lost (`exact`). One rectangle that takes it is shown
+  dashed afterwards.
+* `options`: the mechanic's options on these levels (ExactliPEA:
+  `{ lockOnShrink: false }`, so pulling back takes fewer rather than fixing
+  the rectangle).
+* `values: { tileId: n }`: what tiles are worth on these levels
+  (`variantPuzzle` gives the puzzle with them, used for the board, the
+  solver, the mechanic and the score). Target tiles worth nothing are drawn
+  faded.
+* `counts: { tileId: n }`: tiles added to these levels' plates.
+* `size`: the plate is this many times as big each way (the special tiles
+  scaled to match, so it is as crowded).
 * `target: { share, shareTo, rampTo }`: its own target, a share of the most
-  `rects` rectangles could take together, rising from `share` on its first
-  level to `shareTo` by level `rampTo`. Without one, the puzzle's target.
+  `rects` rectangles could take together (or of the solver's path), rising
+  from `share` on its first level to `shareTo` by level `rampTo`. Without
+  one, the puzzle's target.
 
-Greed has four, about 57% of levels being sPEAd:
+On levels that count something other than squares of the plate (DisaPEAr,
+PEAthfinder, ExactliPEA, CarROTation) the meter is out of the best, not the
+plate. On ExactliPEA levels it turns red past the number.
+
+Greed has seven. Over the first 80 levels about 29% are sPEAd and 20%
+PEAthfinder, the common alternative:
 
 * **sPEAd** (the base): one rectangle in 3 s.
 * **StrategPEA**: on level 3, then every 4-6 levels, 3 rectangles in 30 s.
@@ -108,6 +149,18 @@ Greed has four, about 57% of levels being sPEAd:
   one rectangle in 12 s, at least 85% of the solver's best (95% by level 40).
 * **DisaPEAr**: on level 7, then every 5-8 levels. All sprouts but 3 peas (one
   more every 6 levels, up to 10), shown for 5 s; then tap every pea in 10 s.
+* **PEAthfinder**: on level 4, then every 3-5 levels. A plate 70% the size
+  each way; a path from the ring to the flag in 25 s, holding at least half
+  of the solver's path (65% by level 40). That is about 22 squares on level
+  4 and about 85 by level 45.
+* **ExactliPEA**: on level 25, then every 8-12 levels (rare: about one level
+  in 16). One rectangle of exactly a number between 30% and 70% of the
+  biggest, in 15 s; pulling back takes fewer.
+* **CarROTation**: on level 30, then every 5-8 levels. Peas (and big peas)
+  are worth nothing and carrots 1 each, with 8 more carrots on the plate;
+  one rectangle in 10 s catching at least half the carrots the best one
+  could (75% by level 60). With so few carrots the target is rounded up, so
+  more carrots keep it from being the very best before then.
 
 The start screen lists the kinds of level, and the briefing names the
 level's: a badge, one line of rules (made from its settings, so they stay
@@ -116,7 +169,8 @@ moves (`puzzle/demo.js`: a 6 × 4 plate of the puzzle's own tiles and a
 finger; still with reduced motion). The tag over the board names the variant
 on every level and counts progress ("StrategPEA · rectangle 2 of 3",
 "TorPEAdo · tap a Brussels sprout to blow it up", "DisaPEAr · remember!
-4.2", "2 of 5 found"). The editor's "Rule variants" panel lists them (and
+4.2", "2 of 5 found", "PEAthfinder · 12 of 22", "ExactliPEA · 9 of exactly
+14"). The editor's "Rule variants" panel lists them (and
 adds Greed's to an older project); `puzzle.html#p=<id>&variant=torpeado`
 plays every level with one (a test run).
 
@@ -230,7 +284,14 @@ project.puzzle = {
              { id: 'torpeado', name: 'TorPEAdo', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000,
                target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
              { id: 'disapear', name: 'DisaPEAr', every: [5, 8], from: 7, mechanic: 'memoryTap',
-               timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } }],
+               timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
+             { id: 'peathfinder', name: 'PEAthfinder', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7,
+               timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 } },
+             { id: 'exactlipea', name: 'ExactliPEA', every: [8, 12], from: 25, exact: { min: 0.3, max: 0.7 },
+               options: { lockOnShrink: false }, timeLimitMs: 15000 },
+             { id: 'carrotation', name: 'CarROTation', every: [5, 8], from: 30,
+               values: { pea: 0, bigpea: 0, carrot: 1 }, counts: { carrot: 8 }, timeLimitMs: 10000,
+               target: { share: 0.5, shareTo: 0.75, rampTo: 60 } }],
   highScores: { milestones: [500, 1000, 2500, 5000] },
   look: { background, board, cell, accent, ink },
 }

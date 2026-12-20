@@ -16,6 +16,9 @@
 // than one count once. The level ends when the last one is fixed; time
 // running out before then loses it.
 //
+// Exact (options.exact, set by a rule variant, e.g. ExactliPEA): the last
+// rectangle must take exactly that much, or the round is lost ('exact').
+//
 // Blasts (options.blasts, set by a rule variant, e.g. TorPEAdo: 1): while
 // any are left, pressing on a forbidden tile blows it up instead (a big one
 // whole), leaving a crater that is neither taken nor forbidden; the next
@@ -62,7 +65,7 @@ class SweepRound {
     this.roles = roles(puzzle);
     this.defs = tileDefs(puzzle);
     this.phase = 'ready'; // ready | dragging | locked | failed (ready again between rectangles)
-    this.reason = null; // lift | shrink | timeout | forbidden | empty | short
+    this.reason = null; // lift | shrink | timeout | forbidden | empty | short | exact
     this.rect = null; // the selection: whole cells { x0, y0, x1, y1 }, inclusive
     this.anchor = null; // where the press was (cell units)
     this.pointer = null;
@@ -252,6 +255,10 @@ class SweepRound {
     if (this.selected < this.opts.minCells) {
       this.phase = 'failed';
       this.reason = reason === 'timeout' ? 'timeout' : 'empty';
+    } else if (this.opts.exact && this.selected !== this.opts.exact) {
+      // ExactliPEA: exactly the number asked, no more and no less.
+      this.phase = 'failed';
+      this.reason = 'exact';
     } else if (this.opts.target && this.selected < this.opts.target) {
       this.phase = 'failed';
       this.reason = 'short';

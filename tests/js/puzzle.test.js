@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage } = await import('../../static/js/puzzle/board.js');
+const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage, rectValues, exactTarget, bestPath, pathEnds, pathValue } = await import('../../static/js/puzzle/board.js');
+const { pathDraw } = await import('../../static/js/puzzle/mechanics/pathdraw.js');
 const { rectSweep } = await import('../../static/js/puzzle/mechanics/rectsweep.js');
 const { mechanicOptions } = await import('../../static/js/puzzle/mechanics/index.js');
-const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced, variantOf, targetShare, timeLimitOf, findCount, scheduledVariant } = await import('../../static/js/puzzle/model.js');
+const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced, variantOf, targetShare, timeLimitOf, findCount, scheduledVariant, variantPuzzle, normalizeVariant } = await import('../../static/js/puzzle/model.js');
 const { greedProject } = await import('../../static/js/puzzle/samples.js');
 const { levelPoints, scoreVars, checkFormula } = await import('../../static/js/puzzle/scoring.js');
 const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec } = await import('../../static/js/puzzle/run.js');
@@ -229,19 +230,34 @@ function dragRect(r, rect, [px, py] = [rect.x0, rect.y0]) {
   r.up();
 }
 
-// The solver's best (one rectangle, or a StrategPEA level's several).
+// A path drawn through squares' centres, pressing on the first.
+function walk(r, board, route) {
+  const at = (i) => ({ x: board.cells[i].x + 0.5, y: board.cells[i].y + 0.5 });
+  r.down(at(route[0]));
+  for (const i of route.slice(1)) r.move(at(i));
+  r.up();
+}
+
+// The solver's best (one rectangle, a StrategPEA level's several, a path...).
 function playBest(project, run, usedMs = 1500) {
   const lv = prepareLevel(project, run);
   const r = startRound(project, lv);
   const b = lv.best;
   if (lv.kind === 'memory') {
     for (const c of lv.board.cells) if (c.tile === project.puzzle.fill) r.down({ x: c.x + 0.5, y: c.y + 0.5 });
+  } else if (lv.kind === 'path') {
+    walk(r, lv.board, b.route);
+  } else if (lv.kind === 'exact') {
+    dragRect(r, b, b.press);
   } else if (b.rects) for (const x of b.rects) dragRect(r, x, x.press);
   else {
     // (TorPEAdo: blow up the solver's tile first.)
     if (b.blast != null) { const c = lv.board.cells[b.blast]; r.down({ x: c.x + 0.5, y: c.y + 0.5 }); r.up(); }
-    r.down({ x: b.x0 + 0.5, y: b.y0 + 0.5 });
-    r.move({ x: b.x1 + 0.5, y: b.y1 + 0.5 });
+    // (From the solver's corner, as far into the last column and row as it says.)
+    const p = b.press || { x: b.x0, y: b.y0, dx: 1, dy: 1 };
+    r.down({ x: p.x + 0.5, y: p.y + 0.5 });
+    const [dx, dy] = [p.dx ?? 1, p.dy ?? 1];
+    r.move({ x: p.x === b.x0 ? b.x1 + dx - 0.001 : b.x0 + 1 - dx + 0.001, y: p.y === b.y0 ? b.y1 + dy - 0.001 : b.y0 + 1 - dy + 0.001 });
     r.up();
   }
   return finishLevel(project, run, lv, r, { usedMs, reactionMs: 300 });
@@ -830,8 +846,9 @@ test('Greed: sPEAd levels, and StrategPEA from level 3 every 4-6 levels, with 30
   const strat = [];
   for (let n = 1; n <= 60; n++) if (levelSpec(P2, n).variant === 'strategpea') strat.push(n);
   assert.equal(strat[0], 3);
-  // (Another variant due on the same level can take it: then the gap is longer.)
-  for (let i = 1; i < strat.length; i++) assert.ok(strat[i] - strat[i - 1] >= 4 && strat[i] - strat[i - 1] <= 12, String(strat));
+  // (Another variant due on the same level can take it: then the gap is
+  // longer, and with seven kinds that can happen twice running.)
+  for (let i = 1; i < strat.length; i++) assert.ok(strat[i] - strat[i - 1] >= 4 && strat[i] - strat[i - 1] <= 16, String(strat));
   assert.equal(levelSpec(P2, 1).variant, 'spead');
   assert.equal(variantOf(P2, levelSpec(P2, 1)).name, 'sPEAd');
   assert.equal(timeLimitOf(P2, levelSpec(P2, 1)), 3000);
@@ -952,4 +969,201 @@ test('variants due on the same level: one is picked, the same in every game', ()
   assert.ok(picks.includes('b') && picks.includes('c'), String(picks));
   assert.deepEqual([2, 4, 6, 8, 10, 12, 14, 16].map((n) => scheduledVariant(pz, n).id), picks);
   assert.equal(levelSpec(pz, 3).variant, 'a');
+});
+
+// ---------------------------------------------------------------- CarROTation, ExactliPEA, PEAthfinder
+test('PEAthfinder: a path from the start square to the end one; sprouts, revisits and a closed flag stop it', () => {
+  const b = boardOf([
+    '....',
+    '.S..',
+    '....',
+  ]);
+  const at = (x, y) => ({ x: x + 0.5, y: y + 0.5 });
+  const start = 0;
+  const end = 11; // bottom right
+  const r = pathDraw.start(b, P, { start, end, target: 6 });
+  assert.equal(r.down(at(3, 0)), false, 'the first press must be on the start');
+  assert.equal(r.down(at(0, 0)), true);
+  // A quick drag fills in the squares between, one step at a time.
+  r.move(at(3, 0));
+  assert.deepEqual(r.route, [0, 1, 2, 3]);
+  assert.equal(r.selected, 4);
+  // Coming back onto the square before steps back.
+  r.move(at(2, 0));
+  assert.deepEqual(r.route, [0, 1, 2]);
+  r.move(at(3, 0));
+  r.move(at(3, 1));
+  // The flag is closed short of the target: the path waits beside it.
+  r.move(at(3, 2));
+  assert.deepEqual(r.route, [0, 1, 2, 3, 7]);
+  assert.equal(r.phase, 'dragging');
+  // Lifting pauses; only a press at the path's end picks it up.
+  r.up();
+  assert.equal(r.phase, 'ready');
+  assert.equal(r.down(at(0, 2)), false);
+  assert.equal(r.down(at(3, 1)), true);
+  // Its own squares block it; cutting across a sprout's corner waits...
+  r.move(at(2, 1));
+  assert.deepEqual(r.route, [0, 1, 2, 3, 7, 6]);
+  r.move({ x: 1.95, y: 1.5 });
+  assert.equal(r.phase, 'dragging');
+  // ...round by the bottom row, then the flag opens.
+  r.move(at(2, 2));
+  r.move(at(1, 2));
+  assert.equal(r.selected, 8);
+  assert.equal(r.open, true);
+  r.move(at(0, 2));
+  r.move(at(0, 1));
+  assert.deepEqual(r.route.slice(-4), [10, 9, 8, 4]);
+  // A finger well inside a sprout loses.
+  const r2 = pathDraw.start(b, P, { start, end, target: 3 });
+  r2.down(at(0, 0));
+  r2.move(at(1, 0));
+  r2.move(at(1, 1));
+  assert.equal(r2.phase, 'failed');
+  assert.equal(r2.reason, 'forbidden');
+  // Reaching the open flag ends it.
+  const r3 = pathDraw.start(b, P, { start, end, target: 3 });
+  r3.down(at(0, 0));
+  r3.move(at(0, 2));
+  r3.move(at(3, 2));
+  assert.equal(r3.phase, 'locked');
+  assert.equal(r3.reason, 'end');
+  assert.equal(r3.selected, 6);
+  const r4 = pathDraw.start(b, P, { start, end, target: 3 });
+  r4.down(at(0, 0));
+  r4.timeout();
+  assert.equal(r4.reason, 'timeout');
+  // The solver goes the long way round, and its path is a real one.
+  const best = bestPath(b, P, start, end, { rng: makeRng(1) });
+  // (10 of the 11 peas: start and end are on different colours of a
+  // chessboard, so a path between them visits an even number of squares.)
+  assert.equal(best.count, 10);
+  assert.equal(best.route[0], start);
+  assert.equal(best.route.at(-1), end);
+  assert.equal(new Set(best.route).size, best.route.length);
+  for (let k = 1; k < best.route.length; k++) {
+    const [a, c] = [b.cells[best.route[k - 1]], b.cells[best.route[k]]];
+    assert.equal(Math.abs(a.x - c.x) + Math.abs(a.y - c.y), 1);
+  }
+  assert.equal(pathValue(b, P, best.route), 10);
+});
+
+test('Greed: PEAthfinder from level 4, on a smaller plate, against a share of the solver\'s path', () => {
+  const g = greedProject();
+  assert.equal(levelSpec(g.puzzle, 4).variant, 'peathfinder');
+  const base = levelSpec(g.puzzle, 4);
+  const spec = variantSpec(g.puzzle, base);
+  assert.equal(spec.cols, Math.round(base.cols * 0.7));
+  assert.equal(spec.rows, Math.round(base.rows * 0.7));
+  assert.equal(variantSpec(g.puzzle, spec), spec, 'only once');
+  const run = createRun(g, { seed: 8, startLevel: 4 });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.kind, 'path');
+  assert.equal(lv.timeLimitMs, 25000);
+  assert.equal(lv.target, Math.ceil(lv.best.count * 0.5 - 1e-9));
+  assert.equal(lv.meterMax, lv.best.count);
+  // Near opposite ends of the plate's long side.
+  const [s, e] = [lv.board.cells[lv.ends.start], lv.board.cells[lv.ends.end]];
+  const tall = lv.board.rows >= lv.board.cols;
+  assert.ok(Math.abs(tall ? e.y - s.y : e.x - s.x) >= (tall ? lv.board.rows : lv.board.cols) / 2);
+  assert.deepEqual(prepareLevel(g, createRun(g, { seed: 8, startLevel: 4 })).ends, lv.ends, 'the same board, the same ends');
+  const rec = playBest(g, run, 10000);
+  assert.equal(rec.passed, true);
+  assert.equal(rec.reason, 'end');
+  assert.equal(rec.selected, rec.best);
+  assert.deepEqual(rec.route, rec.bestRoute);
+  assert.equal(rec.timePct, 60);
+  // A path shorter than the target can't finish: time runs out.
+  const run2 = createRun(g, { seed: 8, startLevel: 4 });
+  const lv2 = prepareLevel(g, run2);
+  const r = startRound(g, lv2);
+  const short = lv2.best.route.slice(0, Math.max(2, lv2.target - 2));
+  r.down({ x: lv2.board.cells[short[0]].x + 0.5, y: lv2.board.cells[short[0]].y + 0.5 });
+  for (const i of short.slice(1)) r.move({ x: lv2.board.cells[i].x + 0.5, y: lv2.board.cells[i].y + 0.5 });
+  r.timeout();
+  const rec2 = finishLevel(g, run2, lv2, r, { usedMs: 25000 });
+  assert.equal(rec2.reason, 'timeout');
+  assert.equal(run2.lives, 2);
+});
+
+test('ExactliPEA: one rectangle of exactly the number asked; pulling back takes fewer', () => {
+  const b = boardOf([
+    '...S',
+    '....',
+    'S...',
+  ]);
+  // Every value a rectangle can take, checked against every rectangle.
+  const vals = rectValues(b, P);
+  const brute = new Map();
+  for (let y0 = 0; y0 < 3; y0++) for (let y1 = y0; y1 < 3; y1++) for (let x0 = 0; x0 < 4; x0++) for (let x1 = x0; x1 < 4; x1++) {
+    const cells = cellsIn(b, { x0, y0, x1, y1 });
+    if (cells.some((c) => c.tile === 'sprout')) continue;
+    const n = cells.filter((c) => c.tile === 'pea').length;
+    brute.set(n, (brute.get(n) || 0) + 1);
+  }
+  assert.deepEqual([...vals.keys()].sort((a, c) => a - c), [...brute.keys()].sort((a, c) => a - c));
+  for (const [n, ways] of brute) assert.equal(vals.get(n).ways, ways);
+  const ex = exactTarget(b, P, { min: 0.3, max: 0.7, rng: makeRng(3) });
+  assert.ok(ex.count >= Math.ceil(ex.top * 0.3) && ex.count <= Math.floor(ex.top * 0.7), String(ex.count));
+  // Too many, then pulled back to exactly the number: kept on the lift.
+  const r = round(b, { exact: 4, target: 4, lockOnShrink: false });
+  r.down({ x: 0.5, y: 0.5 });
+  r.move({ x: 2.5, y: 1.5 });
+  assert.equal(r.selected, 6);
+  assert.equal(r.phase, 'dragging', 'pulling back does not fix it');
+  r.move({ x: 1.5, y: 1.5 });
+  assert.equal(r.selected, 4);
+  r.up();
+  assert.equal(r.phase, 'locked');
+  const r2 = round(b, { exact: 4, target: 4, lockOnShrink: false });
+  r2.down({ x: 0.5, y: 0.5 });
+  r2.move({ x: 2.5, y: 0.5 });
+  r2.up();
+  assert.equal(r2.phase, 'failed');
+  assert.equal(r2.reason, 'exact');
+  // Greed: from level 25, now and then.
+  const g = greedProject();
+  assert.equal(levelSpec(g.puzzle, 25).variant, 'exactlipea');
+  const ns = [];
+  for (let n = 1; n <= 80; n++) if (levelSpec(g.puzzle, n).variant === 'exactlipea') ns.push(n);
+  assert.ok(ns[0] === 25 && ns.length >= 3 && ns.length <= 7, String(ns));
+  const run = createRun(g, { seed: 6, startLevel: 25 });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.kind, 'exact');
+  assert.equal(lv.target, lv.exact);
+  assert.equal(lv.timeLimitMs, 15000);
+  assert.equal(startRound(g, lv).opts.lockOnShrink, false);
+  const top = bestRect(lv.board, g.puzzle).count;
+  assert.ok(lv.exact >= Math.ceil(top * 0.3) - 8 && lv.exact <= top, `${lv.exact} of ${top}`);
+  const rec = playBest(g, run, 5000);
+  assert.equal(rec.passed, true);
+  assert.equal(rec.selected, rec.exact);
+  assert.ok(rec.bestRect, 'one way to do it, for showing after');
+});
+
+test('CarROTation: from level 30 only carrots count (1 each), with 8 more of them on the plate', () => {
+  const g = greedProject();
+  const P2 = g.puzzle;
+  assert.equal(levelSpec(P2, 30).variant, 'carrotation');
+  const run = createRun(g, { seed: 2, startLevel: 30 });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.kind, 'sweep');
+  assert.equal(lv.puzzle.tiles.find((t) => t.id === 'pea').value, 0);
+  assert.equal(lv.puzzle.tiles.find((t) => t.id === 'carrot').value, 1);
+  assert.equal(P2.tiles.find((t) => t.id === 'pea').value, null, 'the project itself is unchanged');
+  assert.equal(variantPuzzle(P2, lv.spec), lv.puzzle, 'the same puzzle each time');
+  assert.equal(lv.spec.counts.carrot, (levelSpec(P2, 30).counts.carrot || 0) + 8);
+  assert.ok(lv.board.pieces.filter((p) => p.tile === 'carrot').length >= 7);
+  assert.ok(lv.best.count >= 1 && lv.best.count <= 8, String(lv.best.count));
+  assert.equal(lv.meterMax, lv.best.count);
+  assert.equal(lv.target, Math.ceil(lv.best.count * 0.5 - 1e-9));
+  const rec = playBest(g, run, 5000);
+  assert.equal(rec.passed, true);
+  assert.equal(rec.selected, rec.best);
+  assert.equal(rec.bestPct, 100);
+  // Variants keep only real numbers.
+  const v = normalizeVariant({ values: { pea: '0', carrot: 'x' }, counts: { carrot: 2.6 } });
+  assert.deepEqual(v.values, { pea: 0 });
+  assert.deepEqual(v.counts, { carrot: 3 });
 });

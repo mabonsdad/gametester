@@ -12,6 +12,11 @@
 //   view.blasts(cells)                 tiles blown up (TorPEAdo): a crater each
 //   view.cover(on) view.reveal(cells)  every tile hidden under a '?' (DisaPEAr),
 //                                      and the ones found shown again
+//   view.ends(start, end, { open })    a path's start ring and end flag
+//   view.path(cells, state)            the path drawn so far (PEAthfinder)
+//
+// Target tiles worth nothing on this level (CarROTation's peas) are drawn
+// faded, so the ones that count stand out.
 //
 // A board with `rotate` (degrees) is drawn turned; toCell turns the
 // pointer back, so the mechanic always works in plain cell units.
@@ -54,6 +59,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     if (!tile) continue;
     const g = iconFor(tile, { r: (tile.size / 2) * c.scale, hue: c.hue, light: c.light });
     g.setAttribute('transform', `translate(${c.x + 0.5} ${c.y + 0.5})`);
+    if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.i = c.i;
     icons.append(g);
   }
@@ -64,13 +70,15 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     if (!tile) continue;
     const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light });
     g.setAttribute('transform', `translate(${p.x + p.w / 2} ${p.y + p.h / 2})`);
+    if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.piece = p.i;
     icons.append(g);
   }
   const over = s('g', { class: 'pz-over' });
   const coverG = s('g', { class: 'pz-cover' });
   const blastG = s('g', { class: 'pz-blasts' });
-  root.append(plate, cells, icons, blastG, coverG, over);
+  const pathG = s('g', { class: 'pz-path' });
+  root.append(plate, cells, icons, blastG, pathG, coverG, over);
   const iconOf = (i) => {
     const c = board.cells[i];
     return c?.piece != null ? icons.querySelector(`[data-piece="${c.piece}"]`) : icons.querySelector(`[data-i="${i}"]`);
@@ -88,6 +96,9 @@ export function boardView(board, puzzle, { className = '' } = {}) {
   const pieceEls = [];
   const marks = [];
   const boxOf = (p) => ({ x0: p.x, y0: p.y, x1: p.x + p.w - 1, y1: p.y + p.h - 1 });
+  const mid = (i) => { const c = board.cells[i]; return `${c.x + 0.5},${c.y + 0.5}`; };
+  let endEls = null;
+  let pathEls = null;
 
   return {
     el,
@@ -204,11 +215,55 @@ export function boardView(board, puzzle, { className = '' } = {}) {
         marks.push(e);
       }
     },
+    // A path's start (a ring) and end (a flag: grey until it opens).
+    ends(start, end, { open = false } = {}) {
+      if (start == null || end == null) return;
+      if (!endEls) {
+        const a = board.cells[start];
+        const b = board.cells[end];
+        const ring = s('circle', { class: 'pz-start', cx: a.x + 0.5, cy: a.y + 0.5, r: 0.38, fill: 'none', stroke: '#2f7fd1', 'stroke-width': 0.1 });
+        const flag = s('g', { class: 'pz-flag', transform: `translate(${b.x + 0.5} ${b.y + 0.5})` },
+          s('rect', { x: -0.44, y: -0.44, width: 0.88, height: 0.88, rx: 0.16, fill: 'none', stroke: '#8a8370', 'stroke-width': 0.08, 'stroke-dasharray': '0.14 0.1' }),
+          s('line', { x1: -0.16, y1: 0.34, x2: -0.16, y2: -0.34, stroke: '#4a4436', 'stroke-width': 0.07, 'stroke-linecap': 'round' }),
+          s('path', { d: 'M -0.13 -0.34 L 0.3 -0.2 L -0.13 -0.05 Z', fill: '#a39b84' }));
+        pathG.append(ring, flag);
+        endEls = { ring, flag };
+      }
+      const [box, , pennant] = endEls.flag.children;
+      box.setAttribute('stroke', open ? '#2f9e44' : '#8a8370');
+      box.setAttribute('stroke-dasharray', open ? 'none' : '0.14 0.1');
+      pennant.setAttribute('fill', open ? '#e8b100' : '#a39b84');
+      endEls.flag.setAttribute('class', `pz-flag${open ? ' pz-flag-open' : ''}`);
+    },
+    // The path so far: a line through its squares' centres, each tinted.
+    path(route = [], state = 'live') {
+      if (!pathEls) {
+        pathEls = { tint: s('g', {}), line: s('polyline', { class: 'pz-path-line', fill: 'none', stroke: '#2f7fd1', 'stroke-width': 0.22, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.85 }) };
+        pathG.prepend(pathEls.tint);
+        pathG.append(pathEls.line);
+      }
+      const colour = state === 'failed' ? '#d9534f' : state === 'locked' ? '#2f9e44' : '#2f7fd1';
+      pathEls.line.setAttribute('stroke', colour);
+      pathEls.line.setAttribute('points', route.map(mid).join(' '));
+      const tint = pathEls.tint;
+      while (tint.children.length > route.length) tint.lastChild.remove();
+      for (let k = tint.children.length; k < route.length; k++) {
+        const c = board.cells[route[k]];
+        tint.append(s('rect', { x: c.x + GAP / 2, y: c.y + GAP / 2, width: 1 - GAP, height: 1 - GAP, rx: 0.14, fill: 'rgba(47, 127, 209, .16)' }));
+      }
+    },
     // An extra outline (e.g. the best possible rectangle in the editor or a replay).
     mark(r, cls = 'pz-best') {
       if (!r) return;
       const e = s('rect', { class: cls, fill: 'none' });
       setRect(e, r);
+      over.append(e);
+      marks.push(e);
+    },
+    // A dashed line through squares (the solver's path, after a level).
+    route(list, cls = 'pz-best-route') {
+      if (!list?.length) return;
+      const e = s('polyline', { class: cls, fill: 'none', stroke: '#222', 'stroke-width': 0.08, 'stroke-dasharray': '0.18 0.14', 'stroke-linecap': 'round', points: list.map(mid).join(' ') });
       over.append(e);
       marks.push(e);
     },
@@ -233,6 +288,7 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     },
     clear() {
       this.select(null); this.rects([]); this.band(null); this.hits([]); this.pieces(); this.cover(false);
+      pathG.replaceChildren(); endEls = null; pathEls = null;
       marks.splice(0).forEach((e) => e.remove());
     },
   };

@@ -568,3 +568,246 @@ export function bestBlast(board, puzzle) {
   }
   return best;
 }
+
+// ---------------------------------------------------------------- an exact number
+// ExactliPEA: every value one rectangle of whole cells can take (nothing
+// forbidden in it, a corner to press on, pieces taken past the threshold),
+// with how many rectangles take it and one of them (and a corner to press on).
+// -> Map(value -> { ways, rect: { x0, y0, x1, y1, press: [x, y] } })
+export function rectValues(board, puzzle, { threshold = puzzle.mechanicOptions?.pieceThreshold ?? 0.3 } = {}) {
+  const R = roles(puzzle);
+  const defs = tileDefs(puzzle);
+  const { cols, rows } = board;
+  const W = cols + 1;
+  const good = new Int32Array(W * (rows + 1));
+  const bad = new Int32Array(W * (rows + 1));
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const c = board.cells[y * cols + x];
+      const k = (y + 1) * W + x + 1;
+      const single = c.piece == null;
+      good[k] = good[k - 1] + good[k - W] - good[k - W - 1] + (single && R.target.has(c.tile) ? defs[c.tile]?.value ?? 1 : 0);
+      bad[k] = bad[k - 1] + bad[k - W] - bad[k - W - 1] + (single && R.forbidden.has(c.tile) ? 1 : 0);
+    }
+  }
+  const sum = (a, x0, y0, x1, y1) => a[(y1 + 1) * W + x1 + 1] - a[y0 * W + x1 + 1] - a[(y1 + 1) * W + x0] + a[y0 * W + x0];
+  const T = threshold + 1e-9;
+  const pieces = (board.pieces || []).filter((p) => R.target.has(p.tile) || R.forbidden.has(p.tile));
+  const pressable = (x, y) => {
+    const c = board.cells[y * cols + x];
+    return !!c.tile && !(c.piece != null && R.forbidden.has(board.pieces[c.piece].tile));
+  };
+  const out = new Map();
+  for (let y0 = 0; y0 < rows; y0++) {
+    for (let y1 = y0; y1 < rows; y1++) {
+      for (let x0 = 0; x0 < cols; x0++) {
+        for (let x1 = x0; x1 < cols; x1++) {
+          if (sum(bad, x0, y0, x1, y1)) break;
+          const press = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].find(([x, y]) => pressable(x, y));
+          if (!press) continue;
+          let value = sum(good, x0, y0, x1, y1);
+          let ok = true;
+          if (pieces.length) {
+            const a = { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+            for (const p of pieces) {
+              if (coverage(p, a) <= T) continue;
+              if (R.forbidden.has(p.tile)) { ok = false; break; }
+              value += p.value;
+            }
+          }
+          if (!ok || value <= 0) continue;
+          const e = out.get(value);
+          if (e) e.ways++;
+          else out.set(value, { ways: 1, rect: { x0, y0, x1, y1, press } });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// The number an ExactliPEA level asks for: one a rectangle can take,
+// between min and max of the biggest (picked with rng, so the same board
+// always asks the same). -> { count, x0, y0, x1, y1, press, ways, top } or count 0.
+export function exactTarget(board, puzzle, { min = 0.3, max = 0.7, rng } = {}) {
+  const values = rectValues(board, puzzle);
+  const top = Math.max(0, ...values.keys());
+  const lo = Math.max(2, Math.ceil(top * min));
+  const hi = Math.max(lo, Math.floor(top * max));
+  let pool = [...values.keys()].filter((v) => v >= lo && v <= hi).sort((a, b) => a - b);
+  if (!pool.length) pool = [...values.keys()].sort((a, b) => a - b);
+  if (!pool.length) return { count: 0, top };
+  const count = rng ? pool[rng.int(pool.length)] : pool[Math.floor(pool.length / 2)];
+  const e = values.get(count);
+  return { count, ...e.rect, ways: e.ways, top };
+}
+
+// ---------------------------------------------------------------- a path
+// PEAthfinder: a path through side-by-side squares from a start square to
+// an end one, never on a forbidden tile (or a hole) and never twice on the
+// same square. It takes the target value of the squares it goes through,
+// a big tile once.
+export function pathValue(board, puzzle, route) {
+  const R = roles(puzzle);
+  const defs = tileDefs(puzzle);
+  let value = 0;
+  const pieces = new Set();
+  for (const i of route) {
+    const c = board.cells[i];
+    if (!c || !R.target.has(c.tile)) continue;
+    if (c.piece != null) {
+      if (!pieces.has(c.piece)) { pieces.add(c.piece); value += board.pieces[c.piece].value; }
+    } else value += defs[c.tile]?.value ?? 1;
+  }
+  return value;
+}
+
+// Squares a path can go through.
+export function pathOpen(board, puzzle) {
+  const R = roles(puzzle);
+  return board.cells.map((c) => !!c.tile && !R.forbidden.has(c.tile));
+}
+
+const steps4 = (board, i) => {
+  const x = i % board.cols;
+  const y = Math.floor(i / board.cols);
+  const out = [];
+  if (x > 0) out.push(i - 1);
+  if (x < board.cols - 1) out.push(i + 1);
+  if (y > 0) out.push(i - board.cols);
+  if (y < board.rows - 1) out.push(i + board.cols);
+  return out;
+};
+
+// Squares reachable from `from` (a Set), through open ones.
+function reach(board, open, from) {
+  const seen = new Set([from]);
+  const queue = [from];
+  while (queue.length) {
+    const i = queue.shift();
+    for (const j of steps4(board, i)) if (open[j] && !seen.has(j)) { seen.add(j); queue.push(j); }
+  }
+  return seen;
+}
+
+// Where a PEAthfinder path starts and ends: a target square near one end
+// of the plate's long side and one near the other, joined by open squares
+// (picked with rng). -> { start, end } (cell indexes) or null.
+export function pathEnds(board, puzzle, rng) {
+  const R = roles(puzzle);
+  const open = pathOpen(board, puzzle);
+  const tall = board.rows >= board.cols;
+  const along = (c) => (tall ? c.y : c.x);
+  const len = tall ? board.rows : board.cols;
+  const ok = (c) => open[c.i] && c.piece == null && R.target.has(c.tile);
+  // The first and last line of squares with a target in them, then the next.
+  for (let depth = 0; depth < Math.ceil(len / 3); depth++) {
+    const near = board.cells.filter((c) => ok(c) && along(c) === depth);
+    const far = board.cells.filter((c) => ok(c) && along(c) === len - 1 - depth);
+    for (const s of rng.shuffle([...near])) {
+      const got = reach(board, open, s.i);
+      const ends = far.filter((c) => got.has(c.i));
+      if (ends.length) return { start: s.i, end: rng.pick(ends).i };
+    }
+  }
+  // (No way from end to end: the two squares furthest apart in the biggest
+  // patch of open ones.)
+  let best = null;
+  const done = new Set();
+  for (const c of board.cells) {
+    if (!ok(c) || done.has(c.i)) continue;
+    const got = reach(board, open, c.i);
+    got.forEach((i) => done.add(i));
+    const cells = [...got].filter((i) => ok(board.cells[i]));
+    if (cells.length > 1 && (!best || cells.length > best.length)) best = cells;
+  }
+  if (!best) return null;
+  const far = (from) => {
+    const dist = new Map([[from, 0]]);
+    const queue = [from];
+    let last = from;
+    while (queue.length) {
+      const i = queue.shift();
+      if (ok(board.cells[i])) last = i;
+      for (const j of steps4(board, i)) if (open[j] && !dist.has(j)) { dist.set(j, dist.get(i) + 1); queue.push(j); }
+    }
+    return last;
+  };
+  const start = far(best[0]);
+  return { start, end: far(start) };
+}
+
+// The shortest path between two squares through open ones (BFS), with ties
+// broken at random. -> cell indexes from a to b, or null.
+function shortest(board, open, a, b, rng) {
+  const prev = new Map([[a, -1]]);
+  const queue = [a];
+  while (queue.length) {
+    const i = queue.shift();
+    if (i === b) break;
+    for (const j of rng.shuffle(steps4(board, i))) if (open[j] && !prev.has(j)) { prev.set(j, i); queue.push(j); }
+  }
+  if (!prev.has(b)) return null;
+  const out = [];
+  for (let i = b; i !== -1; i = prev.get(i)) out.push(i);
+  return out.reverse();
+}
+
+// A long path from start to end that takes as much as it can: the longest
+// path is too slow to find exactly, so this starts from a shortest path and
+// keeps pushing a step of it sideways into two free squares (a -> b becomes
+// a -> a' -> b' -> b) while that takes more, in a few random orders, and
+// keeps the best. Players can beat it, rarely by much.
+// -> { count, route: [cell indexes], start, end } (count 0 when no path).
+export function bestPath(board, puzzle, start, end, { tries = 10, rng } = {}) {
+  const R = roles(puzzle);
+  const defs = tileDefs(puzzle);
+  const open = pathOpen(board, puzzle);
+  // (For the search, a big tile's value is spread over its squares.)
+  const worth = board.cells.map((c) => {
+    if (!R.target.has(c.tile)) return 0;
+    if (c.piece != null) { const p = board.pieces[c.piece]; return p.value / p.cells.length; }
+    return defs[c.tile]?.value ?? 1;
+  });
+  let best = { count: 0, route: [], start, end };
+  if (start == null || end == null) return best;
+  const { cols } = board;
+  for (let k = 0; k < tries; k++) {
+    let route = shortest(board, open, start, end, rng);
+    if (!route) return best;
+    const used = new Uint8Array(board.cells.length);
+    for (const i of route) used[i] = 1;
+    let grew = true;
+    while (grew) {
+      grew = false;
+      const order = rng.shuffle(Array.from({ length: route.length - 1 }, (_, i) => i));
+      for (const e of order) {
+        if (e >= route.length - 1) continue;
+        const a = route[e];
+        const b = route[e + 1];
+        // Sideways to the step a -> b: both ways, at random.
+        const horiz = Math.abs(b - a) === 1;
+        const sides = horiz ? [-cols, cols] : [-1, 1];
+        if (rng.int(2)) sides.reverse();
+        for (const d of sides) {
+          const a2 = a + d;
+          const b2 = b + d;
+          if (a2 < 0 || b2 < 0 || a2 >= board.cells.length || b2 >= board.cells.length) continue;
+          // (No wrapping round the side of the plate.)
+          if (!horiz && Math.floor(a2 / cols) !== Math.floor(a / cols)) continue;
+          if (!horiz && Math.floor(b2 / cols) !== Math.floor(b / cols)) continue;
+          if (!open[a2] || !open[b2] || used[a2] || used[b2]) continue;
+          if (worth[a2] + worth[b2] <= 0) continue;
+          route.splice(e + 1, 0, a2, b2);
+          used[a2] = 1;
+          used[b2] = 1;
+          grew = true;
+          break;
+        }
+      }
+    }
+    const count = pathValue(board, puzzle, route);
+    if (count > best.count) best = { count, route, start, end };
+  }
+  return best;
+}

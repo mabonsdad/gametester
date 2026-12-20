@@ -4,9 +4,17 @@
 //
 //   variantDemo(variant, puzzle) -> <svg>   (SMIL animations, no script)
 //   demoKind(variant)            -> 'sweep' | 'multi' | 'blast' | 'memory'
+//                                   | 'path' | 'exact' | 'only'
 import { iconFor, s } from './icons.js';
 
-export const demoKind = (v) => (v?.mechanic === 'memoryTap' ? 'memory' : (v?.rects || 1) > 1 ? 'multi' : v?.blasts ? 'blast' : 'sweep');
+export function demoKind(v) {
+  if (v?.mechanic === 'memoryTap') return 'memory';
+  if (v?.mechanic === 'pathDraw') return 'path';
+  if (v?.exact) return 'exact';
+  if ((v?.rects || 1) > 1) return 'multi';
+  if (v?.blasts) return 'blast';
+  return v?.values ? 'only' : 'sweep';
+}
 
 const COLS = 6;
 const ROWS = 4;
@@ -39,17 +47,29 @@ export function variantDemo(variant, puzzle) {
   svg.append(plate, cells, icons, over);
   const scene = SCENES[kind];
   const iconAt = {};
+  // (CarROTation: big tiles that count, over the peas that don't.)
+  const big = tiles.find((t) => t.role === 'target' && variant?.values?.[t.id] > 0) || tiles.find((t) => t.role === 'target' && (t.w || 1) * (t.h || 1) > 1);
+  const pieces = big ? scene.pieces || [] : [];
+  const under = (x, y) => pieces.some(([px, py, pw, ph]) => x >= px && x < px + pw && y >= py && y < py + ph);
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
+      if (under(x, y)) continue;
       cells.append(s('rect', { x: x + 0.04, y: y + 0.04, width: 0.92, height: 0.92, rx: 0.14, fill: L.cell || '#e9e4d0' }));
       const isBad = scene.bad.some(([bx, by]) => bx === x && by === y);
       const tile = isBad ? bad : good;
       if (!tile) continue;
       const g = iconFor(tile, { r: (tile.size || 0.6) / 2 });
       g.setAttribute('transform', `translate(${x + 0.5} ${y + 0.5})`);
+      if (!isBad && scene.fade) g.setAttribute('opacity', '0.35');
       icons.append(g);
       iconAt[`${x},${y}`] = g;
     }
+  }
+  for (const [x, y, w, hh] of pieces) {
+    cells.append(s('rect', { x: x + 0.04, y: y + 0.04, width: w - 0.08, height: hh - 0.08, rx: 0.2, fill: L.cell || '#e9e4d0' }));
+    const g = iconFor(big, { w, h: hh });
+    g.setAttribute('transform', `translate(${x + w / 2} ${y + hh / 2})`);
+    icons.append(g);
   }
   scene.draw({ over, iconAt, L, svg });
   // (Reduced motion: a still of the move part way through.)
@@ -126,6 +146,67 @@ const SCENES = {
       growRect(over, { x: 0, y: 0, w: 4, h: 3, t0: 0.34, t1: 0.64, t2: 0.7 }, D);
       over.append(burst);
       finger(over, [[0, 2.5, 1.5], [0.1, 2.5, 1.5], [0.13, 2.5, 1.5, 1], [0.17, 2.5, 1.5], [0.3, 0.5, 0.5], [0.34, 0.5, 0.5, 1], [0.64, 3.85, 2.85, 1], [0.68, 3.85, 2.85], [0.9, 3.85, 2.85], [1, 2.5, 1.5]], D);
+    },
+  },
+  // A path from the ring to the flag, round the sprouts.
+  path: {
+    bad: [[2, 1], [4, 2], [1, 3]],
+    route: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [5, 1], [4, 1], [3, 1], [3, 2], [3, 3], [4, 3], [5, 3]],
+    draw({ over }) {
+      const D = 6;
+      const route = SCENES.path.route;
+      const [t0, t1] = [0.12, 0.8];
+      const pts = route.map(([x, y]) => `${x + 0.5},${y + 0.5}`).join(' ');
+      over.append(s('circle', { cx: 0.5, cy: 0.5, r: 0.38, fill: 'none', stroke: '#2f7fd1', 'stroke-width': 0.1 }));
+      const box = s('rect', { x: 5.06, y: 3.06, width: 0.88, height: 0.88, rx: 0.16, fill: 'none', stroke: '#8a8370', 'stroke-width': 0.08 });
+      anim(box, 'stroke', [[0, '#8a8370'], [0.62, '#8a8370'], [0.63, '#2f9e44'], [0.97, '#2f9e44'], [0.98, '#8a8370'], [1, '#8a8370']], D);
+      const pennant = s('path', { d: 'M 5.37 3.16 L 5.8 3.3 L 5.37 3.45 Z', fill: '#a39b84' });
+      anim(pennant, 'fill', [[0, '#a39b84'], [0.62, '#a39b84'], [0.63, '#e8b100'], [0.97, '#e8b100'], [0.98, '#a39b84'], [1, '#a39b84']], D);
+      over.append(box, s('line', { x1: 5.34, y1: 3.84, x2: 5.34, y2: 3.16, stroke: '#4a4436', 'stroke-width': 0.07, 'stroke-linecap': 'round' }), pennant);
+      const line = s('polyline', { points: pts, fill: 'none', stroke: '#2f7fd1', 'stroke-width': 0.22, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.85, pathLength: 1, 'stroke-dasharray': '1 1', 'stroke-dashoffset': 1 });
+      anim(line, 'stroke-dashoffset', [[0, 1], [t0, 1], [t1, 0], [0.96, 0], [0.97, 1], [1, 1]], D);
+      anim(line, 'stroke', [[0, '#2f7fd1'], [t1, '#2f7fd1'], [t1 + 0.01, '#2f9e44'], [1, '#2f9e44']], D);
+      over.append(line);
+      const path = [[0, 0.5, 0.5], [t0 - 0.02, 0.5, 0.5]];
+      route.forEach(([x, y], k) => path.push([t0 + ((t1 - t0) * k) / (route.length - 1), x + 0.5, y + 0.5, 1]));
+      path.push([t1 + 0.04, 5.5, 3.5], [0.92, 5.5, 3.5], [1, 0.5, 0.5]);
+      finger(over, path, D);
+    },
+  },
+  // Too many (red), pulled back to exactly the number (green).
+  exact: {
+    bad: [[5, 0], [4, 3]],
+    draw({ over }) {
+      const D = 5;
+      const r = s('rect', { x: 0.02, y: 0.02, width: 0.96, height: 0.96, rx: 0.16, fill: SEL, stroke: '#e0a800', 'stroke-width': 0.07, opacity: 0 });
+      anim(r, 'opacity', [[0, 0], [0.12, 0], [0.121, 1], [0.94, 1], [0.95, 0], [1, 0]], D);
+      anim(r, 'width', [[0, 0.96], [0.12, 0.96], [0.4, 3.96], [0.5, 3.96], [0.66, 2.96], [1, 2.96]], D);
+      anim(r, 'height', [[0, 0.96], [0.12, 0.96], [0.4, 2.96], [0.5, 2.96], [0.66, 1.96], [1, 1.96]], D);
+      anim(r, 'fill', [[0, SEL], [0.34, SEL], [0.35, 'rgba(255, 60, 50, .3)'], [0.6, 'rgba(255, 60, 50, .3)'], [0.61, SEL], [0.7, SEL], [0.71, KEPT], [1, KEPT]], D);
+      anim(r, 'stroke', [[0, '#e0a800'], [0.7, '#e0a800'], [0.71, '#4caf3a'], [1, '#4caf3a']], D);
+      over.append(r);
+      // The count: 12 (too many), then 6 (just right).
+      const badge = (text, colour, frames) => {
+        const g = s('g', { opacity: 0 },
+          s('rect', { x: 4.15, y: 0.15, width: 1.7, height: 1, rx: 0.3, fill: colour }),
+          s('text', { x: 5, y: 0.9, 'text-anchor': 'middle', 'font-size': 0.7, 'font-weight': 700, fill: '#fff' }, text));
+        anim(g, 'opacity', frames, D);
+        over.append(g);
+      };
+      badge('12', '#d9534f', [[0, 0], [0.38, 0], [0.39, 1], [0.6, 1], [0.61, 0], [1, 0]]);
+      badge('6 ✓', '#2f9e44', [[0, 0], [0.7, 0], [0.71, 1], [0.94, 1], [0.95, 0], [1, 0]]);
+      finger(over, [[0, 0.5, 0.5], [0.1, 0.5, 0.5], [0.12, 0.5, 0.5, 1], [0.4, 3.85, 2.85, 1], [0.5, 3.85, 2.85, 1], [0.66, 2.85, 1.85, 1], [0.7, 2.85, 1.85], [0.9, 2.85, 1.85], [1, 0.5, 0.5]], D);
+    },
+  },
+  // Only the carrots count: one rectangle catches two (one by a corner).
+  only: {
+    bad: [[4, 0], [5, 2]],
+    fade: true,
+    pieces: [[0, 1, 3, 1], [3, 3, 3, 1]],
+    draw({ over }) {
+      const D = 4;
+      growRect(over, { x: 0, y: 0, w: 4, h: 4, t0: 0.15, t1: 0.55, t2: 0.62 }, D);
+      finger(over, [[0, 0.5, 0.5], [0.12, 0.5, 0.5], [0.15, 0.5, 0.5, 1], [0.55, 3.85, 3.85, 1], [0.6, 3.85, 3.85], [0.85, 3.85, 3.85], [1, 0.5, 0.5]], D);
     },
   },
   // All sprouts but three peas; they hide under '?'; tap each pea.

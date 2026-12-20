@@ -49,7 +49,8 @@
 //                                       game ends with the last life
 //     variants: [{ id, name, base, every, from, mechanic, rects, blasts,
 //                  timeLimitMs, revealMs, find: { count, addEvery, max },
-//                  target: { share, shareTo, rampTo } }]
+//                  target: { share, shareTo, rampTo }, values, counts,
+//                  exact, options, size }]
 //                                       rule variants: puzzle types on the same
 //                                       board. The base one (Greed: sPEAd) is
 //                                       every level's rules unless a scheduled
@@ -63,6 +64,16 @@
 //                                       (mechanic memoryTap): `find.count`
 //                                       targets among forbidden tiles, shown
 //                                       for revealMs, then tap them all.
+//                                       CarROTation: `values` gives tiles
+//                                       other worths (peas 0, carrots 1) and
+//                                       `counts` adds tiles to the plate;
+//                                       ExactliPEA (`exact`): one rectangle
+//                                       of exactly the number the solver
+//                                       picks, `options` overriding the
+//                                       mechanic's (pulling back allowed);
+//                                       PEAthfinder (mechanic pathDraw): a
+//                                       path from a start square to an end
+//                                       one, on a plate `size` times as big.
 //                                       When two scheduled variants fall on
 //                                       one level, one is picked at random
 //                                       (the same in every game).
@@ -126,7 +137,7 @@ export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
 export const defaultTarget = () => ({ share: 0 });
 // The rules of a level with no variant.
-export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1 });
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1 });
 
 export function defaultPuzzle() {
   return {
@@ -255,7 +266,7 @@ export function normalizeVariant(v = {}, i = 0) {
     base: !!v.base,
     every: [lo, hi],
     from: clampInt(v.from, 1, 1000, 1),
-    // '' = the puzzle's own mechanic; memoryTap = DisaPEAr.
+    // '' = the puzzle's own mechanic; memoryTap = DisaPEAr; pathDraw = PEAthfinder.
     mechanic: MECHANICS[v.mechanic] ? v.mechanic : '',
     rects: clampInt(v.rects, 1, 9, 1),
     blasts: clampInt(v.blasts, 0, 5, 0),
@@ -272,7 +283,48 @@ export function normalizeVariant(v = {}, i = 0) {
       shareTo: T.shareTo == null || T.shareTo === '' ? null : share(T.shareTo),
       rampTo: clampInt(T.rampTo, 1, 1000, 40),
     } : null,
+    // CarROTation: what tiles are worth on its levels ({ pea: 0, carrot: 1 }),
+    // and tiles added to its plates ({ carrot: 6, courgette: 1 }).
+    values: tileMap(v.values, 0, 1000),
+    counts: tileMap(v.counts, 0, 200, true),
+    // ExactliPEA: take exactly the number the solver picks, between
+    // exact.min and exact.max of the biggest rectangle.
+    exact: v.exact ? {
+      min: share(v.exact.min ?? 0.3),
+      max: Math.max(share(v.exact.min ?? 0.3), share(v.exact.max ?? 0.7)),
+    } : null,
+    // The mechanic's options on these levels (ExactliPEA: { lockOnShrink: false }).
+    options: v.options && typeof v.options === 'object' && Object.keys(v.options).length ? { ...v.options } : null,
+    // The plate's size, times the level's (PEAthfinder: smaller).
+    size: Math.max(0.3, Math.min(2, num(v.size, 1))),
   };
+}
+
+// { tileId: number } with the numbers clamped (null when empty).
+function tileMap(m, lo, hi, whole = false) {
+  if (!m || typeof m !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (v === '' || v == null || !Number.isFinite(Number(v))) continue;
+    const x = Math.max(lo, Math.min(hi, Number(v)));
+    out[String(k)] = whole ? Math.round(x) : x;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// The puzzle as a level's variant plays it: its tiles worth what the
+// variant says (CarROTation: peas nothing, carrots 1 each). The same object
+// for the same variant, so boards, solvers and mechanics agree.
+const VARIANT_PUZZLES = new WeakMap();
+export function variantPuzzle(puzzle, spec) {
+  const v = variantOf(puzzle, spec);
+  if (!v.values) return puzzle;
+  let byId = VARIANT_PUZZLES.get(puzzle);
+  if (!byId) VARIANT_PUZZLES.set(puzzle, (byId = new Map()));
+  if (!byId.has(v.id)) {
+    byId.set(v.id, { ...puzzle, tiles: puzzle.tiles.map((t) => (v.values[t.id] != null ? { ...t, value: v.values[t.id] } : t)) });
+  }
+  return byId.get(v.id);
 }
 
 // The rule variant a level is played with (the base one, or PLAIN_VARIANT
