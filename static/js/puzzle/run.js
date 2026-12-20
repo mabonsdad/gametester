@@ -13,6 +13,10 @@
 // of it loses the level. A lost level costs a life (puzzle.lives) and is
 // played again on a new board; the game is over when the lives run out.
 //
+// Rule variants (puzzle.variants): a level's variant can ask for several
+// rectangles (StrategPEA: 3 in 30 s). Then the solver finds the most that
+// many could take together, and the target is a share of that.
+//
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
 // streakBonus x the streak (3 in a row +30, 6 in a row +60...).
@@ -21,14 +25,16 @@
 // to the rectangle being fixed; the countdowns and score screens are not
 // counted. run.reach records the play time at which the total first reached
 // each high-score milestone (the "quickest to N points" tables).
-import { bestRect, createBoard } from './board.js';
+import { bestRect, bestRects, createBoard } from './board.js';
 import { mechanicOf } from './mechanics/index.js';
-import { levelSeed, levelSpec, timeLimitOf, uprightSpec } from './model.js';
+import { levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 
-export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false } = {}) {
+// variant: play every level with this rule variant (a designer's test).
+export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false, variant = '' } = {}) {
   return {
+    variant: variant || undefined,
     seed: seed >>> 0,
     name,
     startLevel,
@@ -53,26 +59,36 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   const P = project.puzzle;
   let spec = levelSpec(P, n);
   if (!spec) return null;
+  if (run.variant && P.variants.some((v) => v.id === run.variant)) spec = { ...spec, variant: run.variant };
   if (upright && P.portrait) spec = uprightSpec(spec);
   const attempt = run.tries?.[n] || 0;
   const seed = attempt ? seedFrom(levelSeed(run.seed, n), 'try', attempt) : levelSeed(run.seed, n);
   const board = createBoard(P, spec, seed);
-  const best = bestRect(board, P);
   return {
-    n, spec, seed, board, attempt, best,
+    n, spec, seed, board, attempt,
+    ...solveLevel(P, board, spec),
     timeLimitMs: timeLimitOf(P, spec),
     countdownMs: P.timing.countdownMs,
-    target: targetFor(P, best.count),
   };
 }
 
+// What a level asks on this board: its variant, the rectangles it takes,
+// the best the solver finds (best.count; best.rects with several) and the
+// target.
+export function solveLevel(puzzle, board, spec) {
+  const variant = variantOf(puzzle, spec);
+  const rects = variant.rects || 1;
+  const best = rects > 1 ? bestRects(board, puzzle, rects) : bestRect(board, puzzle);
+  const share = targetShare(puzzle, spec);
+  return { variant, rects, best, share, target: targetFor(puzzle, best.count, share) };
+}
+
 // The least a level's selection must hold: a share of the best (rounded up).
-export function targetFor(puzzle, best) {
-  const share = puzzle.target?.share || 0;
+export function targetFor(puzzle, best, share = puzzle.target?.share || 0) {
   return share > 0 && best > 0 ? Math.max(1, Math.ceil(best * share - 1e-9)) : 0;
 }
 
-export const startRound = (project, lv) => mechanicOf(project.puzzle).start(lv.board, project.puzzle, { ...project.puzzle.mechanicOptions, target: lv.target || 0 });
+export const startRound = (project, lv) => mechanicOf(project.puzzle).start(lv.board, project.puzzle, { ...project.puzzle.mechanicOptions, target: lv.target || 0, rects: lv.rects || 1 });
 
 export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = null, path = null } = {}) {
   const P = project.puzzle;
@@ -92,6 +108,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     n: lv.n,
     attempt: lv.attempt || 0,
     target: lv.target || 0,
+    variant: lv.spec.variant || undefined,
     cols: lv.board.cols,
     rows: lv.board.rows,
     shape: lv.spec.shape,
@@ -101,16 +118,18 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     spec: {
       name: lv.spec.name || '', cols: lv.spec.cols, rows: lv.spec.rows, shape: lv.spec.shape, mask: lv.spec.mask, rotate: lv.spec.rotate || 0,
       counts: { ...lv.spec.counts }, placement: lv.spec.placement, vary: { ...lv.spec.vary }, generated: lv.spec.generated,
-      special: lv.spec.special || [], upright: !!lv.spec.upright,
+      special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '',
     },
     counts: { ...lv.board.counts },
     best: lv.best.count,
-    bestRect: lv.best.count ? { x0: lv.best.x0, y0: lv.best.y0, x1: lv.best.x1, y1: lv.best.y1 } : null,
+    bestRect: lv.best.count && !lv.best.rects ? { x0: lv.best.x0, y0: lv.best.y0, x1: lv.best.x1, y1: lv.best.y1 } : null,
+    bestRects: lv.best.rects ? lv.best.rects.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 })) : undefined,
     passed,
     reason: round.reason,
     selected: round.selected,
     peak: round.peak,
     rect: round.rect,
+    rects: (lv.rects || 1) > 1 ? round.rects : undefined,
     hits: (round.hits || []).map((c) => c.i),
     taken: round.taken?.length ? [...round.taken] : undefined,
     pieces: lv.board.pieces?.length || undefined,
@@ -151,6 +170,9 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
 }
 
 const round1 = (x) => Math.round(x * 10) / 10;
+
+// The best possible rectangle(s) of a level's record, for drawing dashed.
+export const bestMarks = (rec) => rec?.bestRects || (rec?.bestRect ? [rec.bestRect] : []);
 
 // The highest level cleared in this run (0 = none).
 export const levelsCleared = (run) => run.levels.filter((l) => l.passed).reduce((m, l) => Math.max(m, l.n), 0);

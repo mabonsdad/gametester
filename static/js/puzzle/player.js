@@ -4,11 +4,12 @@
 //
 // Opened from the test bench (puzzle.html#p=<projectId>, with the tester's
 // login) or a share link (puzzle.html#s=<token>, no login). Test options in
-// the address: &level=N starts at level N, &seed=X uses that seed (both
-// mark the run as a test, kept off the high scores).
+// the address: &level=N starts at level N, &seed=X uses that seed,
+// &variant=ID plays every level with that rule variant (all mark the run
+// as a test, kept off the high scores).
 //
-// Before each level a briefing says what it asks: its target (and, later,
-// any rule of its own); a lost level costs a life and is played again.
+// Before each level a briefing says what it asks: its rule variant (sPEAd,
+// StrategPEA...) and target; a lost level costs a life and is played again.
 //
 // Each game a player finishes starts puzzle.progression.perGame levels
 // later than the one before (kept in this browser, per game and name).
@@ -23,7 +24,7 @@ import { h } from '../ui.js';
 import { LANGUAGES, detectLocale, localizeProject, locale, ordinal, setLocale, t, tn } from '../i18n.js';
 import { confetti } from '../confetti.js';
 import { gameSeed, normalizePuzzleProject } from './model.js';
-import { createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
+import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
 import { iconFor, s } from './icons.js';
 import { keepScores, placings, runEntry, scoreTables } from './scores.js';
@@ -43,7 +44,7 @@ const TAG_H = 34; // room for the level's name over the board
 let raw = null; // the project as saved
 let project = null; // ...in the player's language
 let pid = null;
-let opts = { level: null, seed: null };
+let opts = { level: null, seed: null, variant: '' };
 let scores = []; // high score entries
 let scoresError = '';
 let run = null;
@@ -83,7 +84,7 @@ async function boot() {
   const arg = (k) => (hash.match(new RegExp(`(?:^|&)${k}=([\\w-]+)`)) || [])[1];
   const token = arg('s');
   pid = arg('p');
-  opts = { level: parseInt(arg('level'), 10) || null, seed: arg('seed') != null ? Number(arg('seed')) >>> 0 : null };
+  opts = { level: parseInt(arg('level'), 10) || null, seed: arg('seed') != null ? Number(arg('seed')) >>> 0 : null, variant: arg('variant') || '' };
   await api.init();
   try {
     if (token) {
@@ -164,7 +165,7 @@ function welcome() {
   };
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   const R = project.rules || {};
-  const test = opts.level || opts.seed != null;
+  const test = opts.level || opts.seed != null || opts.variant;
   // Where this player's next game starts (later each game they finish).
   const startNote = h('p', { class: 'pz-start-note' });
   const showStart = () => {
@@ -212,9 +213,9 @@ function highScores(highlight = null) {
 
 // ================================================================ a run
 function startRun(name) {
-  const test = !!(opts.level || opts.seed != null);
+  const test = !!(opts.level || opts.seed != null || opts.variant);
   const seed = opts.seed ?? gameSeed(P());
-  run = createRun(project, { seed, name, startLevel: opts.level || startLevelFor(name), test });
+  run = createRun(project, { seed, name, startLevel: opts.level || startLevelFor(name), test, variant: opts.variant });
   session = {
     id: uid('v_'),
     kind: 'puzzle',
@@ -262,7 +263,7 @@ async function playLevel() {
   if (!lv) return endRun();
   const round = startRound(project, lv);
   const view = boardView(lv.board, P());
-  playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false };
+  playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false, tag: null };
   const me = playing;
   hud.level.set(lv.n);
   hud.meter.set(0, { mark: markOf(lv) });
@@ -275,9 +276,12 @@ async function playLevel() {
   me.brief = tally(stage, { title: b.title, subtitle: b.subtitle, extra: h('div', { class: 'pz-brief' }, b.lines), button: t('Ready ▶') });
   if ((await me.brief.done) === false || playing !== me) return;
   me.brief = null;
-  // (The level's name - "Diagonal", "Fat cross"... - over the board.)
-  stage.replaceChildren(view.el, lv.spec.name ? h('div', { class: 'pz-level-tag' }, lv.spec.name) : '');
-  stage.classList.toggle('pz-tagged', !!lv.spec.name);
+  // (The level's name - "Diagonal", "Fat cross"... - over the board, and
+  // with several rectangles to make, which one this is.)
+  me.tag = h('div', { class: 'pz-level-tag' });
+  stage.replaceChildren(view.el, me.tag);
+  showTag(me);
+  stage.classList.toggle('pz-tagged', !me.tag.hidden);
   stage.classList.add('pz-waiting');
   fitBoard();
   const cd = countdown(stage, { ms: lv.countdownMs });
@@ -293,6 +297,18 @@ async function playLevel() {
   bindPointer(me);
 }
 
+function showTag(me) {
+  const { lv, round } = me;
+  const parts = [lv.spec.name];
+  if (lv.rects > 1) {
+    parts.push(lv.variant.name);
+    parts.push(t('rectangle {n} of {of}', { n: Math.min(lv.rects, round.fixed.length + (round.done ? 0 : 1)), of: lv.rects }));
+  }
+  const text = parts.filter(Boolean).join(' · ');
+  me.tag.textContent = text;
+  me.tag.hidden = !text;
+}
+
 // The target as a % of the board, for the meter's line.
 const markOf = (lv) => (lv.target && lv.board.live ? (100 * lv.target) / lv.board.live : null);
 
@@ -300,9 +316,20 @@ const markOf = (lv) => (lv.target && lv.board.live ? (100 * lv.target) / lv.boar
 // is, and the lives left; level rule variants will add their lines here.
 function briefing(lv) {
   const lines = [];
+  // The rule variant (when the puzzle has more than one).
+  if (P().variants.length > 1 || lv.rects > 1) {
+    const secs = Math.round(lv.timeLimitMs / 100) / 10;
+    lines.push(h('p', { class: 'pz-brief-variant' }, h('b', {}, lv.variant.name || ''), ' ',
+      lv.rects > 1
+        ? t('Draw {n} rectangles in {s} seconds. Together they must reach the target; a square inside two of them counts once.', { n: lv.rects, s: secs })
+        : t('One rectangle in {s} seconds.', { s: secs })));
+  }
   if (lv.target) {
+    const pct = Math.round(lv.share * 100);
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
-    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the biggest rectangle on this plate.', { pct: Math.round(P().target.share * 100) })));
+    lines.push(h('p', { class: 'pz-muted' }, lv.rects > 1
+      ? t('{pct}% of the most {n} rectangles could take on this plate.', { pct, n: lv.rects })
+      : t('{pct}% of the biggest rectangle on this plate.', { pct })));
   }
   if (lv.attempt) lines.push(h('p', {}, t('Try {n}, on a new plate.', { n: lv.attempt + 1 })));
   if (P().lives > 1) lines.push(h('p', { class: 'pz-brief-lives' }, '♥'.repeat(run.lives), ' ', tn(run.lives, '{n} life left', '{n} lives left')));
@@ -313,10 +340,14 @@ function briefing(lv) {
 function bindPointer(me) {
   const el = me.view.el;
   const at = (e) => me.view.toCell(e.clientX, e.clientY);
-  const sample = (p) => {
+  // (With several rectangles, a 4th number says which one's drag it is.)
+  const sample = (p, force = false) => {
     const tm = now() - me.goAt;
-    if (me.path.length < PATH_MAX && tm - me.lastPathAt >= PATH_MS) {
-      me.path.push([Math.round(tm), Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]);
+    const k = me.round.fixed?.length || 0;
+    if (me.path.length < PATH_MAX * (me.lv.rects || 1) && (force || tm - me.lastPathAt >= PATH_MS)) {
+      const pt = [Math.round(tm), Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100];
+      if (k) pt.push(k);
+      me.path.push(pt);
       me.lastPathAt = tm;
     }
   };
@@ -327,8 +358,8 @@ function bindPointer(me) {
     e.preventDefault();
     el.setPointerCapture?.(e.pointerId);
     me.pointerId = e.pointerId;
-    me.downAt = now();
-    sample(p);
+    if (me.downAt == null) me.downAt = now();
+    sample(p, true);
     draw();
     if (me.round.done) endLevel();
   });
@@ -350,7 +381,8 @@ function bindPointer(me) {
     if (me.ended || e.pointerId !== me.pointerId) return;
     me.round.up();
     draw();
-    endLevel();
+    // (With rectangles still to make, the next press starts one.)
+    if (me.round.done) endLevel();
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
@@ -360,6 +392,8 @@ function draw() {
   const { round, view, lv } = playing;
   const state = round.phase === 'failed' ? 'failed' : round.phase === 'locked' ? 'locked' : 'live';
   view.select(round.rect, state);
+  view.rects((round.rects || []).filter((r) => r !== round.rect));
+  if (playing.tag) showTag(playing);
   view.band(round.phase === 'dragging' ? round.band() : null);
   view.pieces(round.taken, round.phase === 'dragging' ? round.touched : []);
   if (round.phase === 'failed') view.hits(round.hits);
@@ -384,8 +418,8 @@ async function endLevel() {
   save();
   if (rec.passed) {
     // The biggest rectangle there was (dashed), for a moment before the tally.
-    const missed = rec.bestRect && rec.selected < rec.best;
-    if (missed) me.view.mark(rec.bestRect);
+    const missed = bestMarks(rec).length && rec.selected < rec.best;
+    if (missed) bestMarks(rec).forEach((r) => me.view.mark(r));
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
     await new Promise((r) => setTimeout(r, missed ? 900 : 350));
@@ -406,7 +440,9 @@ async function endLevel() {
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
         rec.target ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
-        rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best ? t('Perfect: the biggest rectangle there was!') : t('The biggest possible: {n} squares (dashed).', { n: rec.best })) : null,
+        rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+          ? (rec.rects ? t('Perfect: as much as {n} rectangles could take!', { n: rec.rects.length }) : t('Perfect: the biggest rectangle there was!'))
+          : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
       button: run.status === 'complete' ? t('Finish') : t('Next level ▶'),
     });
@@ -419,7 +455,7 @@ async function endLevel() {
     stage.classList.add(`pz-lost-${rec.reason}`);
     hud.lives?.set(run.lives);
     // Short of the target: show what was there to take.
-    if (rec.reason === 'short' && rec.bestRect) me.view.mark(rec.bestRect);
+    if (rec.reason === 'short') bestMarks(rec).forEach((r) => me.view.mark(r));
     await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' ? 900 : 600));
     if (playing !== me) return;
     if (run.status !== 'playing') return endRun(rec);
@@ -429,7 +465,10 @@ async function endLevel() {
       subtitle: tn(run.lives, 'You have {n} life left.', 'You have {n} lives left.'),
       tone: 'bad',
       extra: h('div', { class: 'pz-tally-extra' },
-        rec.reason === 'short' ? h('p', { class: 'pz-muted' }, t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null),
+        rec.reason === 'short' ? h('p', { class: 'pz-muted' }, rec.rects
+          ? t('You took {n}; the target was {target} (the most {k} rectangles could take, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best, k: rec.rects.length })
+          : t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null,
+        rec.reason === 'timeout' && me.lv.rects > 1 ? h('p', { class: 'pz-muted' }, t('{n} of {of} rectangles made.', { n: me.round.fixed.length, of: me.lv.rects })) : null),
       button: t('Try again ▶'),
     });
     await tl.done;

@@ -66,6 +66,45 @@ part way into the last row and column (in steps), which can take a target
 piece while leaving a forbidden one. A brute-force check of the mechanic on
 random boards matched it.
 
+### Rule variants (sPEAd and StrategPEA)
+
+Several puzzle types can share the same boards (`puzzle.variants`). The
+**base** variant is every level's rules unless a scheduled one takes the
+level: the first on its `from` level, then one every `every[0]`-`every[1]`
+levels (the gaps picked at random, the same in every game, like specials).
+A variant can set:
+
+* `rects`: rectangles to make. Each is fixed as usual (on lift, or at its
+  biggest when it shrinks) and the next press starts another; squares
+  inside more than one count once. The level ends when the last one is
+  fixed. A sprout in any of them loses at once, and so does time running
+  out before the last is fixed.
+* `timeLimitMs`: its own time limit (on any level).
+* `target: { share, shareTo, rampTo }`: its own target, a share of the most
+  `rects` rectangles could take together, rising from `share` on its first
+  level to `shareTo` by level `rampTo`. Without one, the puzzle's target.
+
+Greed has **sPEAd** (the base: one rectangle in 3 s) and **StrategPEA**: on
+level 3, then every 3-5 levels, 3 rectangles in 30 s. Its target rises from
+60% of the best three (two good rectangles will do) to 90% by level 40. On a
+typical board the best two take about three quarters of what the best three
+do, so by then it needs the two biggest and most of the third.
+
+The briefing names the level's variant and its rules, and the tag over the
+board counts the rectangles ("StrategPEA · rectangle 2 of 3"). The editor's
+"Rule variants" panel lists them (and adds StrategPEA to an older Greed
+project); `puzzle.html#p=<id>&variant=strategpea` plays every level as
+StrategPEA (a test run).
+
+**The solver for several rectangles** (`bestRects` in `board.js`) lists the
+maximal rectangles (ones that can't grow a row or column either way without
+taking something forbidden; any best choice can be grown into them), each
+as a bit set of what it takes (a piece of value v is v bits), and searches
+for the best union, dropping a branch as soon as it can't beat the best so
+far. It works in whole cells, so it is what is surely possible (a player
+stopping part way into a big tile may do better). A brute-force check on
+small boards matched it; on 16 × 21 it takes about a millisecond.
+
 ### Greed's levels
 
 * Levels 1-10 are listed (3 sprouts rising to 5); after that sprouts are added
@@ -161,13 +200,16 @@ project.puzzle = {
   progression: { perGame: 1 },
   target: { share: 2 / 3 },   // of the best rectangle; 0 = none
   lives: 3,                   // 1 = the first lost level ends the game
+  variants: [{ id: 'spead', name: 'sPEAd', base: true },
+             { id: 'strategpea', name: 'StrategPEA', every: [3, 5], from: 3, rects: 3, timeLimitMs: 30000,
+               target: { share: 0.6, shareTo: 0.9, rampTo: 40 } }],
   highScores: { milestones: [500, 1000, 2500, 5000] },
   look: { background, board, cell, accent, ink },
 }
 ```
 
 Older puzzle projects get these switched off (no specials, new tiles, bonus,
-progression, target or extra lives; every tile 1 × 1).
+progression, target, extra lives or variants; every tile 1 × 1).
 
 Formula names (`selected`, `targets` and `best` count big tiles at their
 value): `selected`, `cells`, `targets`, `forbidden`, `best`,
@@ -177,7 +219,8 @@ value): `selected`, `cells`, `targets`, `forbidden`, `best`,
 **Sessions** (`kind: 'puzzle'`, ids `v_…`) hold `run`: the seed, total, play
 time, milestone times and, for each level, the spec and seed (enough to draw
 the board again, turned and upright as played), the rectangle, the big tiles
-taken, how it ended, the best possible, the target, which try it was and
+taken, how it ended, the best possible, the target, the rule variant (with
+its rectangles and the solver's best ones), which try it was and
 the lives left, the points, bonus and streak, the
 reaction and drag times, and a sampled pointer path. The session
 list returns runs without their paths.
