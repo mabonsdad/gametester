@@ -156,6 +156,8 @@ const hasVariants = () => P().variants.length > 1;
 const tileName = (tile) => { const n = tile?.name || ''; return /\s/.test(n) ? n : n.toLowerCase(); };
 const goodTile = () => tileOf(P().fill) || targets()[0];
 const badTile = () => forbidden().find((x) => (x.w || 1) * (x.h || 1) === 1) || forbidden()[0];
+// The tile a CarROTation level counts (worth something when others are not).
+const onlyTile = (v) => targets().find((x) => v?.values?.[x.id] > 0) || goodTile();
 
 // One line saying what a variant's levels ask. n: targets to find (DisaPEAr).
 function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {}) {
@@ -166,6 +168,12 @@ function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {
       { n: n ?? findCount(v, v.from), tile: tileName(goodTile()), r: Math.round(v.revealMs / 100) / 10, s: sec });
   }
   if (kind === 'blast') return t('Tap a {tile} to blow it up, then drag one rectangle, in {s} seconds. Get close to the best there is.', { tile: tileName(badTile()), s: sec });
+  if (kind === 'path') {
+    return t('Press on the ring and drag a path through side-by-side squares to the flag, in {s} seconds: never onto a {bad}, never through a square twice. The flag opens once your path reaches the target.',
+      { bad: tileName(badTile()), s: sec });
+  }
+  if (kind === 'exact') return t('Drag one rectangle holding exactly the number of squares on the card, in {s} seconds. You can pull back to take fewer; lift to keep it.', { s: sec });
+  if (kind === 'only') return t('Only {tile}s count. Drag one rectangle that catches as many as it can, in {s} seconds, without taking a {bad}.', { tile: tileName(onlyTile(v)), bad: tileName(badTile()), s: sec });
   if (kind === 'multi') return t('Draw {n} rectangles in {s} seconds. Together they must reach the target; a square inside two of them counts once.', { n: v.rects, s: sec });
   return t('Press, drag one rectangle round the {tile}s and lift, in {s} seconds.', { tile: tileName(goodTile()), s: sec });
 }
@@ -295,7 +303,9 @@ async function playLevel() {
   const lv = prepareLevel(project, run, run.level, { upright: isTall() });
   if (!lv) return endRun();
   const round = startRound(project, lv);
-  const view = boardView(lv.board, P());
+  const view = boardView(lv.board, lv.puzzle || P());
+  // (PEAthfinder: the start and the end show from the first.)
+  if (lv.kind === 'path') view.ends(lv.ends.start, lv.ends.end, { open: !lv.target });
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false, tag: null };
   const me = playing;
   hud.level.set(lv.n);
@@ -348,7 +358,13 @@ async function playLevel() {
 function showTag(me, memoLeft = null) {
   const { lv, round } = me;
   const parts = [lv.spec.name, hasVariants() || lv.rects > 1 ? lv.variant.name : ''];
-  if (lv.kind === 'memory') {
+  if (lv.kind === 'path') {
+    parts.push(!round.route.length ? t('start on the ring') : round.open ? t('{n} taken · the flag is open!', { n: round.selected }) : t('{n} of {target}', { n: round.selected, target: lv.target }));
+  } else if (lv.kind === 'exact') {
+    parts.push(t('{n} of exactly {of}', { n: round.selected, of: lv.exact }));
+  } else if (lv.variant.values) {
+    parts.push(t('{n} of {target}', { n: round.selected, target: lv.target }));
+  } else if (lv.kind === 'memory') {
     parts.push(memoLeft != null
       ? t('remember! {s}', { s: (Math.max(0, memoLeft) / 1000).toFixed(1) })
       : t('{n} of {of} found', { n: round.found.length, of: lv.best.count }));
@@ -362,8 +378,10 @@ function showTag(me, memoLeft = null) {
   me.tag.hidden = !text;
 }
 
-// The target as a % of the board, for the meter's line.
-const markOf = (lv) => (lv.target && lv.board.live ? (100 * lv.target) / lv.board.live : null);
+// The target as a % of the meter (the plate, or the best when the level
+// counts something else), for the meter's line.
+const meterMax = (lv) => lv.meterMax || lv.board.live;
+const markOf = (lv) => (lv.target && meterMax(lv) ? (100 * lv.target) / meterMax(lv) : null);
 
 // A level's briefing: { title, subtitle, lines }. Its target, which try this
 // is, and the lives left; level rule variants will add their lines here.
@@ -379,6 +397,16 @@ function briefing(lv) {
   }
   if (lv.kind === 'memory') {
     // (Every target must be found: no separate target line.)
+  } else if (lv.kind === 'exact') {
+    lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.exact, 'Take exactly {n} square', 'Take exactly {n} squares', { n: lv.exact })));
+    lines.push(h('p', { class: 'pz-muted' }, t('No more, no less.')));
+  } else if (lv.kind === 'path' && lv.target) {
+    lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the longest path the solver found on this plate.', { pct: Math.round(lv.share * 100) })));
+  } else if (lv.variant.values && lv.target) {
+    const tile = tileName(onlyTile(lv.variant));
+    lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Catch at least {n} {tile}', 'Catch at least {n} {tile}s', { n: lv.target, tile })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the most one rectangle could catch on this plate.', { pct: Math.round(lv.share * 100) })));
   } else if (lv.target) {
     const pct = Math.round(lv.share * 100);
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
@@ -399,7 +427,7 @@ function bindPointer(me) {
   const sample = (p, force = false) => {
     const tm = now() - me.goAt;
     const k = me.round.fixed?.length || 0;
-    if (me.path.length < PATH_MAX * (me.lv.rects || 1) && (force || tm - me.lastPathAt >= PATH_MS)) {
+    if (me.path.length < PATH_MAX * (me.lv.kind === 'path' ? 5 : me.lv.rects || 1) && (force || tm - me.lastPathAt >= PATH_MS)) {
       const pt = [Math.round(tm), Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100];
       if (k) pt.push(k);
       me.path.push(pt);
@@ -456,6 +484,14 @@ function draw() {
     hud.meter.set(lv.best.count ? (100 * round.selected) / lv.best.count : 0, { state, mark: null });
     return;
   }
+  if (lv.kind === 'path') {
+    view.path(round.route, state);
+    view.ends(lv.ends.start, lv.ends.end, { open: round.open });
+    if (round.phase === 'failed') view.hits(round.hits);
+    if (playing.tag) showTag(playing);
+    hud.meter.set((100 * round.selected) / meterMax(lv), { state, mark: markOf(lv) });
+    return;
+  }
   if (round.blasts?.length) view.blasts(round.blasts);
   view.select(round.rect, state);
   view.rects((round.rects || []).filter((r) => r !== round.rect));
@@ -463,7 +499,9 @@ function draw() {
   view.band(round.phase === 'dragging' ? round.band() : null);
   view.pieces(round.taken, round.phase === 'dragging' ? round.touched : []);
   if (round.phase === 'failed') view.hits(round.hits);
-  hud.meter.set(lv.board.live ? (100 * round.selected) / lv.board.live : 0, { state, mark: markOf(lv) });
+  // (ExactliPEA: past the number goes red.)
+  const over = lv.kind === 'exact' && round.selected > lv.exact && state === 'live' ? 'over' : state;
+  hud.meter.set(meterMax(lv) ? (100 * round.selected) / meterMax(lv) : 0, { state: over, mark: markOf(lv) });
 }
 
 // ---------------------------------------------------------------- a level's end
@@ -484,7 +522,7 @@ async function endLevel() {
   save();
   if (rec.passed) {
     // The biggest rectangle there was (dashed), for a moment before the tally.
-    const missed = bestMarks(rec).length && rec.selected < rec.best;
+    const missed = (bestMarks(rec).length || rec.bestRoute?.length) && rec.selected < rec.best;
     if (missed) showBest(me, rec);
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
@@ -496,19 +534,29 @@ async function endLevel() {
         // (Scored on the share of the biggest rectangle, or of the whole board.)
         me.lv.kind === 'memory'
           ? { label: t('Found all {n}', { n: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
+          : me.lv.kind === 'exact'
+          ? { label: t('Exactly {n}!', { n: rec.exact }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
+          : me.lv.variant.values
+          ? { label: t('{n} of a possible {best}', { n: rec.selected, best: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
           : /\bbestPct\b/.test(P().scoring.formula)
           ? { label: t('{n} of a possible {best} squares', { n: rec.selected, best: rec.best }), value: rec.bestPct, suffix: '%', format: (x) => Number(x).toFixed(0) }
           : { label: tn(rec.selected, '{n} square taken', '{n} squares taken'), value: rec.gridPct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         { label: t('Time left'), value: rec.timePct, suffix: '%', format: (x) => Number(x).toFixed(0) },
         ...(B ? [{ label: t('Points'), value: rec.points, prefix: '+' }] : []),
-        ...(B?.best ? [{ label: me.lv.kind === 'memory' ? t('All found bonus') : t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),
+        ...(B?.best ? [{ label: { memory: t('All found bonus'), exact: t('Exact bonus'), path: t('Best path bonus') }[me.lv.kind] || t('Biggest rectangle bonus'), value: B.best, prefix: '+', cls: 'pz-bonus' }] : []),
         ...(B?.streak ? [{ label: t('{n} in a row!', { n: rec.streak }), value: B.streak, prefix: '+', cls: 'pz-bonus' }] : []),
       ],
       result: { label: t('Level score'), value: rec.points + (B?.total || 0), prefix: '+' },
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
-        rec.target && me.lv.kind !== 'memory' ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
-        rec.best && me.lv.kind !== 'memory' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+        rec.target && !['memory', 'exact'].includes(me.lv.kind) ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
+        me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+          ? t("As long as the solver's best path, or longer!")
+          : t("The solver's path took {n} (dashed).", { n: rec.best })) : null,
+        me.lv.variant.values && rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+          ? t('Perfect: the biggest rectangle there was!')
+          : t('The most one rectangle could catch: {n} (dashed).', { n: rec.best })) : null,
+        rec.best && me.lv.kind === 'sweep' && !me.lv.variant.values ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? (rec.rects ? t('Perfect: as much as {n} rectangles could take!', { n: rec.rects.length }) : t('Perfect: the biggest rectangle there was!'))
           : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
@@ -523,14 +571,14 @@ async function endLevel() {
     stage.classList.add(`pz-lost-${rec.reason}`);
     hud.lives?.set(run.lives);
     // Short of the target: show what was there to take.
-    if (rec.reason === 'short') showBest(me, rec);
+    if (rec.reason === 'short' || rec.reason === 'exact' || (me.lv.kind === 'path' && rec.reason === 'timeout')) showBest(me, rec);
     // DisaPEAr: where they all were.
     if (me.lv.kind === 'memory') {
       me.view.cover(false);
       me.view.hits(rec.hits.map((i) => me.lv.board.cells[i]));
       me.lv.board.cells.filter((c) => c.tile === P().fill && !rec.found.includes(c.i)).forEach((c) => me.view.mark({ x0: c.x, y0: c.y, x1: c.x, y1: c.y }));
     }
-    await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' ? 900 : 600));
+    await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' || rec.reason === 'exact' || me.lv.kind === 'path' ? 900 : 600));
     if (playing !== me) return;
     if (run.status !== 'playing') return endRun(rec);
     // A life lost: the same level again, on a new plate.
@@ -543,6 +591,8 @@ async function endLevel() {
           ? t('You took {n}; the target was {target} (the most {k} rectangles could take, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best, k: rec.rects.length })
           : t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null,
         rec.reason === 'timeout' && me.lv.rects > 1 ? h('p', { class: 'pz-muted' }, t('{n} of {of} rectangles made.', { n: me.round.fixed.length, of: me.lv.rects })) : null,
+        rec.reason === 'exact' ? h('p', { class: 'pz-muted' }, t('You took {n}; it had to be exactly {target}. One way to do it is dashed.', { n: rec.selected, target: rec.exact })) : null,
+        rec.reason === 'timeout' && me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, t("Your path took {n} of the {target} needed. The solver's path is dashed.", { n: rec.selected, target: rec.target })) : null,
         me.lv.kind === 'memory' ? h('p', { class: 'pz-muted' }, t('{n} of {of} found (the others are dashed).', { n: rec.selected, of: rec.best })) : null),
       button: t('Try again ▶'),
     });
@@ -555,6 +605,7 @@ async function endLevel() {
 // The best there was, dashed (and for TorPEAdo, the tile to blow up).
 function showBest(me, rec) {
   bestMarks(rec).forEach((r) => me.view.mark(r));
+  if (rec.bestRoute) me.view.route(rec.bestRoute);
   const b = rec.bestBlast != null ? me.lv.board.cells[rec.bestBlast] : null;
   if (b && !(rec.blasts || []).includes(rec.bestBlast)) {
     const p = b.piece != null ? me.lv.board.pieces[b.piece] : null;
@@ -571,6 +622,7 @@ function lostTitle(rec, board) {
   }
   if (rec.reason === 'timeout') return t("Time's up!");
   if (rec.reason === 'short') return t('Short of the target!');
+  if (rec.reason === 'exact') return t('Not exactly {n}!', { n: rec.exact });
   return t('Nothing taken!');
 }
 

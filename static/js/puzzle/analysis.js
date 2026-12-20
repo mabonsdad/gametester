@@ -7,7 +7,7 @@
 // are to get it, and the "par" score for a player who finds it in a given
 // share of the time.
 import { createBoard } from './board.js';
-import { levelSpec, timeLimitOf, variantOf } from './model.js';
+import { levelSpec, timeLimitOf, variantOf, variantPuzzle } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 import { solveLevel, variantSpec } from './run.js';
@@ -37,14 +37,16 @@ export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt =
   let variantName = '';
   const counts = {};
   for (let i = 0; i < seeds; i++) {
-    const board = createBoard(puzzle, spec, seedFrom(salt, n, i));
-    const { best: b, target, variant } = solveLevel(puzzle, board, spec);
+    // (CarROTation's tiles are worth other amounts.)
+    const vp = variantPuzzle(puzzle, spec);
+    const board = createBoard(vp, spec, seedFrom(salt, n, i));
+    const { best: b, target, variant } = solveLevel(vp, board, spec);
     variantName = variant.name;
     live += board.live;
     for (const [k, v] of Object.entries(board.counts)) counts[k] = (counts[k] || 0) + v;
     bests.push(b.count);
     ways.push(b.ways ?? 1);
-    const vars = scoreVars({ board, puzzle, selected: b.count, best: b.count, timeLeftMs: timeLimitMs * timeFraction, timeLimitMs, level: n });
+    const vars = scoreVars({ board, puzzle: vp, selected: b.count, best: b.count, timeLeftMs: timeLimitMs * timeFraction, timeLimitMs, level: n });
     pcts.push(vars.gridPct);
     // The level's target (a share of the best), as a % of the board.
     targets.push(board.live ? (100 * target) / board.live : 0);

@@ -93,3 +93,10 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
   .pz-hud.pz-hud-lives { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px; }
   .wg-hearts { font-size: 15px; }
 }
+
+/* PEAthfinder: the path, its start ring and the end flag. */
+.pz-path-line { pointer-events: none; }
+.pz-best-route { opacity: .65; pointer-events: none; }
+.pz-start { animation: pz-start-pulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes pz-start-pulse { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .pz-start { animation: none; } }

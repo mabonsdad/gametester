@@ -19,6 +19,10 @@
 // (blasts: 1) lets the first press blow up a forbidden tile: the solver
 // tries each one. DisaPEAr (mechanic memoryTap) turns the plate over - all
 // forbidden tiles but a few targets - and every target must be found.
+// CarROTation (values) changes what tiles are worth (only carrots count);
+// ExactliPEA (exact) asks one rectangle of exactly the number the solver
+// picks; PEAthfinder (mechanic pathDraw) asks a path from a start square to
+// an end one, holding at least a share of the longest the solver finds.
 //
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
@@ -28,10 +32,10 @@
 // to the rectangle being fixed; the countdowns and score screens are not
 // counted. run.reach records the play time at which the total first reached
 // each high-score milestone (the "quickest to N points" tables).
-import { bestBlast, bestRect, bestRects, createBoard, roles, tileDefs } from './board.js';
+import { bestBlast, bestPath, bestRect, bestRects, createBoard, exactTarget, pathEnds, roles, tileDefs } from './board.js';
 import { MECHANICS, mechanicOf } from './mechanics/index.js';
-import { findCount, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf } from './model.js';
-import { seedFrom } from './rng.js';
+import { findCount, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf, variantPuzzle } from './model.js';
+import { makeRng, seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 
 // variant: play every level with this rule variant (a designer's test).
@@ -67,42 +71,81 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   if (upright && P.portrait) spec = uprightSpec(spec);
   const attempt = run.tries?.[n] || 0;
   const seed = attempt ? seedFrom(levelSeed(run.seed, n), 'try', attempt) : levelSeed(run.seed, n);
-  const board = createBoard(P, spec, seed);
+  // (The puzzle as the variant plays it: CarROTation's tiles are worth other amounts.)
+  const VP = variantPuzzle(P, spec);
+  const board = createBoard(VP, spec, seed);
   return {
-    n, spec, seed, board, attempt,
-    ...solveLevel(P, board, spec),
+    n, spec, seed, board, attempt, puzzle: VP,
+    ...solveLevel(VP, board, spec),
     timeLimitMs: timeLimitOf(P, spec),
     countdownMs: P.timing.countdownMs,
   };
 }
 
 // A level's spec as its variant plays it: DisaPEAr's plate is all forbidden
-// tiles (the first one-cell kind) but a few targets (the filler), no big tiles.
+// tiles (the first one-cell kind) but a few targets (the filler), no big
+// tiles; a variant's size makes the plate bigger or smaller (PEAthfinder's
+// is smaller, with as crowded a plate), and its counts add tiles
+// (CarROTation's carrots). (Done once: the spec is marked `varied`.)
 export function variantSpec(puzzle, spec) {
+  if (!spec || spec.varied) return spec;
   const v = variantOf(puzzle, spec);
-  if (v.mechanic !== 'memoryTap' || spec.fill) return spec;
   const defs = tileDefs(puzzle);
-  const R = roles(puzzle);
-  const bg = puzzle.tiles.find((t) => R.forbidden.has(t.id) && !defs[t.id].multi);
-  if (!bg) return spec;
-  return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1) }, placement: 'random' };
+  if (v.mechanic === 'memoryTap') {
+    const R = roles(puzzle);
+    const bg = puzzle.tiles.find((t) => R.forbidden.has(t.id) && !defs[t.id].multi);
+    if (!bg || spec.fill) return spec;
+    return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1) }, placement: 'random', varied: true };
+  }
+  if ((v.size || 1) === 1 && !v.counts) return spec;
+  const out = { ...spec, counts: { ...spec.counts }, varied: true };
+  if ((v.size || 1) !== 1) {
+    out.cols = Math.max(5, Math.round(spec.cols * v.size));
+    out.rows = Math.max(5, Math.round(spec.rows * v.size));
+    out.mask = null;
+    const k = (out.cols * out.rows) / (spec.cols * spec.rows);
+    for (const [id, c] of Object.entries(out.counts)) {
+      if (typeof c === 'number' && !defs[id]?.multi) out.counts[id] = Math.max(c ? 1 : 0, Math.round(c * k));
+    }
+  }
+  for (const [id, c] of Object.entries(v.counts || {})) {
+    if (defs[id]) out.counts[id] = (Number(out.counts[id]) || 0) + c;
+  }
+  return out;
 }
 
 // What a level asks on this board: its variant, the rectangles it takes,
 // the best the solver finds (best.count; best.rects with several) and the
 // target.
+//
+// kind: sweep | memory | exact | path. meterMax: what the meter's 100% is
+// (the plate, or the best when the level counts something else).
 export function solveLevel(puzzle, board, spec) {
   const variant = variantOf(puzzle, spec);
   if (variant.mechanic === 'memoryTap') {
     // Every target must be found.
     const count = mechanicOf({ mechanic: 'memoryTap' }).start(board, puzzle, {}).need;
-    return { variant, kind: 'memory', rects: 1, blasts: 0, best: { count }, share: 1, target: count, revealMs: variant.revealMs };
+    return { variant, kind: 'memory', rects: 1, blasts: 0, best: { count }, share: 1, target: count, revealMs: variant.revealMs, meterMax: count };
+  }
+  if (variant.mechanic === 'pathDraw') {
+    // From a start square near one end to an end square near the other.
+    const rng = makeRng(seedFrom(board.seed, 'path'));
+    const ends = pathEnds(board, puzzle, rng) || { start: null, end: null };
+    const best = bestPath(board, puzzle, ends.start, ends.end, { rng });
+    const share = targetShare(puzzle, spec);
+    return { variant, kind: 'path', rects: 1, blasts: 0, best, share, target: targetFor(puzzle, best.count, share), ends, meterMax: best.count };
+  }
+  if (variant.exact) {
+    // A number one rectangle can take, the same for the same board.
+    const best = exactTarget(board, puzzle, { ...variant.exact, rng: makeRng(seedFrom(board.seed, 'exact')) });
+    return { variant, kind: 'exact', rects: 1, blasts: 0, best, share: 1, target: best.count, exact: best.count, meterMax: best.count };
   }
   const rects = variant.rects || 1;
   const blasts = rects === 1 ? variant.blasts || 0 : 0;
   const best = rects > 1 ? bestRects(board, puzzle, rects) : blasts ? bestBlast(board, puzzle) : bestRect(board, puzzle);
   const share = targetShare(puzzle, spec);
-  return { variant, kind: 'sweep', rects, blasts, best, share, target: targetFor(puzzle, best.count, share) };
+  // (CarROTation counts carrots, not squares: the meter is out of the best.)
+  return { variant, kind: 'sweep', rects, blasts, best, share, target: targetFor(puzzle, best.count, share), meterMax: variant.values ? best.count : board.live };
 }
 
 // The least a level's selection must hold: a share of the best (rounded up).
@@ -113,14 +156,18 @@ export function targetFor(puzzle, best, share = puzzle.target?.share || 0) {
 export function startRound(project, lv) {
   const P = project.puzzle;
   const m = MECHANICS[lv.variant?.mechanic] || mechanicOf(P);
-  return m.start(lv.board, P, { ...P.mechanicOptions, target: lv.target || 0, rects: lv.rects || 1, blasts: lv.blasts || 0 });
+  return m.start(lv.board, lv.puzzle || P, {
+    ...P.mechanicOptions, ...(lv.variant?.options || {}),
+    target: lv.target || 0, rects: lv.rects || 1, blasts: lv.blasts || 0, exact: lv.exact || 0,
+    start: lv.ends?.start, end: lv.ends?.end,
+  });
 }
 
 export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = null, path = null } = {}) {
   const P = project.puzzle;
   const passed = round.phase === 'locked';
   const timeLeftMs = Math.max(0, lv.timeLimitMs - usedMs);
-  const vars = scoreVars({ board: lv.board, puzzle: P, selected: passed ? round.selected : 0, best: lv.best.count, timeLeftMs, timeLimitMs: lv.timeLimitMs, level: lv.n });
+  const vars = scoreVars({ board: lv.board, puzzle: lv.puzzle || P, selected: passed ? round.selected : 0, best: lv.best.count, timeLeftMs, timeLimitMs: lv.timeLimitMs, level: lv.n });
   const { points, error } = passed ? levelPoints(P, vars) : { points: 0, error: '' };
   const before = run.total;
   // The biggest rectangle there was (or better: the solver steps through
@@ -144,7 +191,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     spec: {
       name: lv.spec.name || '', cols: lv.spec.cols, rows: lv.spec.rows, shape: lv.spec.shape, mask: lv.spec.mask, rotate: lv.spec.rotate || 0,
       counts: { ...lv.spec.counts }, placement: lv.spec.placement, vary: { ...lv.spec.vary }, generated: lv.spec.generated,
-      special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '', fill: lv.spec.fill || undefined,
+      special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '', fill: lv.spec.fill || undefined, varied: lv.spec.varied || undefined,
     },
     counts: { ...lv.board.counts },
     best: lv.best.count,
@@ -159,6 +206,10 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     blasts: round.blasts?.length ? [...round.blasts] : undefined,
     bestBlast: lv.best.blast ?? undefined,
     found: round.found ? [...round.found] : undefined,
+    exact: lv.exact || undefined,
+    ends: lv.ends ? { ...lv.ends } : undefined,
+    route: round.route ? [...round.route] : undefined,
+    bestRoute: lv.best.route ? [...lv.best.route] : undefined,
     hits: (round.hits || []).map((c) => c.i),
     taken: round.taken?.length ? [...round.taken] : undefined,
     pieces: lv.board.pieces?.length || undefined,
