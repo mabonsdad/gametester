@@ -23,6 +23,7 @@
 // A board with `rotate` (degrees) is drawn turned; toCell turns the
 // pointer back, so the mechanic always works in plain cell units.
 import { iconFor, s } from './icons.js';
+import { makeRng, seedFrom } from './rng.js';
 
 const PAD = 0.18; // the plate's rim, in cells
 const GAP = 0.06; // between cells
@@ -70,7 +71,8 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     cells.append(s('rect', { class: 'pz-cell pz-cell-big', x: p.x + GAP / 2, y: p.y + GAP / 2, width: p.w - GAP, height: p.h - GAP, rx: 0.2, fill: L.cell || '#e9e4d0' }));
     const tile = tiles[p.tile];
     if (!tile) continue;
-    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light });
+    const pick = makeRng(seedFrom('face', board.seed, p.i))();
+    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light, pick, level: board.n || 0 });
     g.setAttribute('transform', `translate(${p.x + p.w / 2} ${p.y + p.h / 2})`);
     if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.piece = p.i;

@@ -16,7 +16,7 @@ A puzzle is data (`project.puzzle`) plus a few reusable parts:
 |---|---|---|
 | Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`, `memoryTap` for DisaPEAr levels and `pathDraw` for PEAthfinder ones. |
 | Board | `puzzle/board.js` | A grid made from a level spec and a seed: shapes (`rect`, `corners`, `diamond`, `cross`, `hole`, or a text mask), placement rules for special tiles (`random`, `spaced`, `even`, `edges`, `centre`), big tiles (pieces covering several cells), per-icon size and colour variety, and a turn (`rotate`, e.g. 45 for a diagonal board). It also holds the solver `bestRect`. |
-| Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. |
+| Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. The carrot and courgette are painted characters instead (see below). |
 | Levels | `puzzle/model.js` | A list of levels, then **endless** rules that keep making harder ones: bigger boards, more special tiles, more variety, a size "wobble" from level to level, and a "surprise" every N levels (a smaller board or a stretched one). On top of those, **special levels** come every so many levels (Greed: a diagonal board every 4-6, a fat cross every 7-9) and **new tiles** are brought in from given levels. `levelSpec(puzzle, n)` always gives the same spec for the same n. |
 | Scoring | `puzzle/scoring.js` | A safe formula (the same `expr.js` language card games use). Default: `round(bestPct * timePct / 10)`, how close the player came to the biggest rectangle there was, times the share of the time left (`gridPct`, the share of the whole board, is there too). |
 | Run | `puzzle/run.js` | One sitting, level after level: pure state, so tests and tools can play whole games. It adds the bonuses and turns wide boards upright on tall screens. |
@@ -205,6 +205,25 @@ for the best union, dropping a branch as soon as it can't beat the best so
 far. It works in whole cells, so it is what is surely possible (a player
 stopping part way into a big tile may do better). A brute-force check on
 small boards matched it; on 16 × 21 it takes about a millisecond.
+
+### Painted characters
+
+An icon can be painted art: transparent images in `static/img/greed/`,
+cut from the character sheets in `art/greed/` with `tools/cut_sprites.py`
+(names left to right; the white round the characters is cleared from the
+edges in, so white inside an outline stays). Each is named by veg, colour
+and face: `carrot-happy`, `carrot-smug`, `carrot-cheeky`,
+`courgette-yellow-angry` / `-scared` / `-grumpy` and the same in green, and
+`parsnip-happy` / `-smug` / `-cheeky` (not used yet).
+
+A big tile is drawn as one character lying across its cells (standing up
+when the tile is upright), as big as fits, with one of its faces picked
+from the board's seed. Courgettes come in two: yellow (easy to tell from
+the peas) and green (hard). Up to level 20 they are all yellow; from there
+green ones take over, all green by level 60 (`hardFrom`, `hardBy` in
+`icons.js`). The art follows the icon, so a project's existing carrot and
+courgette tiles use it without any change. The player fetches the images
+when it starts.
 
 ### Greed's levels
 

@@ -1333,3 +1333,17 @@ test('stars: a level for how close it came to the best, a game for every try', (
   assert.deepEqual(run.rating, { grade: 50, stars: 2 });
   assert.equal(runEntry(run, { sid: 'v_x' }).stars, 2);
 });
+
+test('painted courgettes: yellow early, green creeping in from level 20, all green by 60', async () => {
+  const { ICONS, artFor } = await import('../../static/js/puzzle/icons.js');
+  const art = ICONS.courgette.art;
+  const picks = Array.from({ length: 200 }, (_, k) => (k + 0.5) / 200);
+  const green = (n) => picks.filter((p) => artFor(art, p, n).includes('green')).length / picks.length;
+  assert.equal(green(4), 0);
+  assert.equal(green(20), 0);
+  assert.ok(green(40) > 0.3 && green(40) < 0.7, String(green(40)));
+  assert.equal(green(60), 1);
+  // Every face turns up.
+  for (const n of [4, 80]) assert.equal(new Set(picks.map((p) => artFor(art, p, n))).size, 3);
+  assert.equal(new Set(picks.map((p) => artFor(ICONS.carrot.art, p, 50))).size, 3);
+});

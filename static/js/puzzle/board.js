@@ -4,7 +4,7 @@
 // A board is made from a level spec and a seed, so it is reproducible:
 //
 //   createBoard(puzzle, spec, seed) -> {
-//     cols, rows, seed, rotate (degrees: 45 = a diagonal board),
+//     cols, rows, seed, n (the level), rotate (degrees: 45 = a diagonal board),
 //     cells: [{ i, x, y, tile: 'pea' | null, piece, scale, hue }],  (row by row)
 //     pieces: [{ i, tile, x, y, w, h, value, cells, scale, hue, light }],
 //     counts: { pea: 90, sprout: 6, carrot: 1 }, live: 96 (cells that are not holes)
@@ -182,7 +182,7 @@ export function createBoard(puzzle, spec, seed) {
   // (spec.fill: another filler, e.g. DisaPEAr's plate of sprouts.)
   const fill = spec.fill || puzzle.fill || puzzle.tiles[0]?.id;
   const defs = tileDefs(puzzle);
-  const board = { cols, rows, seed, rotate: Number(spec.rotate) || 0, cells: [], pieces: [], counts: {}, live: 0 };
+  const board = { cols, rows, seed, n: spec.n || 0, rotate: Number(spec.rotate) || 0, cells: [], pieces: [], counts: {}, live: 0 };
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const on = live(x, y);
