@@ -1114,7 +1114,6 @@ const messages = {
   "{pct}% of the most the solver took with {n} rectangles, one after another.": "{pct}% o'r mwyaf a gymerodd y datryswr gyda {n} petryal, un ar ôl y llall.",
   "{n} stars out of 5": "{n} seren allan o 5",
   "PERFECT!": "PERFFAITH!",
-  "BEAT THE SOLVER!": "CURO'R DATRYSWR!",
   "EXACT!": "UNION!",
   "ALL FOUND!": "WEDI DOD O HYD I BOB UN!",
   "Your rating for this game": "Eich sgôr am y gêm hon",

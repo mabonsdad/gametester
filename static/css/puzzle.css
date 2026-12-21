@@ -101,7 +101,7 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
 @keyframes pz-start-pulse { 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .pz-start { animation: none; } }
 
-/* PERFECT! (and EXACT!, ALL FOUND!, BEAT THE SOLVER!): a stamp over the board. */
+/* PERFECT! (and EXACT!, ALL FOUND!): a stamp over the board. */
 .pz-stamp {
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5;
 }
@@ -112,7 +112,6 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
   box-shadow: 0 0 .4em rgba(255, 207, 74, .6); transform: rotate(-8deg);
   animation: pz-stamp 1.5s cubic-bezier(.2, 1.4, .4, 1) both;
 }
-.pz-stamp-beaten span { color: #ffe0f0; text-shadow: 0 .04em 0 #a0306a, 0 0 .3em rgba(255, 120, 200, .9); box-shadow: 0 0 .4em rgba(255, 120, 200, .6); }
 .pz-stamp-exact span, .pz-stamp-found span { color: #dcffd0; text-shadow: 0 .04em 0 #2f7a20, 0 0 .3em rgba(123, 217, 106, .9); box-shadow: 0 0 .4em rgba(123, 217, 106, .6); }
 @keyframes pz-stamp {
   0% { opacity: 0; transform: scale(2.6) rotate(-20deg); }

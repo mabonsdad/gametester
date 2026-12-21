@@ -1315,7 +1315,7 @@ test('stars: a level for how close it came to the best, a game for every try', (
   assert.deepEqual([0, 49, 50, 69.9, 70, 85, 94, 95, 100].map(starsFor), [1, 1, 2, 2, 3, 4, 4, 5, 5]);
   assert.deepEqual(gameRating([{ grade: 100 }, { grade: 90 }, { grade: 0 }]), { grade: 63.3, stars: 2 });
   assert.equal(stampOf({ passed: true, selected: 40, best: 40 }, 'sweep'), 'perfect');
-  assert.equal(stampOf({ passed: true, selected: 41, best: 40 }, 'path'), 'beaten');
+  assert.equal(stampOf({ passed: true, selected: 41, best: 40 }, 'path'), 'perfect');
   assert.equal(stampOf({ passed: true, selected: 39, best: 40 }, 'sweep'), null);
   assert.equal(stampOf({ passed: true, selected: 14, best: 14 }, 'exact'), 'exact');
   assert.equal(stampOf({ passed: false, selected: 40, best: 40 }, 'sweep'), null);

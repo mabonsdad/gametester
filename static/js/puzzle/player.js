@@ -629,10 +629,10 @@ function starRow(n, { small = false } = {}) {
     Array.from({ length: 5 }, (_, i) => h('span', { class: `pz-star${i < n ? ' pz-star-on' : ''}`, style: { animationDelay: `${0.35 + i * 0.18}s` }, 'aria-hidden': 'true' }, '★')));
 }
 
-// A big word over the board for a moment: PERFECT! (the best there was),
-// BEAT THE SOLVER! (more), EXACT! or ALL FOUND!
+// A big word over the board for a moment: PERFECT! (the best there was, or
+// more), EXACT! or ALL FOUND!
 function stamp(kind) {
-  const text = { perfect: t('PERFECT!'), beaten: t('BEAT THE SOLVER!'), exact: t('EXACT!'), found: t('ALL FOUND!') }[kind];
+  const text = { perfect: t('PERFECT!'), exact: t('EXACT!'), found: t('ALL FOUND!') }[kind];
   if (!text || !stage) return;
   const el = h('div', { class: `pz-stamp pz-stamp-${kind}`, role: 'status' }, h('span', {}, text));
   stage.append(el);

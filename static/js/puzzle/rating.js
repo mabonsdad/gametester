@@ -12,7 +12,8 @@
 //
 // The best a level could be (rec.best reached or beaten) is a "perfect":
 // the page stamps it (PERFECT!, or EXACT! / ALL FOUND! where every cleared
-// level reaches it, and BEAT THE SOLVER! past the solver's best).
+// level reaches it). Going past the solver's best is PERFECT! too: players
+// are not told about the solver.
 
 export const STAR_GRADES = [50, 70, 85, 95]; // the grade for 2, 3, 4 and 5 stars
 
@@ -37,12 +38,11 @@ export function gameRating(levels = []) {
   return { grade: Math.round(grade * 10) / 10, stars: starsFor(grade) };
 }
 
-// What a cleared level's stamp says: 'perfect' | 'beaten' | 'exact' |
+// What a cleared level's stamp says: 'perfect' | 'exact' |
 // 'found' | null.
 export function stampOf(rec, kind = '') {
   if (!rec?.passed || !rec.best) return null;
   if (kind === 'exact') return 'exact';
   if (kind === 'memory') return 'found';
-  if (rec.selected > rec.best) return 'beaten';
   return rec.selected >= rec.best ? 'perfect' : null;
 }

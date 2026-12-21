@@ -251,8 +251,9 @@ dashed for a moment.
 
 **Stamps and stars** (`puzzle/rating.js`). Matching the solver's best (the
 biggest rectangle, the best three, the solver's path...) stamps PERFECT!
-across the board with confetti; beating it (possible on PEAthfinder and
-SlipPEAry, whose solvers are not exact) stamps BEAT THE SOLVER!, an
+across the board with confetti, and so does beating it (possible on
+PEAthfinder and SlipPEAry, whose solvers are not exact: players are not
+told about the solver); an
 ExactliPEA level hit EXACT! and a DisaPEAr one ALL FOUND!. Each level gets a
 grade out of 100: the share of the best taken (memory and exact levels,
 which are all or nothing, 50 plus half the time left), 0 for a lost try. The
