@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage, rectValues, exactTarget, bestPath, pathEnds, pathValue } = await import('../../static/js/puzzle/board.js');
+const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage, rectValues, exactTarget, bestPath, pathEnds, pathValue, slipped, bestSlip, EMPTY } = await import('../../static/js/puzzle/board.js');
+const { levelGrade, starsFor, gameRating, stampOf } = await import('../../static/js/puzzle/rating.js');
 const { pathDraw } = await import('../../static/js/puzzle/mechanics/pathdraw.js');
 const { rectSweep } = await import('../../static/js/puzzle/mechanics/rectsweep.js');
 const { mechanicOptions } = await import('../../static/js/puzzle/mechanics/index.js');
@@ -391,7 +392,9 @@ test('level analysis gives a falling difficulty curve for Greed', () => {
   const g = greedProject();
   const a = analyseLevels(g.puzzle, { seeds: 20, to: 12 });
   assert.equal(a.length, 12);
-  assert.ok(a[0].bestPct.mean > a[9].bestPct.mean, 'later levels leave less to take');
+  // (Played as sPEAd: other kinds of level take more than one rectangle.)
+  const plain = analyseLevels(g.puzzle, { seeds: 20, to: 12, variant: 'spead' });
+  assert.ok(plain[0].bestPct.mean > plain[9].bestPct.mean, 'later levels leave less to take');
   assert.ok(a.every((x) => x.bestPct.min <= x.bestPct.mean && x.par >= 0));
   assert.deepEqual(analyseLevel(g.puzzle, 3, { seeds: 5 }), analyseLevel(g.puzzle, 3, { seeds: 5 }), 'reproducible');
 });
@@ -1166,4 +1169,167 @@ test('CarROTation: from level 30 only carrots count (1 each), with 8 more of the
   const v = normalizeVariant({ values: { pea: '0', carrot: 'x' }, counts: { carrot: 2.6 } });
   assert.deepEqual(v.values, { pea: 0 });
   assert.deepEqual(v.counts, { carrot: 3 });
+});
+
+// ---------------------------------------------------------------- SlipPEAry, courgettes, picks, stars
+test('sliding: a rectangle\'s squares clear and the tiles above slide down into them', () => {
+  const b = boardOf([
+    '.S..',
+    '..S.',
+    '....',
+    '....',
+  ]);
+  const { board, removed, moves } = slipped(b, { x0: 1, y0: 2, x1: 2, y1: 3 });
+  const rows = (bd) => Array.from({ length: bd.rows }, (_, y) => bd.cells.slice(y * bd.cols, (y + 1) * bd.cols).map((c) => (c.tile === EMPTY ? '_' : c.tile === 'sprout' ? 'S' : '.')).join(''));
+  assert.deepEqual(rows(board), [
+    '.__.',
+    '.__.',
+    '.S..',
+    '..S.',
+  ]);
+  assert.deepEqual(removed.sort((a, c) => a - c), [9, 10, 13, 14]);
+  assert.deepEqual(moves.sort((a, c) => a[0] - c[0]), [[1, 9], [5, 13], [6, 14], [2, 10]].sort((a, c) => a[0] - c[0]));
+  assert.equal(b.cells[1].tile, 'sprout', 'the board given is unchanged');
+});
+
+test('SlipPEAry: three rectangles one after another, the plate sliding down after each', () => {
+  const b = boardOf([
+    '..S...',
+    '......',
+    'S.....',
+    '......',
+  ]);
+  const r = round(b, { rects: 3, gravity: true, lockOnShrink: true });
+  // The bottom two rows: 12 peas; then the top's tiles have slid down.
+  r.down({ x: 0.5, y: 2.5 });
+  r.move({ x: 0.5, y: 3.5 });
+  r.move({ x: 5.5, y: 3.5 });
+  // (A sprout at 0,2 is in it: lost. Again from a clean start.)
+  assert.equal(r.phase, 'failed');
+  const r2 = round(b, { rects: 3, gravity: true });
+  r2.down({ x: 0.5, y: 3.5 });
+  r2.move({ x: 5.5, y: 3.5 });
+  r2.up();
+  assert.equal(r2.selected, 6);
+  assert.equal(r2.phase, 'ready');
+  assert.deepEqual(r2.falls.length, 1);
+  // The bottom row now holds what was above it: a sprout at 0,3.
+  assert.equal(b.cells[3 * 6].tile, 'sprout');
+  assert.equal(b.cells[0].tile, EMPTY);
+  // The same squares again, new peas in them: they count again.
+  r2.down({ x: 1.5, y: 3.5 });
+  r2.move({ x: 5.5, y: 3.5 });
+  r2.up();
+  assert.equal(r2.selected, 11);
+  r2.down({ x: 3.5, y: 3.5 });
+  r2.move({ x: 5.5, y: 3.5 });
+  r2.up();
+  assert.equal(r2.phase, 'locked');
+  assert.equal(r2.selected, 14);
+  assert.equal(r2.falls.length, 2, 'the last one does not slide');
+  // The solver's moves are real ones, and do as well as it says.
+  const fresh = boardOf(['..S...', '......', 'S.....', '......']);
+  const best = bestSlip(fresh, P, 3);
+  assert.equal(best.rects.length, 3);
+  assert.equal(best.byStep.reduce((a, c) => a + c, 0), best.count);
+  const r3 = round(fresh, { rects: 3, gravity: true });
+  for (const x of best.rects) dragRect(r3, x, x.press);
+  assert.equal(r3.phase, 'locked');
+  assert.equal(r3.selected, best.count);
+  assert.ok(best.count >= 18, String(best.count));
+});
+
+test('Greed: SlipPEAry from level 10, no big tiles, never turned; the solver\'s moves clear it', () => {
+  const g = greedProject();
+  assert.equal(levelSpec(g.puzzle, 10).variant, 'slippeary');
+  const run = createRun(g, { seed: 9, startLevel: 10 });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.kind, 'slip');
+  assert.equal(lv.rects, 3);
+  assert.equal(lv.timeLimitMs, 30000);
+  assert.equal(lv.target, Math.ceil(lv.best.count * 0.6 - 1e-9));
+  assert.equal(lv.meterMax, lv.best.count);
+  const late = createRun(g, { seed: 9, startLevel: 43 });
+  const lv2 = prepareLevel(g, late);
+  assert.equal(lv2.kind, 'slip');
+  assert.equal(lv2.board.pieces.length, 0);
+  assert.equal(lv2.spec.rotate, 0);
+  const rec = playBest(g, run, 15000);
+  assert.equal(rec.passed, true);
+  assert.equal(rec.selected, rec.best);
+  assert.equal(rec.kind, 'slip');
+  assert.equal(rec.rects.length, 3);
+});
+
+test('PEAthfinder plates have 1-2 courgettes at first, more later; paths go round them', () => {
+  const g = greedProject();
+  const P2 = g.puzzle;
+  const early = [];
+  const late = [];
+  for (let n = 4; n <= 90; n++) {
+    const spec = levelSpec(P2, n);
+    if (spec.variant !== 'peathfinder') continue;
+    const c = variantSpec(P2, spec).counts.courgette - (spec.counts.courgette || 0);
+    (n <= 23 ? early : late).push(c);
+  }
+  assert.ok(early.length >= 4 && early.every((c) => c >= 1 && c <= 2), String(early));
+  assert.ok(Math.max(...late) >= 3, String(late));
+  const run = createRun(g, { seed: 5, startLevel: 4 });
+  const lv = prepareLevel(g, run);
+  const courgettes = lv.board.pieces.filter((p) => p.tile === 'courgette');
+  assert.ok(courgettes.length >= 1);
+  const on = new Set(courgettes.flatMap((p) => p.cells));
+  assert.ok(lv.best.route.every((i) => !on.has(i)), 'the solver\'s path never crosses one');
+  // Walking into a courgette loses, like a sprout.
+  const r = startRound(g, lv);
+  const c = lv.board.cells[courgettes[0].cells[0]];
+  r.down({ x: lv.board.cells[lv.ends.start].x + 0.5, y: lv.board.cells[lv.ends.start].y + 0.5 });
+  r.step(c.i, { x: c.x + 0.5, y: c.y + 0.5 }, c);
+  assert.equal(r.reason, 'forbidden');
+  assert.equal(r.hits.length, 3, 'the whole courgette');
+  // The tile list says when it first turns up.
+  assert.ok(P2.variants.find((v) => v.id === 'peathfinder').introduce[0].from === 4);
+});
+
+test('two variants due together: the most overdue (for its own gap) takes the level', () => {
+  const pz = normalizePuzzle({ tiles: P.tiles, fill: 'pea', variants: [
+    { id: 'a', name: 'A', base: true }, { id: 'often', name: 'O', from: 2, every: [2, 2] }, { id: 'rare', name: 'R', from: 2, every: [6, 6] },
+  ] });
+  const ids = Array.from({ length: 30 }, (_, k) => scheduledVariant(pz, k + 1)?.id || '-');
+  // Both first due on 2: one plays, the other waits but is not lost for ever.
+  const count = (id) => ids.filter((x) => x === id).length;
+  // (Due on 2, 8, 14, 20 and 26: a tie on 2 and 26, each overdue the same.)
+  assert.ok(count('rare') >= 3, ids.join(' '));
+  assert.ok([2, 8].some((n) => ids[n - 1] === 'rare'), 'it plays on its next level at the latest');
+  assert.ok(count('often') > count('rare') * 2, ids.join(' '));
+  // Worked out the same however the levels are asked for.
+  const pz2 = normalizePuzzle(JSON.parse(JSON.stringify(pz)));
+  assert.equal(scheduledVariant(pz2, 29)?.id || '-', ids[28]);
+});
+
+test('stars: a level for how close it came to the best, a game for every try', () => {
+  assert.equal(levelGrade({ passed: true, selected: 30, best: 40 }), 75);
+  assert.equal(levelGrade({ passed: true, selected: 50, best: 40 }), 100);
+  assert.equal(levelGrade({ passed: false, selected: 30, best: 40 }), 0);
+  assert.equal(levelGrade({ passed: true, selected: 3, best: 3, timePct: 60 }, 'memory'), 80);
+  assert.deepEqual([0, 49, 50, 69.9, 70, 85, 94, 95, 100].map(starsFor), [1, 1, 2, 2, 3, 4, 4, 5, 5]);
+  assert.deepEqual(gameRating([{ grade: 100 }, { grade: 90 }, { grade: 0 }]), { grade: 63.3, stars: 2 });
+  assert.equal(stampOf({ passed: true, selected: 40, best: 40 }, 'sweep'), 'perfect');
+  assert.equal(stampOf({ passed: true, selected: 41, best: 40 }, 'path'), 'perfect');
+  assert.equal(stampOf({ passed: true, selected: 39, best: 40 }, 'sweep'), null);
+  assert.equal(stampOf({ passed: true, selected: 14, best: 14 }, 'exact'), 'exact');
+  assert.equal(stampOf({ passed: false, selected: 40, best: 40 }, 'sweep'), null);
+  // A run keeps them: per level, and the game's so far (on the high score too).
+  const g = greedProject();
+  const run = createRun(g, { seed: 5 });
+  const a = playBest(g, run);
+  assert.equal(a.stars, 5);
+  assert.equal(a.grade, 100);
+  const lv = prepareLevel(g, run);
+  const r = startRound(g, lv);
+  r.timeout();
+  const b = finishLevel(g, run, lv, r, { usedMs: 3000 });
+  assert.equal(b.stars, undefined);
+  assert.deepEqual(run.rating, { grade: 50, stars: 2 });
+  assert.equal(runEntry(run, { sid: 'v_x' }).stars, 2);
 });

@@ -8,7 +8,7 @@ import * as api from '../api.js';
 import { confirmDialog, debounce, field, fmtTime, h, modal, toast } from '../ui.js';
 import { SURPRISES, blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf, uprightSpec, variantPuzzle } from '../puzzle/model.js';
 import { MECHANICS, mechanicOf } from '../puzzle/mechanics/index.js';
-import { PLACEMENTS, SHAPES, createBoard } from '../puzzle/board.js';
+import { PLACEMENTS, SHAPES, createBoard, slipped } from '../puzzle/board.js';
 import { ICONS, iconFor, s } from '../puzzle/icons.js';
 import { boardView } from '../puzzle/render.js';
 import { SCORE_VARS, checkFormula, levelPoints, scoreVars } from '../puzzle/scoring.js';
@@ -249,6 +249,21 @@ export async function renderPuzzleEditor(root, ctx) {
         changed();
       },
     });
+    // Tiles a variant brings in, growing: "courgette 1-2 +1/20" (1-2 on its
+    // levels, one more possible every 20 levels from its first).
+    const introduceInput = (v) => h('input', {
+      type: 'text', class: 'small', placeholder: 'tile min-max +1/N', title: 'Tiles on these levels: e.g. courgette 1-2 +1/20 (1 to 2, one more possible every 20 levels)',
+      value: (v.introduce || []).map((r) => `${r.tile} ${r.min}-${r.max}${r.growEvery ? ` +1/${r.growEvery}` : ''}`).join(', '),
+      oninput: (e) => {
+        const list = [];
+        for (const part of e.target.value.split(',')) {
+          const m = part.trim().match(/^([\w-]+)\s*:?\s*(\d+)(?:\s*-\s*(\d+))?(?:\s*\+1\/(\d+))?$/);
+          if (m && pz.tiles.some((t) => t.id === m[1])) list.push({ tile: m[1], from: v.from || 1, min: Number(m[2]), max: Number(m[3] ?? m[2]), growEvery: Number(m[4] || 0) });
+        }
+        v.introduce = list.length ? list : null;
+        changed();
+      },
+    });
     const check = (label, on, set, title) => h('label', { class: 'nowrap small', title }, h('input', { type: 'checkbox', checked: !!on, onchange: (e) => { set(e.target.checked); rebuild(); } }), ` ${label}`);
     // Less common settings: plate size, exact, tile values and extra tiles.
     const extras = (v) => {
@@ -257,9 +272,11 @@ export async function renderPuzzleEditor(root, ctx) {
         h('label', { class: 'nowrap small', title: 'The plate is this many times as big as the level\'s (PEAthfinder: 0.7)' }, 'Plate × ', number(v, 'size', { min: 0.3, max: 2, step: 0.05, cls: 'tiny', placeholder: '1' })),
         rect && (v.rects || 1) === 1 ? check('Exact number', v.exact, (on) => { v.exact = on ? { min: 0.3, max: 0.7 } : null; if (on) v.options = { ...(v.options || {}), lockOnShrink: false }; }, 'ExactliPEA: one rectangle of exactly a number the solver picks') : null,
         v.exact ? h('span', { class: 'nowrap small' }, 'between ', number(v.exact, 'min', { min: 0, max: 1, step: 0.05, cls: 'tiny' }), ' and ', number(v.exact, 'max', { min: 0, max: 1, step: 0.05, cls: 'tiny' }), ' of the biggest') : null,
+        rect && (v.rects || 1) > 1 ? check('Slides down after each', v.gravity, (on) => { v.gravity = on; }, 'SlipPEAry: after each rectangle its squares clear and the tiles above slide down (no big tiles, never turned)') : null,
         rect ? check('Pulling back takes fewer', v.options?.lockOnShrink === false, (on) => { v.options = { ...(v.options || {}), lockOnShrink: !on }; }, 'Off: the rectangle is fixed when it would shrink (the puzzle\'s setting)') : null,
         h('label', { class: 'small' }, 'Tile values ', tileMapInput(v, 'values', 'What tiles are worth on these levels, e.g. pea: 0, carrot: 1 (CarROTation)')),
-        h('label', { class: 'small' }, 'Extra tiles ', tileMapInput(v, 'counts', 'Tiles added to these levels\' plates, e.g. carrot: 6')));
+        h('label', { class: 'small' }, 'Extra tiles ', tileMapInput(v, 'counts', 'Tiles added to these levels\' plates, e.g. carrot: 6')),
+        h('label', { class: 'small' }, 'Brings in ', introduceInput(v)));
     };
     const rows = pz.variants.map((v, i) => h('tr', {},
       h('td', {}, text(v, 'name', { class: 'pz-ed-name' })),
@@ -358,7 +375,8 @@ export async function renderPuzzleEditor(root, ctx) {
     const lv = solveLevel(vp, board, spec);
     const b = lv.best;
     if (lv.kind === 'path') { view.ends(lv.ends.start, lv.ends.end, { open: true }); if (preview.best) view.route(b.route); }
-    else if (preview.best && b.count && lv.kind !== 'memory') (b.rects || [b]).forEach((r) => view.mark(r, 'pz-best-ed'));
+    // (SlipPEAry: only the first, as the plate slides after it.)
+    else if (preview.best && b.count && lv.kind !== 'memory') (lv.kind === 'slip' ? b.rects.slice(0, 1) : b.rects || [b]).forEach((r) => view.mark(r, 'pz-best-ed'));
     if (preview.best && b.blast != null) view.blasts([b.blast], { burst: false });
     previewBox.replaceChildren(view.el);
     view.fit(previewBox.clientWidth || 360, preview.upright ? 460 : 380);
@@ -369,10 +387,11 @@ export async function renderPuzzleEditor(root, ctx) {
     stats.replaceChildren(h('div', {},
       h('p', {}, h('b', {}, `Level ${preview.level}${spec.generated ? ' (made up by the endless rules)' : ''}${spec.name ? `: ${spec.name}` : ''}`), ' · ', `${board.cols} × ${board.rows}`, board.live !== board.cols * board.rows ? ` (${board.live} cells)` : '', ` · ${secs(limit)}`),
       h('p', { class: 'muted' }, counts),
-      lv.variant.name ? h('p', {}, `Rules: ${lv.variant.name}${lv.rects > 1 ? ` (${lv.rects} rectangles)` : lv.blasts ? ` (blow up ${lv.blasts} first)` : lv.kind === 'memory' ? ` (shown ${secs(lv.revealMs)}, then find all ${b.count})` : lv.kind === 'path' ? ' (a path from the ring to the flag)' : lv.kind === 'exact' ? ` (exactly ${b.count}: ${b.ways} way${b.ways === 1 ? '' : 's'}; the biggest rectangle takes ${b.top})` : lv.variant.values ? ` (tile values: ${Object.entries(lv.variant.values).map(([k, x]) => `${k} ${x}`).join(', ')})` : ''}.`) : null,
+      lv.variant.name ? h('p', {}, `Rules: ${lv.variant.name}${lv.rects > 1 && lv.kind !== 'slip' ? ` (${lv.rects} rectangles)` : lv.blasts ? ` (blow up ${lv.blasts} first)` : lv.kind === 'memory' ? ` (shown ${secs(lv.revealMs)}, then find all ${b.count})` : lv.kind === 'path' ? ' (a path from the ring to the flag)' : lv.kind === 'slip' ? ` (${lv.rects} rectangles, sliding down after each)` : lv.kind === 'exact' ? ` (exactly ${b.count}: ${b.ways} way${b.ways === 1 ? '' : 's'}; the biggest rectangle takes ${b.top})` : lv.variant.values ? ` (tile values: ${Object.entries(lv.variant.values).map(([k, x]) => `${k} ${x}`).join(', ')})` : ''}.`) : null,
       lv.target && !['memory', 'exact'].includes(lv.kind) ? h('p', {}, `Target: at least ${lv.target} (${Math.round(lv.share * 100)}% of the best).`) : null,
+      lv.kind === 'slip' ? h('p', {}, `Best ${lv.rects} one after another (the plate sliding down after each): ${b.byStep.join(' + ')} = ${b.count} (the first dashed). Par: ${levelPoints(pz, vars).points} points.`) : null,
       lv.kind === 'path' ? h('p', {}, `Solver's path: ${b.count} through ${b.route.length} squares (dashed). Par: ${levelPoints(pz, vars).points} points.`) : null,
-      lv.kind === 'memory' || lv.kind === 'path' || lv.kind === 'exact' ? null : lv.rects > 1
+      ['memory', 'path', 'exact', 'slip'].includes(lv.kind) ? null : lv.rects > 1
         ? h('p', {}, `Best ${lv.rects} rectangles together: ${b.count} = ${pct(vars.gridPct)} of the board (the best ${b.byCount.map((n, i) => `${i + 1}: ${n}`).join(', ')}). Par: ${levelPoints(pz, vars).points} points.`)
         : h('p', {}, `Best rectangle: ${b.count} target ${board.pieces.length ? 'squares (big tiles at their value)' : 'tiles'} = ${pct(vars.gridPct)} of the board${b.ways > 1 ? ` (${b.ways} ways)` : ''}. Par: ${levelPoints(pz, vars).points} points${pz.bonus.best ? ` + ${pz.bonus.best} bonus` : ''}.`)));
     playLink.href = `puzzle.html#p=${project.id}&level=${preview.level}&seed=${preview.seed}`;
@@ -520,13 +539,19 @@ export async function renderPuzzleTests(root, ctx) {
     const cards = (run.levels || []).map((l) => {
       const spec = l.spec || levelSpec(pz, l.n);
       const vp = variantPuzzle(pz, spec);
-      const board = createBoard(vp, spec, l.seed);
+      let board = createBoard(vp, spec, l.seed);
+      // (SlipPEAry: the plate as the last rectangle found it, after the
+      // others slid it down.)
+      // (Every fixed one slid the plate, but the last of a cleared level.)
+      const slides = l.kind === 'slip' ? (l.passed ? (l.rects || []).slice(0, -1) : l.rects || []) : [];
+      const slid = slides.length > 0;
+      for (const r of slides) board = slipped(board, r).board;
       const view = boardView(board, vp, { className: 'pz-replay-board' });
       if (l.ends) view.ends(l.ends.start, l.ends.end, { open: true });
       if (l.bestRoute) view.route(l.bestRoute, 'pz-best-route');
       if (l.route?.length) view.path(l.route, l.passed ? 'locked' : 'failed');
-      bestMarks(l).forEach((r) => view.mark(r, 'pz-best-ed'));
-      if (l.rects?.length) view.rects(l.rects.filter((r) => !l.rect || JSON.stringify(r) !== JSON.stringify(l.rect)));
+      if (l.kind !== 'slip') bestMarks(l).forEach((r) => view.mark(r, 'pz-best-ed'));
+      if (l.rects?.length && !slid) view.rects(l.rects.filter((r) => !l.rect || JSON.stringify(r) !== JSON.stringify(l.rect)));
       if (l.rect) view.select(l.rect, l.passed ? 'locked' : 'failed');
       if (l.taken?.length) view.pieces(l.taken);
       if (l.blasts?.length) view.blasts(l.blasts, { burst: false });
@@ -539,7 +564,7 @@ export async function renderPuzzleTests(root, ctx) {
           h('b', {}, `Level ${l.n}${l.attempt ? ` (try ${l.attempt + 1})` : ''}`), ` · ${l.cols}×${l.rows} · `,
           l.target ? `target ${l.target} · ` : '',
           l.spec?.name ? `${l.spec.name} · ` : '',
-          l.variant && pz.variants.find((v) => v.id === l.variant && !v.base) ? `${pz.variants.find((v) => v.id === l.variant).name}${l.rects ? ` (${l.rects.length} made)` : ''}${l.blasts ? ` (${l.blasts.length} blown up)` : ''}${l.found ? ` (${l.found.length} of ${l.best} found)` : ''}${l.exact ? ` (exactly ${l.exact})` : ''}${l.route ? ` (path of ${l.route.length})` : ''} · ` : '',
+          l.variant && pz.variants.find((v) => v.id === l.variant && !v.base) ? `${pz.variants.find((v) => v.id === l.variant).name}${l.rects ? ` (${l.rects.length} made)` : ''}${l.blasts ? ` (${l.blasts.length} blown up)` : ''}${l.found ? ` (${l.found.length} of ${l.best} found)` : ''}${l.exact ? ` (exactly ${l.exact})` : ''}${l.route ? ` (path of ${l.route.length})` : ''}${slid ? ' (the plate after it slid; the last rectangle)' : ''} · ` : '',
           l.passed ? `${l.selected} taken (${pct(l.gridPct)}; best ${l.best}) · ${pct(l.timePct)} time left · +${l.points}${l.bonus ? ` +${l.bonus.total} bonus (${l.streak} in a row)` : ''}` : `lost: ${END_TEXT[l.reason] || l.reason}`,
           h('br'), h('span', { class: 'muted' }, `${l.passed ? `fixed by ${LOCK_TEXT[l.reason] || l.reason} · ` : ''}reaction ${l.reactionMs == null ? '-' : secs(l.reactionMs)} · used ${secs(l.usedMs)}`)));
     });
@@ -554,7 +579,9 @@ const VARIANT_PRESETS = [
   { id: 'strategpea', name: 'StrategPEA', hint: '3 rectangles, 30 s', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
   { id: 'torpeado', name: 'TorPEAdo', hint: 'blow up a sprout, 12 s', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
   { id: 'disapear', name: 'DisaPEAr', hint: 'remember the peas, 10 s', every: [5, 8], from: 7, mechanic: 'memoryTap', timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
-  { id: 'peathfinder', name: 'PEAthfinder', hint: 'a path from start to flag, 25 s', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7, timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 } },
+  { id: 'peathfinder', name: 'PEAthfinder', hint: 'a path from start to flag, 25 s', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7, timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 },
+    introduce: [{ tile: 'courgette', from: 4, min: 1, max: 2, growEvery: 20 }] },
+  { id: 'slippeary', name: 'SlipPEAry', hint: '3 rectangles, the plate slides down, 30 s', every: [4, 6], from: 10, rects: 3, gravity: true, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.85, rampTo: 50 } },
   { id: 'exactlipea', name: 'ExactliPEA', hint: 'exactly N, 15 s', every: [8, 12], from: 25, exact: { min: 0.3, max: 0.7 }, options: { lockOnShrink: false }, timeLimitMs: 15000 },
   { id: 'carrotation', name: 'CarROTation', hint: 'only carrots count, 10 s', every: [5, 8], from: 30, values: { pea: 0, bigpea: 0, carrot: 1 }, counts: { carrot: 8 }, timeLimitMs: 10000, target: { share: 0.5, shareTo: 0.75, rampTo: 60 } },
 ];

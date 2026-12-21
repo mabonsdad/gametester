@@ -66,20 +66,35 @@ part way into the last row and column (in steps), which can take a target
 piece while leaving a forbidden one. A brute-force check of the mechanic on
 random boards matched it.
 
-### Rule variants (sPEAd, StrategPEA, TorPEAdo, DisaPEAr, PEAthfinder, ExactliPEA, CarROTation)
+### Rule variants (sPEAd, StrategPEA, TorPEAdo, DisaPEAr, PEAthfinder, SlipPEAry, ExactliPEA, CarROTation)
 
 Several puzzle types can share the same boards (`puzzle.variants`). The
 **base** variant is every level's rules unless a scheduled one takes the
 level: the first on its `from` level, then one every `every[0]`-`every[1]`
 levels (the gaps picked at random, the same in every game, like specials).
-When two are due on the same level, one is picked at random (also the same
-in every game). A variant can set:
+When several are due on the same level, the most overdue for its own gap
+takes it (the levels since it last played over its mean gap, so a rare one
+is not crowded out by a common one); a tie is broken at random, the same in
+every game. The others wait for a later level. `scheduledVariant(puzzle, n)`
+works the schedule out level by level from 1, once per puzzle. A variant can
+set:
 
 * `rects`: rectangles to make. Each is fixed as usual (on lift, or at its
   biggest when it shrinks) and the next press starts another; squares
   inside more than one count once. The level ends when the last one is
   fixed. A sprout in any of them loses at once, and so does time running
   out before the last is fixed.
+* `gravity` (with `rects` above 1): after each rectangle its squares are
+  cleared and, column by column, everything above slides down to fill them
+  (a hole in the plate stays put and is skipped over), leaving empty
+  squares at the top. Rectangles then add up rather than overlap. Big tiles
+  are left out of these plates (they could not fall in one piece) and the
+  plate is not turned. `slipped(board, rect)` in `board.js` gives the plate
+  after one, with the moves, which the board animates (`view.fall`). The
+  solver, `bestSlip`, searches the rectangles one after another, keeping the
+  8 best plates after each step (different shapes only); it is not exact,
+  since a rectangle that takes less now can make a bigger one later, and
+  players sometimes beat it. It takes 30-100 ms a board.
 * `timeLimitMs`: its own time limit (on any level).
 * `blasts`: forbidden tiles the first presses blow up instead of taking (a
   big one whole). Each leaves a crater, neither taken nor forbidden; the
@@ -125,6 +140,8 @@ in every game). A variant can set:
   solver, the mechanic and the score). Target tiles worth nothing are drawn
   faded.
 * `counts: { tileId: n }`: tiles added to these levels' plates.
+* `introduce`: like the puzzle's own `introduce` (below), tiles brought in
+  on these levels only (`from` and `growEvery` are game levels).
 * `size`: the plate is this many times as big each way (the special tiles
   scaled to match, so it is as crowded).
 * `target: { share, shareTo, rampTo }`: its own target, a share of the most
@@ -133,10 +150,10 @@ in every game). A variant can set:
   one, the puzzle's target.
 
 On levels that count something other than squares of the plate (DisaPEAr,
-PEAthfinder, ExactliPEA, CarROTation) the meter is out of the best, not the
+PEAthfinder, SlipPEAry, ExactliPEA, CarROTation) the meter is out of the best, not the
 plate. On ExactliPEA levels it turns red past the number.
 
-Greed has seven. Over the first 80 levels about 29% are sPEAd and 20%
+Greed has eight. Over the first 80 levels 21 are sPEAd and 14
 PEAthfinder, the common alternative:
 
 * **sPEAd** (the base): one rectangle in 3 s.
@@ -152,7 +169,12 @@ PEAthfinder, the common alternative:
 * **PEAthfinder**: on level 4, then every 3-5 levels. A plate 70% the size
   each way; a path from the ring to the flag in 25 s, holding at least half
   of the solver's path (65% by level 40). That is about 22 squares on level
-  4 and about 85 by level 45.
+  4 and about 85 by level 45. Courgettes are brought in gradually: 1 or 2 on
+  each PEAthfinder plate from level 4 (so they come in the first game), one
+  more possible every 20 levels; the path must go round them.
+* **SlipPEAry**: on level 10, then every 4-6 levels (7 of the first 80). 3
+  rectangles one after another in 30 s, the plate sliding down after each;
+  together at least 60% of the solver's best (85% by level 50).
 * **ExactliPEA**: on level 25, then every 8-12 levels (rare: about one level
   in 16). One rectangle of exactly a number between 30% and 70% of the
   biggest, in 15 s; pulling back takes fewer.
@@ -168,6 +190,7 @@ true when a designer changes them) and a little looping animation of the
 moves (`puzzle/demo.js`: a 6 × 4 plate of the puzzle's own tiles and a
 finger; still with reduced motion). The tag over the board names the variant
 on every level and counts progress ("StrategPEA · rectangle 2 of 3",
+"SlipPEAry · rectangle 2 of 3 · 40 of 70",
 "TorPEAdo · tap a Brussels sprout to blow it up", "DisaPEAr · remember!
 4.2", "2 of 5 found", "PEAthfinder · 12 of 22", "ExactliPEA · 9 of exactly
 14"). The editor's "Rule variants" panel lists them (and
@@ -225,6 +248,18 @@ semi-transparent circle, so the player can half see the board and plan. The
 time limit (default 3 s) starts at "Go". After a cleared level the tally adds
 up board %, time % and the points, and the best possible rectangle is shown
 dashed for a moment.
+
+**Stamps and stars** (`puzzle/rating.js`). Matching the solver's best (the
+biggest rectangle, the best three, the solver's path...) stamps PERFECT!
+across the board with confetti, and so does beating it (possible on
+PEAthfinder and SlipPEAry, whose solvers are not exact: players are not
+told about the solver); an
+ExactliPEA level hit EXACT! and a DisaPEAr one ALL FOUND!. Each level gets a
+grade out of 100: the share of the best taken (memory and exact levels,
+which are all or nothing, 50 plus half the time left), 0 for a lost try. The
+level tally shows it as 1 to 5 stars (50, 70, 85 and 95 for 2 to 5), and the
+game's end shows the game's rating, the mean grade over every try, lost
+ones included. The top scores tables show each run's stars.
 
 ## Test bench
 
@@ -286,7 +321,10 @@ project.puzzle = {
              { id: 'disapear', name: 'DisaPEAr', every: [5, 8], from: 7, mechanic: 'memoryTap',
                timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
              { id: 'peathfinder', name: 'PEAthfinder', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7,
-               timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 } },
+               timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 },
+               introduce: [{ tile: 'courgette', from: 4, min: 1, max: 2, growEvery: 20 }] },
+             { id: 'slippeary', name: 'SlipPEAry', every: [4, 6], from: 10, rects: 3, gravity: true,
+               timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.85, rampTo: 50 } },
              { id: 'exactlipea', name: 'ExactliPEA', every: [8, 12], from: 25, exact: { min: 0.3, max: 0.7 },
                options: { lockOnShrink: false }, timeLimitMs: 15000 },
              { id: 'carrotation', name: 'CarROTation', every: [5, 8], from: 30,
@@ -310,7 +348,7 @@ time, milestone times and, for each level, the spec and seed (enough to draw
 the board again, turned and upright as played), the rectangle, the big tiles
 taken, how it ended, the best possible, the target, the rule variant (with
 its rectangles and the solver's best ones, the tiles blown up and the
-solver's, the targets found), which try it was and
+solver's, the targets found), its grade and stars, which try it was and
 the lives left, the points, bonus and streak, the
 reaction and drag times, and a sampled pointer path. The session
 list returns runs without their paths.
@@ -318,7 +356,8 @@ list returns runs without their paths.
 **High scores:** a finished run's session carries `scores: [entry]`, and the
 server records it (each run once) in `puzzlescores/<token>.json` for a share
 link or `projects/<id>/puzzlescores.json` for the test bench. It keeps the
-best 100 of each table. As with card games, scores are not checked against
+best 100 of each table. An entry may carry `stars` (1-5, the game's
+rating). As with card games, scores are not checked against
 the game.
 
 * `GET /api/play/<token>/puzzle-scores` (no login)

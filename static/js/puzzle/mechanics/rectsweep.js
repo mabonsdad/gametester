@@ -16,6 +16,12 @@
 // than one count once. The level ends when the last one is fixed; time
 // running out before then loses it.
 //
+// Gravity (options.gravity, set by a rule variant, e.g. SlipPEAry): after
+// each rectangle but the last, its squares are cleared and the tiles above
+// slide down into the gap (the board changes; falls lists what moved, for
+// drawing). Each rectangle scores what it took, so the next one can take
+// the same squares again with new tiles in them.
+//
 // Exact (options.exact, set by a rule variant, e.g. ExactliPEA): the last
 // rectangle must take exactly that much, or the round is lost ('exact').
 //
@@ -27,7 +33,7 @@
 // Pure logic, no DOM: points are in cell units (x from 0 to cols, y from 0 to
 // rows; the cell at column 2, row 3 spans x 2-3 and y 3-4). The page turns
 // pointer positions into these, so the same rules run in tests and tools.
-import { cellsIn, coverage, roles, tileDefs } from '../board.js';
+import { cellsIn, coverage, roles, slipped, tileDefs } from '../board.js';
 
 export const rectSweep = {
   id: 'rectSweep',
@@ -84,6 +90,9 @@ class SweepRound {
     this.blasts = []; // cells pressed to blow up (a big tile: the cell pressed)
     this.blown = new Set(); // cells blown up
     this.blownPieces = new Set();
+    this.gravity = !!this.opts.gravity;
+    this.banked = 0; // (gravity) what the rectangles fixed so far took
+    this.falls = []; // (gravity) after each: { removed, moves } for drawing
   }
 
   // Blown up, or never forbidden.
@@ -221,6 +230,15 @@ class SweepRound {
 
   // What all the rectangles take together, each square and piece once.
   count() {
+    if (this.gravity) {
+      // (Each rectangle on its own: the squares it took are gone.)
+      let value = this.banked;
+      for (const i of this.mine.cells) value += this.defs[this.board.cells[i].tile]?.value ?? 1;
+      for (const k of this.mine.taken) if (this.roles.target.has(this.board.pieces[k].tile)) value += this.board.pieces[k].value;
+      this.taken = [...this.mine.taken];
+      this.selected = value;
+      return;
+    }
     const cells = new Set(this.mine.cells);
     const taken = new Set(this.mine.taken);
     for (const f of this.fixed) {
@@ -241,7 +259,9 @@ class SweepRound {
   lock(reason) {
     this.fixed.push({ rect: this.rect, how: reason, cells: this.mine.cells, taken: this.mine.taken });
     this.mine = { cells: [], taken: [] };
+    if (this.gravity) this.banked = this.selected;
     if (this.fixed.length < this.need) {
+      if (this.gravity) this.slide(this.rect);
       this.phase = 'ready';
       this.reason = null;
       this.rect = null;
@@ -263,6 +283,14 @@ class SweepRound {
       this.phase = 'failed';
       this.reason = 'short';
     }
+  }
+
+  // The rectangle's squares cleared, the tiles above sliding down (the board
+  // itself changes, so the page and the record see the new plate).
+  slide(r) {
+    const { board, removed, moves } = slipped(this.board, r);
+    board.cells.forEach((c, i) => Object.assign(this.board.cells[i], { tile: c.tile, scale: c.scale, hue: c.hue, light: c.light }));
+    this.falls.push({ removed, moves });
   }
 
   // Cells covered by the selection (for drawing).

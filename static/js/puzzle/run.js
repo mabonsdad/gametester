@@ -22,7 +22,12 @@
 // CarROTation (values) changes what tiles are worth (only carrots count);
 // ExactliPEA (exact) asks one rectangle of exactly the number the solver
 // picks; PEAthfinder (mechanic pathDraw) asks a path from a start square to
-// an end one, holding at least a share of the longest the solver finds.
+// an end one, holding at least a share of the longest the solver finds;
+// SlipPEAry (gravity) asks several rectangles, the plate sliding down after
+// each, against the most the solver finds one after another.
+//
+// Stars (rating.js): each cleared level gets 1-5 for how close it came to
+// the best, and the game (run.rating) 1-5 for the mean over every try.
 //
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
@@ -32,11 +37,12 @@
 // to the rectangle being fixed; the countdowns and score screens are not
 // counted. run.reach records the play time at which the total first reached
 // each high-score milestone (the "quickest to N points" tables).
-import { bestBlast, bestPath, bestRect, bestRects, createBoard, exactTarget, pathEnds, roles, tileDefs } from './board.js';
+import { bestBlast, bestPath, bestRect, bestRects, bestSlip, createBoard, exactTarget, pathEnds, roles, tileDefs } from './board.js';
 import { MECHANICS, mechanicOf } from './mechanics/index.js';
-import { findCount, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf, variantPuzzle } from './model.js';
+import { findCount, introduced, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf, variantPuzzle } from './model.js';
 import { makeRng, seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
+import { gameRating, levelGrade, starsFor } from './rating.js';
 
 // variant: play every level with this rule variant (a designer's test).
 export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false, variant = '' } = {}) {
@@ -97,8 +103,13 @@ export function variantSpec(puzzle, spec) {
     if (!bg || spec.fill) return spec;
     return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1) }, placement: 'random', varied: true };
   }
-  if ((v.size || 1) === 1 && !v.counts) return spec;
+  if ((v.size || 1) === 1 && !v.counts && !v.gravity && !v.introduce) return spec;
   const out = { ...spec, counts: { ...spec.counts }, varied: true };
+  // SlipPEAry: no big tiles (they can't slide), and never turned.
+  if (v.gravity) {
+    out.rotate = 0;
+    for (const id of Object.keys(out.counts)) if (defs[id]?.multi) out.counts[id] = 0;
+  }
   if ((v.size || 1) !== 1) {
     out.cols = Math.max(5, Math.round(spec.cols * v.size));
     out.rows = Math.max(5, Math.round(spec.rows * v.size));
@@ -110,6 +121,11 @@ export function variantSpec(puzzle, spec) {
   }
   for (const [id, c] of Object.entries(v.counts || {})) {
     if (defs[id]) out.counts[id] = (Number(out.counts[id]) || 0) + c;
+  }
+  // (PEAthfinder's courgettes: from its first level, more later.)
+  for (const r of v.introduce || []) {
+    const c = defs[r.tile] ? introduced({ ...r, tile: `${v.id}:${r.tile}` }, spec.n || 1) : 0;
+    if (c) out.counts[r.tile] = (Number(out.counts[r.tile]) || 0) + c;
   }
   return out;
 }
@@ -141,6 +157,12 @@ export function solveLevel(puzzle, board, spec) {
     return { variant, kind: 'exact', rects: 1, blasts: 0, best, share: 1, target: best.count, exact: best.count, meterMax: best.count };
   }
   const rects = variant.rects || 1;
+  if (variant.gravity) {
+    // One after another, the plate sliding down after each.
+    const best = bestSlip(board, puzzle, rects);
+    const share = targetShare(puzzle, spec);
+    return { variant, kind: 'slip', rects, blasts: 0, best, share, target: targetFor(puzzle, best.count, share), meterMax: best.count };
+  }
   const blasts = rects === 1 ? variant.blasts || 0 : 0;
   const best = rects > 1 ? bestRects(board, puzzle, rects) : blasts ? bestBlast(board, puzzle) : bestRect(board, puzzle);
   const share = targetShare(puzzle, spec);
@@ -158,7 +180,7 @@ export function startRound(project, lv) {
   const m = MECHANICS[lv.variant?.mechanic] || mechanicOf(P);
   return m.start(lv.board, lv.puzzle || P, {
     ...P.mechanicOptions, ...(lv.variant?.options || {}),
-    target: lv.target || 0, rects: lv.rects || 1, blasts: lv.blasts || 0, exact: lv.exact || 0,
+    target: lv.target || 0, rects: lv.rects || 1, blasts: lv.blasts || 0, exact: lv.exact || 0, gravity: lv.kind === 'slip',
     start: lv.ends?.start, end: lv.ends?.end,
   });
 }
@@ -246,6 +268,11 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     }
   }
   rec.livesLeft = run.lives;
+  // Stars: this level's (when cleared) and the game's so far (every try).
+  rec.kind = lv.kind || 'sweep';
+  rec.grade = Math.round(levelGrade(rec, rec.kind) * 10) / 10;
+  if (passed) rec.stars = starsFor(rec.grade);
+  run.rating = gameRating(run.levels);
   return rec;
 }
 

@@ -811,3 +811,109 @@ export function bestPath(board, puzzle, start, end, { tries = 10, rng } = {}) {
   }
   return best;
 }
+
+// ---------------------------------------------------------------- sliding down
+// SlipPEAry: a rectangle's squares are cleared and everything above them in
+// each column slides down into the gap (sprouts too), leaving empty squares
+// at the top. Empty squares are neither taken nor forbidden. Holes stay put
+// (tiles slide past them). Boards with big tiles are not slid (SlipPEAry's
+// plates have none).
+export const EMPTY = '__empty';
+
+// -> { board (a new one), removed: [cell indexes cleared], moves: [[from, to], ...] }
+export function slipped(board, r) {
+  const cells = board.cells.map((c) => ({ ...c }));
+  const removed = [];
+  const moves = [];
+  for (let x = Math.max(0, r.x0); x <= Math.min(board.cols - 1, r.x1); x++) {
+    // The column's squares (not holes), bottom first.
+    const col = [];
+    for (let y = board.rows - 1; y >= 0; y--) { const c = board.cells[y * board.cols + x]; if (c.tile) col.push(c); }
+    const kept = col.filter((c) => {
+      const gone = c.y >= r.y0 && c.y <= r.y1;
+      if (gone) removed.push(c.i);
+      return !gone;
+    });
+    col.forEach((to, k) => {
+      const from = kept[k];
+      const t = cells[to.i];
+      if (from) {
+        Object.assign(t, { tile: from.tile, scale: from.scale, hue: from.hue, light: from.light });
+        if (from.i !== to.i) moves.push([from.i, to.i]);
+      } else Object.assign(t, { tile: EMPTY, scale: 1, hue: 0, light: 0 });
+    });
+  }
+  return { board: { ...board, cells }, removed, moves };
+}
+
+// Every rectangle with nothing forbidden in it and a corner to press on,
+// with the target value it takes (one-cell tiles only), best first.
+function slipRects(board, puzzle) {
+  const R = roles(puzzle);
+  const defs = tileDefs(puzzle);
+  const { cols, rows } = board;
+  const W = cols + 1;
+  const good = new Float64Array(W * (rows + 1));
+  const bad = new Int32Array(W * (rows + 1));
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const c = board.cells[y * cols + x];
+      const k = (y + 1) * W + x + 1;
+      good[k] = good[k - 1] + good[k - W] - good[k - W - 1] + (R.target.has(c.tile) ? defs[c.tile]?.value ?? 1 : 0);
+      bad[k] = bad[k - 1] + bad[k - W] - bad[k - W - 1] + (R.forbidden.has(c.tile) ? 1 : 0);
+    }
+  }
+  const sum = (a, x0, y0, x1, y1) => a[(y1 + 1) * W + x1 + 1] - a[y0 * W + x1 + 1] - a[(y1 + 1) * W + x0] + a[y0 * W + x0];
+  const pressable = (x, y) => { const c = board.cells[y * cols + x]; return !!c.tile && !R.forbidden.has(c.tile); };
+  const out = [];
+  for (let y0 = 0; y0 < rows; y0++) {
+    for (let y1 = y0; y1 < rows; y1++) {
+      for (let x0 = 0; x0 < cols; x0++) {
+        for (let x1 = x0; x1 < cols; x1++) {
+          if (sum(bad, x0, y0, x1, y1)) break;
+          const value = sum(good, x0, y0, x1, y1);
+          if (value <= 0) continue;
+          const press = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].find(([x, y]) => pressable(x, y));
+          if (press) out.push({ x0, y0, x1, y1, value, press });
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => b.value - a.value);
+}
+
+// The most n rectangles could take one after another, the plate sliding
+// down after each (SlipPEAry). Too many orders to try them all, so this
+// keeps the `beam` best rectangles at each step but the last (the last is
+// the best there is), and the few that best set up the next ones: what is
+// surely possible, which players can sometimes beat.
+// -> { count, rects: [{ x0, y0, x1, y1, value, press }] (in order), byStep }
+export function bestSlip(board, puzzle, n = 3, { beam = 8 } = {}) {
+  let best = { count: 0, rects: [] };
+  const go = (b, k, total, chosen) => {
+    const list = slipRects(b, puzzle);
+    if (!list.length) { if (total > best.count) best = { count: total, rects: chosen.slice() }; return; }
+    if (k === n - 1) {
+      if (total + list[0].value > best.count) best = { count: total + list[0].value, rects: [...chosen, list[0]] };
+      return;
+    }
+    // (The biggest, and among the next ones only the different shapes.)
+    const seen = new Set();
+    const pick = [];
+    for (const r of list) {
+      const key = `${r.x0},${r.x1},${r.y1 - r.y0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pick.push(r);
+      if (pick.length >= beam) break;
+    }
+    // (No pruning: sliding can make later rectangles bigger than this one.)
+    for (const r of pick) {
+      chosen.push(r);
+      go(slipped(b, r).board, k + 1, total + r.value, chosen);
+      chosen.pop();
+    }
+  };
+  go(board, 0, 0, []);
+  return { ...best, byStep: best.rects.map((r) => r.value) };
+}

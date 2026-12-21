@@ -50,7 +50,7 @@
 //     variants: [{ id, name, base, every, from, mechanic, rects, blasts,
 //                  timeLimitMs, revealMs, find: { count, addEvery, max },
 //                  target: { share, shareTo, rampTo }, values, counts,
-//                  exact, options, size }]
+//                  exact, options, size, gravity, introduce }]
 //                                       rule variants: puzzle types on the same
 //                                       board. The base one (Greed: sPEAd) is
 //                                       every level's rules unless a scheduled
@@ -73,7 +73,12 @@
 //                                       mechanic's (pulling back allowed);
 //                                       PEAthfinder (mechanic pathDraw): a
 //                                       path from a start square to an end
-//                                       one, on a plate `size` times as big.
+//                                       one, on a plate `size` times as big,
+//                                       with `introduce` bringing in tiles
+//                                       on its levels (courgettes);
+//                                       SlipPEAry (`gravity`): after each
+//                                       rectangle its squares clear and the
+//                                       tiles above slide down.
 //                                       When two scheduled variants fall on
 //                                       one level, one is picked at random
 //                                       (the same in every game).
@@ -137,7 +142,7 @@ export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
 export const defaultTarget = () => ({ share: 0 });
 // The rules of a level with no variant.
-export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1 });
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1, gravity: false, introduce: null });
 
 export function defaultPuzzle() {
   return {
@@ -297,6 +302,12 @@ export function normalizeVariant(v = {}, i = 0) {
     options: v.options && typeof v.options === 'object' && Object.keys(v.options).length ? { ...v.options } : null,
     // The plate's size, times the level's (PEAthfinder: smaller).
     size: Math.max(0.3, Math.min(2, num(v.size, 1))),
+    // SlipPEAry: after each rectangle its squares clear and the tiles above
+    // slide down (no big tiles on its plates, none turned).
+    gravity: !!v.gravity,
+    // Tiles brought in on its levels, like puzzle.introduce (PEAthfinder:
+    // 1-2 courgettes, more later).
+    introduce: Array.isArray(v.introduce) && v.introduce.length ? v.introduce.map(normalizeIntroduce).filter((r) => r.tile) : null,
   };
 }
 
@@ -336,10 +347,32 @@ export function variantOf(puzzle, spec) {
 
 // The scheduled variant of level n (not the base one), or null: the first
 // on level `from`, then one every `every[0]`-`every[1]` levels (the gaps
-// picked at random, the same for every game).
+// picked at random, the same for every game). When several are due on one
+// level, the most overdue takes it - the longest since its last level,
+// counted in its own usual gaps (one never played first; ties picked at
+// random) - so none is crowded out for long and the common ones stay common.
+// (Worked out level by level from 1 and kept per puzzle object.)
+const PICKS = new WeakMap();
 export function scheduledVariant(puzzle, n) {
-  const due = (puzzle.variants || []).filter((v) => !v.base && (n === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, n)));
-  return due.length > 1 ? due[makeRng(seedFrom('variant-pick', n)).int(due.length)] : due[0] || null;
+  const list = (puzzle.variants || []).filter((v) => !v.base);
+  if (!list.length) return null;
+  let memo = PICKS.get(puzzle);
+  if (!memo || memo.list !== puzzle.variants) PICKS.set(puzzle, (memo = { list: puzzle.variants, upTo: 0, picks: [], last: {} }));
+  while (memo.upTo < n) {
+    const m = ++memo.upTo;
+    const due = list.filter((v) => m === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, m));
+    let pick = due[0] || null;
+    if (due.length > 1) {
+      // (How overdue: levels since its last, over its usual gap.)
+      const since = (v) => (m - (memo.last[v.id] ?? -1e9)) / ((v.every[0] + v.every[1]) / 2);
+      const longest = Math.max(...due.map(since));
+      const tied = due.filter((v) => since(v) === longest);
+      pick = tied[makeRng(seedFrom('variant-pick', m)).int(tied.length)];
+    }
+    memo.picks[m] = pick;
+    if (pick) memo.last[pick.id] = m;
+  }
+  return memo.picks[n] || null;
 }
 
 // DisaPEAr: how many targets to find on level n.
