@@ -30,7 +30,7 @@ import { demoKind, variantDemo } from './demo.js';
 import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
 import { stampOf } from './rating.js';
-import { iconFor, s } from './icons.js';
+import { iconFor, preloadArt, s } from './icons.js';
 import { keepScores, placings, runEntry, scoreTables } from './scores.js';
 import { livesWidget, meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
 import { countdown } from '../widgets/countdown.js';
@@ -738,4 +738,5 @@ function save(wait = false) {
   return wait ? saving : Promise.resolve();
 }
 
+preloadArt();
 boot();

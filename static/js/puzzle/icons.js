@@ -4,6 +4,13 @@
 // radius r; box.hl is half the tile's long side (for long tiles such as a
 // carrot, drawn lying left to right; iconFor stands them up when needed).
 // Add an icon here and it appears in the editor's tile list.
+//
+// An icon can also have painted art (`art`): images in static/img/<set>/,
+// drawn standing up (a carrot's leaves at the top), each a character with a
+// face. A tile on the board gets one of them picked from the board's seed;
+// `hard` ones (a green courgette, harder to tell from the peas) take over
+// from the `easy` ones between levels hardFrom and hardBy. The images are
+// cut from the sheets in art/ by tools/cut_sprites.py.
 
 const NS = 'http://www.w3.org/2000/svg';
 export function s(tag, attrs = {}, ...children) {
@@ -85,6 +92,7 @@ export const ICONS = {
   },
   carrot: {
     label: 'Carrot (best on a long tile)',
+    art: { easy: ['carrot-happy', 'carrot-smug', 'carrot-cheeky'].map((f) => `img/greed/${f}.webp`), aspect: 123 / 400 },
     draw: (c, r, tile, { hl = r } = {}) => {
       const a = -hl * 0.55; // the shoulder, where the leaves start
       const len = hl - a;
@@ -105,6 +113,11 @@ export const ICONS = {
   },
   courgette: {
     label: 'Courgette (best on a long tile)',
+    art: {
+      easy: ['angry', 'scared', 'grumpy'].map((f) => `img/greed/courgette-yellow-${f}.webp`),
+      hard: ['angry', 'scared', 'grumpy'].map((f) => `img/greed/courgette-green-${f}.webp`),
+      hardFrom: 20, hardBy: 60, aspect: 123 / 400,
+    },
     draw: (c, r, tile, { hl = r } = {}) => {
       const x0 = -hl + r * 0.2;
       const x1 = hl - r * 0.35;
@@ -129,8 +142,11 @@ export const ICONS = {
 
 // One tile's icon, tinted for a cell: returns an SVG <g> centred on 0,0.
 // w x h: the cells it covers (a big tile); r defaults to the tile's size.
-export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1 } = {}) {
+// pick (0-1): which of an icon's painted characters (from the board's seed);
+// level: the level, for easy and hard art.
+export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1, pick = 0, level = 0 } = {}) {
   const icon = ICONS[tile.icon] || ICONS.dot;
+  if (icon.art) return artIcon(tile, icon.art, { light, w, h, scale, pick, level });
   const rr = r ?? (tile.size / 2) * Math.min(w, h) * scale;
   const box = { hl: Math.max(rr, (Math.max(w, h) / 2 - 0.1) * Math.min(1, scale)) };
   const c = {
@@ -141,4 +157,38 @@ export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1 }
   };
   const art = icon.draw(c, rr, tile, box);
   return s('g', { class: `pz-icon pz-icon-${tile.icon}` }, h > w ? s('g', { transform: 'rotate(90)' }, art) : art);
+}
+
+// Which painted character: hard ones come in between hardFrom and hardBy.
+export function artFor(art, pick = 0, level = 0) {
+  let set = art.easy;
+  if (art.hard) {
+    const share = Math.max(0, Math.min(1, (level - art.hardFrom) / Math.max(1, art.hardBy - art.hardFrom)));
+    // (The same pick decides both, so the share grows without reshuffling.)
+    if (level >= art.hardFrom && ((pick * 7.31) % 1) < share) set = art.hard;
+  }
+  return set[Math.min(set.length - 1, Math.floor(pick * set.length))];
+}
+
+// A painted character lying left to right across its cells (stood up when
+// the tile is taller than wide), as big as fits.
+function artIcon(tile, art, { light, w, h, scale, pick, level }) {
+  const long = (Math.max(w, h) - 0.12) * scale;
+  const short = (Math.min(w, h) - 0.1) * scale;
+  const len = Math.min(long, short / art.aspect);
+  const wid = len * art.aspect;
+  const img = s('image', {
+    href: artFor(art, pick, level), x: -wid / 2, y: -len / 2, width: wid, height: len,
+    preserveAspectRatio: 'xMidYMid meet', transform: 'rotate(-90)',
+    style: light ? `filter: brightness(${(1 + light / 100).toFixed(3)})` : null,
+  });
+  return s('g', { class: `pz-icon pz-icon-${tile.icon} pz-icon-art` }, h > w ? s('g', { transform: 'rotate(90)' }, img) : img);
+}
+
+// Fetch every painted character ahead of play, so none pops in late.
+export function preloadArt() {
+  if (typeof Image === 'undefined') return;
+  for (const icon of Object.values(ICONS)) {
+    for (const src of [...(icon.art?.easy || []), ...(icon.art?.hard || [])]) { const im = new Image(); im.src = src; }
+  }
 }
