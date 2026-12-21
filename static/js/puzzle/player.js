@@ -409,10 +409,10 @@ function briefing(lv) {
     lines.push(h('p', { class: 'pz-muted' }, t('No more, no less.')));
   } else if (lv.kind === 'slip' && lv.target) {
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
-    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the most the solver took with {n} rectangles, one after another.', { pct: Math.round(lv.share * 100), n: lv.rects })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the most {n} rectangles can take, one after another.', { pct: Math.round(lv.share * 100), n: lv.rects })));
   } else if (lv.kind === 'path' && lv.target) {
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
-    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the longest path the solver found on this plate.', { pct: Math.round(lv.share * 100) })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the longest path there is on this plate.', { pct: Math.round(lv.share * 100) })));
   } else if (lv.variant.values && lv.target) {
     const tile = tileName(onlyTile(lv.variant));
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Catch at least {n} {tile}', 'Catch at least {n} {tile}s', { n: lv.target, tile })));
@@ -572,8 +572,8 @@ async function endLevel() {
         rec.stars ? starRow(rec.stars, { small: true }) : null,
         rec.target && !['memory', 'exact'].includes(me.lv.kind) ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
         me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
-          ? t("As long as the solver's best path, or longer!")
-          : t("The solver's path took {n} (dashed).", { n: rec.best })) : null,
+          ? t('Perfect: the longest path there was!')
+          : t('The longest path took {n} (dashed).', { n: rec.best })) : null,
         me.lv.variant.values && rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? t('Perfect: the biggest rectangle there was!')
           : t('The most one rectangle could catch: {n} (dashed).', { n: rec.best })) : null,
@@ -613,7 +613,7 @@ async function endLevel() {
           : t('You took {n}; the target was {target} (the biggest possible, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best })) : null,
         rec.reason === 'timeout' && me.lv.rects > 1 ? h('p', { class: 'pz-muted' }, t('{n} of {of} rectangles made.', { n: me.round.fixed.length, of: me.lv.rects })) : null,
         rec.reason === 'exact' ? h('p', { class: 'pz-muted' }, t('You took {n}; it had to be exactly {target}. One way to do it is dashed.', { n: rec.selected, target: rec.exact })) : null,
-        rec.reason === 'timeout' && me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, t("Your path took {n} of the {target} needed. The solver's path is dashed.", { n: rec.selected, target: rec.target })) : null,
+        rec.reason === 'timeout' && me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, t('Your path took {n} of the {target} needed. The longest path is dashed.', { n: rec.selected, target: rec.target })) : null,
         me.lv.kind === 'memory' ? h('p', { class: 'pz-muted' }, t('{n} of {of} found (the others are dashed).', { n: rec.selected, of: rec.best })) : null),
       button: t('Try again ▶'),
     });
