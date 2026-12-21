@@ -100,3 +100,38 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
 .pz-start { animation: pz-start-pulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes pz-start-pulse { 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .pz-start { animation: none; } }
+
+/* PERFECT! (and EXACT!, ALL FOUND!, BEAT THE SOLVER!): a stamp over the board. */
+.pz-stamp {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5;
+}
+.pz-stamp span {
+  font: 900 clamp(34px, 11vw, 92px)/1 system-ui, sans-serif; letter-spacing: .04em; text-align: center;
+  color: #fff6c9; padding: .12em .4em; border: .07em solid currentColor; border-radius: .2em;
+  background: rgba(30, 40, 20, .55); text-shadow: 0 .04em 0 #b8860b, 0 0 .3em rgba(255, 207, 74, .9);
+  box-shadow: 0 0 .4em rgba(255, 207, 74, .6); transform: rotate(-8deg);
+  animation: pz-stamp 1.5s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.pz-stamp-beaten span { color: #ffe0f0; text-shadow: 0 .04em 0 #a0306a, 0 0 .3em rgba(255, 120, 200, .9); box-shadow: 0 0 .4em rgba(255, 120, 200, .6); }
+.pz-stamp-exact span, .pz-stamp-found span { color: #dcffd0; text-shadow: 0 .04em 0 #2f7a20, 0 0 .3em rgba(123, 217, 106, .9); box-shadow: 0 0 .4em rgba(123, 217, 106, .6); }
+@keyframes pz-stamp {
+  0% { opacity: 0; transform: scale(2.6) rotate(-20deg); }
+  22% { opacity: 1; transform: scale(.94) rotate(-7deg); }
+  32% { transform: scale(1.04) rotate(-8deg); }
+  40%, 80% { opacity: 1; transform: scale(1) rotate(-8deg); }
+  100% { opacity: 0; transform: scale(1.12) rotate(-8deg); }
+}
+
+/* Stars: 1-5, lighting up one by one. */
+.pz-stars { display: flex; justify-content: center; gap: .15em; font-size: 40px; line-height: 1; margin: .2em 0 .3em; }
+.pz-stars-small { font-size: 24px; margin: 0 0 .3em; }
+.pz-star { color: rgba(255, 255, 255, .18); }
+.pz-star-on { color: #ffcf4a; text-shadow: 0 0 .25em rgba(255, 207, 74, .6); animation: pz-star .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes pz-star { 0% { opacity: 0; transform: scale(.2) rotate(-40deg); } 100% { opacity: 1; transform: none; } }
+.pz-rating { text-align: center; }
+.pz-stars-cell { color: #e0a800; white-space: nowrap; letter-spacing: -.05em; }
+@media (prefers-reduced-motion: reduce) {
+  .pz-stamp span { animation: pz-stamp-still 1.5s both; }
+  .pz-star-on { animation: none; }
+}
+@keyframes pz-stamp-still { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }

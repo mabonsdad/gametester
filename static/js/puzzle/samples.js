@@ -17,7 +17,7 @@ export function greedProject() {
     rules: {
       intro: 'Your plate is full of peas. You want them all, as fast as you can, but there are Brussels sprouts hiding among them. You have 3 lives.',
       overview: 'Press on a pea and drag. A rectangle grows from where you pressed to your finger, in any direction, and takes every square it reaches into. Lift your finger to keep it. If you pull back and the rectangle would get smaller, it is kept as it was.',
-      objective: 'There are seven kinds of level, and the card before each one says which. sPEAd: take as much of the plate as you can in one drag, in 3 seconds; each level sets a target, at least two thirds of the most you could take, and a Brussels sprout in the rectangle loses the level. StrategPEA: draw 3 rectangles in 30 seconds; together they must reach the target (a square inside two of them counts once). TorPEAdo: tap a sprout to blow it up, then drag one rectangle, in 12 seconds; get close to the best there is. DisaPEAr: the plate is all sprouts but a few peas; remember where the peas are before they hide, then tap every one in 10 seconds. PEAthfinder: on a smaller plate, drag a path from the ring to the flag through side-by-side squares, never onto a sprout or through a square twice, in 25 seconds; the flag opens once your path reaches the target. ExactliPEA (now and then, from level 25): one rectangle of exactly the number of peas on the card, in 15 seconds; you can pull back to take fewer. CarROTation (from level 30): only carrots count; catch as many as you can in one rectangle, in 10 seconds. Later on come big peas (worth 8 squares), carrots (worth 9), giant sprouts and courgettes: a big one is taken once your rectangle covers more than 30% of it.',
+      objective: 'There are eight kinds of level, and the card before each one says which. sPEAd: take as much of the plate as you can in one drag, in 3 seconds; each level sets a target, at least two thirds of the most you could take, and a Brussels sprout in the rectangle loses the level. StrategPEA: draw 3 rectangles in 30 seconds; together they must reach the target (a square inside two of them counts once). TorPEAdo: tap a sprout to blow it up, then drag one rectangle, in 12 seconds; get close to the best there is. DisaPEAr: the plate is all sprouts but a few peas; remember where the peas are before they hide, then tap every one in 10 seconds. PEAthfinder: on a smaller plate, drag a path from the ring to the flag through side-by-side squares, never onto a sprout or a courgette or through a square twice, in 25 seconds; the flag opens once your path reaches the target. SlipPEAry (from level 10): draw 3 rectangles one after another in 30 seconds; after each one its squares are cleared and everything above slides down, so plan for the plate to come. ExactliPEA (now and then, from level 25): one rectangle of exactly the number of peas on the card, in 15 seconds; you can pull back to take fewer. CarROTation (from level 30): only carrots count; catch as many as you can in one rectangle, in 10 seconds. Later on come big peas (worth 8 squares), carrots (worth 9), giant sprouts and courgettes: a big one is taken once your rectangle covers more than 30% of it.',
       scoring: 'Your level score is how close you came to the biggest rectangle there was, times the share of the time you had left. Take the biggest rectangle there was for a bonus 10 points; do it three levels in a row for 30 more, six in a row for 60 more, and so on. The levels get bigger, with more sprouts, and some plates are turned or cross-shaped.',
       endGame: 'You lose a life if you take or tap a sprout, run out of time (on StrategPEA levels: before your third rectangle; on DisaPEAr levels: before you find every pea; on PEAthfinder levels: before you reach the flag), fall short of the target or miss the exact number, and then try that level again on a new plate. When your last life is gone the game ends, and you keep your score. Each game you finish starts one level further on.',
       turnRules: '',
@@ -97,6 +97,12 @@ export function greedProject() {
       // * PEAthfinder (level 4, then every 3-5): a plate 70% the size; a path
       //   from the ring to the flag in 25 s, at least half the longest path
       //   the solver finds, rising to 65% by level 40.
+      //   Courgettes on its plates from the first: 1-2, one more possible
+      //   every 20 levels.
+      // * SlipPEAry (level 10, then every 4-6): 3 rectangles in 30 s, one
+      //   after another; after each its squares clear and the tiles above
+      //   slide down (sprouts too). At least 60% of the most the solver
+      //   finds that way, 85% by level 50.
       // * ExactliPEA (level 25, then every 8-12): one rectangle of exactly
       //   a number between 30% and 70% of the biggest, in 15 s; pulling back
       //   takes fewer instead of fixing it.
@@ -108,7 +114,9 @@ export function greedProject() {
         { id: 'strategpea', name: 'StrategPEA', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
         { id: 'torpeado', name: 'TorPEAdo', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
         { id: 'disapear', name: 'DisaPEAr', every: [5, 8], from: 7, mechanic: 'memoryTap', timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
-        { id: 'peathfinder', name: 'PEAthfinder', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7, timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 } },
+        { id: 'peathfinder', name: 'PEAthfinder', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7, timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 },
+          introduce: [{ tile: 'courgette', from: 4, min: 1, max: 2, growEvery: 20 }] },
+        { id: 'slippeary', name: 'SlipPEAry', every: [4, 6], from: 10, rects: 3, gravity: true, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.85, rampTo: 50 } },
         { id: 'exactlipea', name: 'ExactliPEA', every: [8, 12], from: 25, exact: { min: 0.3, max: 0.7 }, options: { lockOnShrink: false }, timeLimitMs: 15000 },
         { id: 'carrotation', name: 'CarROTation', every: [5, 8], from: 30, values: { pea: 0, bigpea: 0, carrot: 1 }, counts: { carrot: 8 }, timeLimitMs: 10000, target: { share: 0.5, shareTo: 0.75, rampTo: 60 } },
       ],

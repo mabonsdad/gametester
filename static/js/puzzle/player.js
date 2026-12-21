@@ -10,6 +10,8 @@
 //
 // Before each level a briefing says what it asks: its rule variant (sPEAd,
 // StrategPEA...) and target; a lost level costs a life and is played again.
+// Taking the best there was stamps PERFECT! over the board; each cleared
+// level, and the game at its end, gets 1-5 stars (rating.js).
 //
 // Each game a player finishes starts puzzle.progression.perGame levels
 // later than the one before (kept in this browser, per game and name).
@@ -27,6 +29,7 @@ import { findCount, gameSeed, normalizePuzzleProject } from './model.js';
 import { demoKind, variantDemo } from './demo.js';
 import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
+import { stampOf } from './rating.js';
 import { iconFor, s } from './icons.js';
 import { keepScores, placings, runEntry, scoreTables } from './scores.js';
 import { livesWidget, meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
@@ -137,7 +140,9 @@ function tileLegend() {
     const hh = Math.min(tile.w || 1, tile.h || 1);
     const svg = s('svg', { viewBox: `${-w / 2} ${-hh / 2} ${w} ${hh}`, class: 'pz-legend-icon', 'aria-hidden': 'true', style: w > hh ? `width: ${Math.round((34 * w) / hh / 1.6)}px` : null },
       iconFor(tile, { w, h: hh }));
-    const from = P().introduce.find((r) => r.tile === tile.id)?.from;
+    // (The first level it can turn up on: the puzzle's, or a variant's.)
+    const firsts = [...P().introduce, ...P().variants.flatMap((v) => v.introduce || [])].filter((r) => r.tile === tile.id).map((r) => r.from);
+    const from = firsts.length ? Math.min(...firsts) : null;
     return h('li', { class: `pz-legend-${tile.role}` }, svg, h('span', {}, h('b', {}, tile.name), h('br'),
       h('span', { class: 'pz-muted' }, note, from > 1 ? ` · ${t('from level {n}', { n: from })}` : '')));
   };
@@ -172,6 +177,7 @@ function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {
     return t('Press on the ring and drag a path through side-by-side squares to the flag, in {s} seconds: never onto a {bad}, never through a square twice. The flag opens once your path reaches the target.',
       { bad: tileName(badTile()), s: sec });
   }
+  if (kind === 'slip') return t('Draw {n} rectangles, one after another, in {s} seconds. After each one its squares are cleared and everything above slides down. Together they must reach the target.', { n: v.rects, s: sec });
   if (kind === 'exact') return t('Drag one rectangle holding exactly the number of squares on the card, in {s} seconds. You can pull back to take fewer; lift to keep it.', { s: sec });
   if (kind === 'only') return t('Only {tile}s count. Drag one rectangle that catches as many as it can, in {s} seconds, without taking a {bad}.', { tile: tileName(onlyTile(v)), bad: tileName(badTile()), s: sec });
   if (kind === 'multi') return t('Draw {n} rectangles in {s} seconds. Together they must reach the target; a square inside two of them counts once.', { n: v.rects, s: sec });
@@ -241,7 +247,7 @@ function highScores(highlight = null) {
   if (scoresError) return h('div', { class: 'pz-card pz-muted' }, t('High scores are not available: {why}', { why: scoresError }));
   const T = scoreTables(scores, P().highScores.milestones);
   const tabs = [
-    { id: 'score', label: t('Top scores'), rows: T.score, columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Score'), value: (r) => r.score, cls: 'num' }, { label: t('Level'), value: (r) => r.level, cls: 'num' }] },
+    { id: 'score', label: t('Top scores'), rows: T.score, columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Score'), value: (r) => r.score, cls: 'num' }, { label: t('Level'), value: (r) => r.level, cls: 'num' }, { label: '★', value: (r) => (r.stars ? '★'.repeat(r.stars) : ''), cls: 'pz-stars-cell' }] },
     { id: 'level', label: t('Highest level'), rows: T.level, columns: [{ label: t('Name'), value: (r) => r.name }, { label: t('Level'), value: (r) => r.level, cls: 'num' }, { label: t('Score'), value: (r) => r.score, cls: 'num' }] },
     ...T.fastest.map((f) => ({
       id: `fast${f.milestone}`, label: t('Quickest to {n}', { n: f.milestone }), rows: f.rows,
@@ -370,6 +376,7 @@ function showTag(me, memoLeft = null) {
       : t('{n} of {of} found', { n: round.found.length, of: lv.best.count }));
   } else if (lv.rects > 1) {
     parts.push(t('rectangle {n} of {of}', { n: Math.min(lv.rects, round.fixed.length + (round.done ? 0 : 1)), of: lv.rects }));
+    if (lv.kind === 'slip') parts.push(t('{n} of {target}', { n: round.selected, target: lv.target }));
   } else if (lv.blasts && round.blastsLeft > 0 && round.phase === 'ready') {
     parts.push(t('tap a {tile} to blow it up', { tile: tileName(badTile()) }));
   }
@@ -400,6 +407,9 @@ function briefing(lv) {
   } else if (lv.kind === 'exact') {
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.exact, 'Take exactly {n} square', 'Take exactly {n} squares', { n: lv.exact })));
     lines.push(h('p', { class: 'pz-muted' }, t('No more, no less.')));
+  } else if (lv.kind === 'slip' && lv.target) {
+    lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
+    lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the most the solver took with {n} rectangles, one after another.', { pct: Math.round(lv.share * 100), n: lv.rects })));
   } else if (lv.kind === 'path' && lv.target) {
     lines.push(h('p', { class: 'pz-brief-target' }, tn(lv.target, 'Take at least {n} square', 'Take at least {n} squares', { n: lv.target })));
     lines.push(h('p', { class: 'pz-muted' }, t('{pct}% of the longest path the solver found on this plate.', { pct: Math.round(lv.share * 100) })));
@@ -493,8 +503,14 @@ function draw() {
     return;
   }
   if (round.blasts?.length) view.blasts(round.blasts);
+  // SlipPEAry: the squares just taken cleared, the tiles above sliding down.
+  if (lv.kind === 'slip') {
+    const seen = playing.falls || 0;
+    for (const f of round.falls.slice(seen)) view.fall(f);
+    playing.falls = round.falls.length;
+  }
   view.select(round.rect, state);
-  view.rects((round.rects || []).filter((r) => r !== round.rect));
+  view.rects(lv.kind === 'slip' ? [] : (round.rects || []).filter((r) => r !== round.rect));
   if (playing.tag) showTag(playing);
   view.band(round.phase === 'dragging' ? round.band() : null);
   view.pieces(round.taken, round.phase === 'dragging' ? round.touched : []);
@@ -522,11 +538,15 @@ async function endLevel() {
   save();
   if (rec.passed) {
     // The biggest rectangle there was (dashed), for a moment before the tally.
-    const missed = (bestMarks(rec).length || rec.bestRoute?.length) && rec.selected < rec.best;
+    // (SlipPEAry's plate has slid since: its best is not drawn on it.)
+    const missed = me.lv.kind !== 'slip' && (bestMarks(rec).length || rec.bestRoute?.length) && rec.selected < rec.best;
     if (missed) showBest(me, rec);
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
-    await new Promise((r) => setTimeout(r, missed ? 900 : 350));
+    // The best there was: PERFECT! over the board.
+    const st = stampOf(rec, me.lv.kind);
+    if (st) { stamp(st); confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] }); }
+    await new Promise((r) => setTimeout(r, st ? 1300 : missed ? 900 : 350));
     const B = rec.bonus;
     const tl = tally(stage, {
       title: t('Level {n} cleared!', { n: rec.n }),
@@ -549,6 +569,7 @@ async function endLevel() {
       result: { label: t('Level score'), value: rec.points + (B?.total || 0), prefix: '+' },
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
+        rec.stars ? starRow(rec.stars, { small: true }) : null,
         rec.target && !['memory', 'exact'].includes(me.lv.kind) ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
         me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? t("As long as the solver's best path, or longer!")
@@ -556,13 +577,13 @@ async function endLevel() {
         me.lv.variant.values && rec.best ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? t('Perfect: the biggest rectangle there was!')
           : t('The most one rectangle could catch: {n} (dashed).', { n: rec.best })) : null,
-        rec.best && me.lv.kind === 'sweep' && !me.lv.variant.values ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
+        rec.best && ['sweep', 'slip'].includes(me.lv.kind) && !me.lv.variant.values ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? (rec.rects ? t('Perfect: as much as {n} rectangles could take!', { n: rec.rects.length }) : t('Perfect: the biggest rectangle there was!'))
           : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
       button: run.status === 'complete' ? t('Finish') : t('Next level ▶'),
     });
-    if (reached.length || rec.selected >= rec.best) confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] });
+    if (reached.length || (rec.selected >= rec.best && !st)) confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] });
     await tl.done;
     if (playing !== me) return;
     if (run.status === 'complete') return endRun();
@@ -600,6 +621,22 @@ async function endLevel() {
     if (playing !== me) return;
     playLevel();
   }
+}
+
+// 1-5 stars, lighting up one by one.
+function starRow(n, { small = false } = {}) {
+  return h('div', { class: `pz-stars${small ? ' pz-stars-small' : ''}`, role: 'img', 'aria-label': tn(n, '{n} star out of 5', '{n} stars out of 5') },
+    Array.from({ length: 5 }, (_, i) => h('span', { class: `pz-star${i < n ? ' pz-star-on' : ''}`, style: { animationDelay: `${0.35 + i * 0.18}s` }, 'aria-hidden': 'true' }, '★')));
+}
+
+// A big word over the board for a moment: PERFECT! (the best there was),
+// BEAT THE SOLVER! (more), EXACT! or ALL FOUND!
+function stamp(kind) {
+  const text = { perfect: t('PERFECT!'), beaten: t('BEAT THE SOLVER!'), exact: t('EXACT!'), found: t('ALL FOUND!') }[kind];
+  if (!text || !stage) return;
+  const el = h('div', { class: `pz-stamp pz-stamp-${kind}`, role: 'status' }, h('span', {}, text));
+  stage.append(el);
+  setTimeout(() => el.remove(), 1600);
 }
 
 // The best there was, dashed (and for TorPEAdo, the tile to blow up).
@@ -654,6 +691,8 @@ async function endRun(rec = null) {
     ],
     total: { label: t('Final score'), from: 0, to: run.total },
     extra: h('div', { class: 'pz-tally-extra' },
+      run.rating ? h('div', { class: 'pz-rating' }, h('p', { class: 'pz-muted' }, t('Your rating for this game')), starRow(run.rating.stars),
+        h('p', { class: 'pz-muted small' }, t('{pct}% of the best there was, over {n} tries.', { pct: Math.round(run.rating.grade), n: run.levels.length }))) : null,
       best ? h('p', { class: 'pz-milestone' }, t('A new best!')) : null,
       place?.score ? h('p', { class: 'pz-muted' }, t('{place} on the high scores.', { place: ordinal(place.score) })) : null,
       run.test ? h('p', { class: 'pz-muted' }, t('Test run: not on the high scores.')) : null,

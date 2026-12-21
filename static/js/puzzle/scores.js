@@ -19,6 +19,8 @@ export function runEntry(run, { sid, when = Date.now() } = {}) {
     reach: Object.fromEntries(Object.entries(run.reach).map(([k, v]) => [String(k), v])),
     end: run.end || '',
     when,
+    // The game's star rating (1-5), when it has one.
+    ...(run.rating?.stars ? { stars: run.rating.stars } : {}),
   };
 }
 

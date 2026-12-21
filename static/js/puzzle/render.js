@@ -14,6 +14,8 @@
 //                                      and the ones found shown again
 //   view.ends(start, end, { open })    a path's start ring and end flag
 //   view.path(cells, state)            the path drawn so far (PEAthfinder)
+//   view.fall({ removed, moves })      squares cleared and tiles sliding
+//                                      down into them (SlipPEAry)
 //
 // Target tiles worth nothing on this level (CarROTation's peas) are drawn
 // faded, so the ones that count stand out.
@@ -259,6 +261,32 @@ export function boardView(board, puzzle, { className = '' } = {}) {
       setRect(e, r);
       over.append(e);
       marks.push(e);
+    },
+    // Cleared squares' tiles pop away; the tiles above slide down into them.
+    // (The board's cells have already changed; this moves the icons.)
+    fall({ removed = [], moves = [] } = {}, { animate = true } = {}) {
+      const gone = removed.map((i) => icons.querySelector(`[data-i="${i}"]`)).filter(Boolean);
+      const moving = moves.map(([from, to]) => [icons.querySelector(`[data-i="${from}"]`), from, to]).filter(([e]) => e);
+      for (const e of gone) {
+        delete e.dataset.i;
+        if (!animate) { e.remove(); continue; }
+        e.style.transition = 'opacity .18s';
+        e.style.opacity = '0';
+        setTimeout(() => e.remove(), 200);
+      }
+      for (const [e, from, to] of moving) {
+        const a = board.cells[from];
+        const b = board.cells[to];
+        e.dataset.i = to;
+        e.removeAttribute('transform');
+        e.style.transform = `translate(${a.x + 0.5}px, ${a.y + 0.5}px)`;
+        if (!animate) { e.style.transform = `translate(${b.x + 0.5}px, ${b.y + 0.5}px)`; continue; }
+        // (After the cleared ones have gone, quicker for short drops.)
+        const ms = Math.round(160 + 60 * Math.sqrt(Math.abs(b.y - a.y)));
+        e.getBoundingClientRect();
+        e.style.transition = `transform ${ms}ms cubic-bezier(.5, 0, .9, .6) 120ms`;
+        e.style.transform = `translate(${b.x + 0.5}px, ${b.y + 0.5}px)`;
+      }
     },
     // A dashed line through squares (the solver's path, after a level).
     route(list, cls = 'pz-best-route') {

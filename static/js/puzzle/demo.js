@@ -4,13 +4,14 @@
 //
 //   variantDemo(variant, puzzle) -> <svg>   (SMIL animations, no script)
 //   demoKind(variant)            -> 'sweep' | 'multi' | 'blast' | 'memory'
-//                                   | 'path' | 'exact' | 'only'
+//                                   | 'path' | 'exact' | 'only' | 'slip'
 import { iconFor, s } from './icons.js';
 
 export function demoKind(v) {
   if (v?.mechanic === 'memoryTap') return 'memory';
   if (v?.mechanic === 'pathDraw') return 'path';
   if (v?.exact) return 'exact';
+  if (v?.gravity) return 'slip';
   if ((v?.rects || 1) > 1) return 'multi';
   if (v?.blasts) return 'blast';
   return v?.values ? 'only' : 'sweep';
@@ -146,6 +147,30 @@ const SCENES = {
       growRect(over, { x: 0, y: 0, w: 4, h: 3, t0: 0.34, t1: 0.64, t2: 0.7 }, D);
       over.append(burst);
       finger(over, [[0, 2.5, 1.5], [0.1, 2.5, 1.5], [0.13, 2.5, 1.5, 1], [0.17, 2.5, 1.5], [0.3, 0.5, 0.5], [0.34, 0.5, 0.5, 1], [0.64, 3.85, 2.85, 1], [0.68, 3.85, 2.85], [0.9, 3.85, 2.85], [1, 2.5, 1.5]], D);
+    },
+  },
+  // A rectangle at the bottom is taken; what was above slides down (a
+  // sprout too), and a second rectangle takes the new bottom row.
+  slip: {
+    bad: [[1, 0], [4, 1]],
+    draw({ over, iconAt }) {
+      const D = 6;
+      growRect(over, { x: 0, y: 2, w: 3, h: 2, t0: 0.08, t1: 0.24, t2: 0.27, t3: 0.33 }, D);
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < 3; x++) {
+          const g = iconAt[`${x},${y}`];
+          if (!g) continue;
+          if (y >= 2) {
+            // Taken: gone until the loop starts again.
+            anim(g, 'opacity', [[0, 1], [0.32, 1], [0.35, 0], [0.97, 0], [0.98, 1], [1, 1]], D);
+          } else {
+            const slide = s('animateTransform', { attributeName: 'transform', type: 'translate', additive: 'sum', values: '0 0;0 0;0 2;0 2;0 0;0 0', keyTimes: '0;0.37;0.47;0.96;0.97;1', dur: `${D}s`, repeatCount: 'indefinite' });
+            g.append(slide);
+          }
+        }
+      }
+      growRect(over, { x: 0, y: 3, w: 6, h: 1, t0: 0.56, t1: 0.72, t2: 0.76 }, D);
+      finger(over, [[0, 0.5, 2.5], [0.06, 0.5, 2.5], [0.08, 0.5, 2.5, 1], [0.24, 2.85, 3.85, 1], [0.27, 2.85, 3.85], [0.5, 0.5, 3.5], [0.56, 0.5, 3.5, 1], [0.72, 5.85, 3.85, 1], [0.76, 5.85, 3.85], [0.92, 5.85, 3.85], [1, 0.5, 2.5]], D);
     },
   },
   // A path from the ring to the flag, round the sprouts.

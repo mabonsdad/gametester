@@ -396,7 +396,8 @@ def scores_add(token, sid, entries):
 
 # ---------------------------------------------------------------- puzzle high scores
 # One entry per finished puzzle run (static/js/puzzle/scores.js makes them):
-# { id, name, score, level, ms, reach: { "<milestone>": ms }, end, when }.
+# { id, name, score, level, ms, reach: { "<milestone>": ms }, end, when,
+#   stars (1-5, the game's rating; older entries have none) }.
 # Three tables are shown from them (highest score, highest level, quickest to
 # each milestone), so the best PUZZLE_KEEP of each are kept. Like the card
 # game scores they are not checked against the game.
@@ -430,7 +431,7 @@ def _clean_puzzle_score(e, sid):
     for k, v in list((e.get("reach") or {}).items())[:12]:
         if re.fullmatch(r"\d{1,9}", str(k)) and isinstance(v, (int, float)) and 0 <= v < 10**9:
             reach[str(k)] = int(v)
-    return {
+    out = {
         "id": sid,
         "name": str(e.get("name") or "")[:24] or "Player",
         "score": score,
@@ -440,6 +441,10 @@ def _clean_puzzle_score(e, sid):
         "end": str(e.get("end") or "")[:20],
         "when": min(when, now_ms()),
     }
+    stars = e.get("stars")
+    if isinstance(stars, int) and not isinstance(stars, bool) and 1 <= stars <= 5:
+        out["stars"] = stars
+    return out
 
 
 def puzzle_keep(entries, keep=PUZZLE_KEEP):
