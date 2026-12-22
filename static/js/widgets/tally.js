@@ -15,7 +15,7 @@
 import { h } from '../ui.js';
 import { countAt, frameLoop, now, reducedMotion } from './loop.js';
 
-export function tally(container, { title = '', subtitle = '', rows = [], result = null, total = null, button = 'OK', buttons = null, extra = null, tone = 'good', stepMs = 520 } = {}) {
+export function tally(container, { title = '', subtitle = '', rows = [], result = null, total = null, button = 'OK', buttons = null, extra = null, tone = 'good', stepMs = 520, mascot = '' } = {}) {
   const line = (r, cls = '') => {
     const v = h('b', { class: 'wg-tally-value' }, '');
     const row = h('div', { class: `wg-tally-row ${cls}` }, h('span', {}, r.label), h('span', { class: 'wg-tally-num' }, r.prefix || '', v, r.suffix || ''));
@@ -28,6 +28,8 @@ export function tally(container, { title = '', subtitle = '', rows = [], result 
   const btns = choices.map((c) => h('button', { class: `wg-btn ${c.kind || ''}`, type: 'button' }, c.label));
   const btn = btns[0];
   const panel = h('div', { class: `wg-tally wg-tone-${tone}`, role: 'dialog', 'aria-label': title },
+    // (mascot: a character's picture, giving the result from the card's corner.)
+    mascot ? h('img', { class: 'wg-tally-mascot', src: mascot, alt: '' }) : null,
     title ? h('h2', {}, title) : null,
     subtitle ? h('p', { class: 'wg-tally-sub' }, subtitle) : null,
     lines.map((l) => l.row), res?.row, tot?.row, extra, h('div', { class: 'wg-tally-actions' }, btns));

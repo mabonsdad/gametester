@@ -60,6 +60,14 @@
 .wg-tally { width: min(92%, 380px); border-radius: var(--wg-radius); padding: 20px 22px 18px; background: var(--wg-panel-solid); color: var(--wg-ink); font-family: var(--wg-font);
   box-shadow: 0 16px 48px rgba(0, 0, 0, .45); border-top: 4px solid var(--wg-good); animation: wg-pop .25s ease-out; }
 .wg-tally.wg-tone-bad { border-top-color: var(--wg-bad); }
+.wg-tally { position: relative; }
+/* A character giving the result, hopping in at the card's top corner. */
+.wg-tally-mascot { position: absolute; top: -40px; right: -12px; width: 86px; height: 86px; pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .4)); animation: wg-mascot .6s cubic-bezier(.2, 1.6, .4, 1) .15s both; }
+.wg-tone-bad .wg-tally-mascot { animation-name: wg-mascot-sad; }
+.wg-tally:has(.wg-tally-mascot) h2 { padding-right: 64px; }
+@keyframes wg-mascot { from { transform: translateY(30px) scale(.4) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes wg-mascot-sad { from { transform: translateY(-16px) scale(.8); opacity: 0; } 60% { transform: translateY(4px) rotate(-4deg); } to { transform: none; opacity: 1; } }
 .wg-tally h2 { margin: 0 0 4px; font-size: 24px; }
 .wg-tally-sub { margin: 0 0 10px; color: var(--wg-muted); font-size: 14px; }
 .wg-tally-row { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 16px; transition: opacity .2s; }
@@ -87,7 +95,7 @@
 .wg-scores-empty { color: var(--wg-muted); margin: 6px 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .wg-cd-go .wg-cd-disc, .wg-tally { animation: none; }
+  .wg-cd-go .wg-cd-disc, .wg-tally, .wg-tally-mascot { animation: none; }
 }
 
 /* A target line on a meter's bar; the bar turns green once it is reached. */

@@ -30,7 +30,7 @@ import { demoKind, variantDemo } from './demo.js';
 import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
 import { stampOf } from './rating.js';
-import { iconFor, preloadArt, s } from './icons.js';
+import { iconFor, mascotFor, preloadArt, s } from './icons.js';
 import { keepScores, placings, runEntry, scoreTables } from './scores.js';
 import { livesWidget, meterWidget, scoreWidget, statWidget, timerWidget } from '../widgets/hud.js';
 import { countdown } from '../widgets/countdown.js';
@@ -309,7 +309,8 @@ async function playLevel() {
   const lv = prepareLevel(project, run, run.level, { upright: isTall() });
   if (!lv) return endRun();
   const round = startRound(project, lv);
-  const view = boardView(lv.board, lv.puzzle || P());
+  // (TorPEAdo: the sprouts are about to be blown up, and look it.)
+  const view = boardView(lv.board, lv.puzzle || P(), { mood: lv.blasts ? 'scared' : '' });
   // (PEAthfinder: the start and the end show from the first.)
   if (lv.kind === 'path') view.ends(lv.ends.start, lv.ends.end, { open: !lv.target });
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false, tag: null };
@@ -550,6 +551,8 @@ async function endLevel() {
     const B = rec.bonus;
     const tl = tally(stage, {
       title: t('Level {n} cleared!', { n: rec.n }),
+      // (A happy pea gives a good result, a sad sprout a poor one.)
+      mascot: mascotFor(P(), rec.stars >= 4 || st ? 'happy' : rec.stars <= 2 ? 'sad' : ''),
       rows: [
         // (Scored on the share of the biggest rectangle, or of the whole board.)
         me.lv.kind === 'memory'
@@ -607,6 +610,7 @@ async function endLevel() {
       title: lostTitle(rec, me.lv.board),
       subtitle: tn(run.lives, 'You have {n} life left.', 'You have {n} lives left.'),
       tone: 'bad',
+      mascot: mascotFor(P(), 'crying'),
       extra: h('div', { class: 'pz-tally-extra' },
         rec.reason === 'short' ? h('p', { class: 'pz-muted' }, rec.rects
           ? t('You took {n}; the target was {target} (the most {k} rectangles could take, dashed: {best}).', { n: rec.selected, target: rec.target, best: rec.best, k: rec.rects.length })
@@ -685,6 +689,7 @@ async function endRun(rec = null) {
     title: done ? t('All levels cleared!') : lostTitle(rec, me?.lv.board),
     subtitle: done ? '' : P().lives > 1 ? t('No lives left. You keep your score.') : t('You keep the score from before this level.'),
     tone: done ? 'good' : 'bad',
+    mascot: mascotFor(P(), done || run.rating?.stars >= 4 ? 'happy' : run.rating?.stars <= 2 ? 'crying' : ''),
     rows: [
       { label: t('Levels cleared'), value: run.levels.filter((l) => l.passed).length },
       { label: t('Play time'), value: Math.round(run.playMs / 100), format: (x) => fmtDuration(x * 100) },

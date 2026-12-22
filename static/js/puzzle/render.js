@@ -28,7 +28,9 @@ import { makeRng, seedFrom } from './rng.js';
 const PAD = 0.18; // the plate's rim, in cells
 const GAP = 0.06; // between cells
 
-export function boardView(board, puzzle, { className = '' } = {}) {
+// mood: a face for the forbidden tiles' painted characters ('scared': about
+// to be blown up).
+export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
   const tiles = Object.fromEntries(puzzle.tiles.map((t) => [t.id, t]));
   const L = puzzle.look || {};
   const W = board.cols + PAD * 2;
@@ -60,7 +62,9 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     cells.append(s('rect', { class: 'pz-cell', x: c.x + GAP / 2, y: c.y + GAP / 2, width: 1 - GAP, height: 1 - GAP, rx: 0.14, fill: L.cell || '#e9e4d0' }));
     const tile = tiles[c.tile];
     if (!tile) continue;
-    const g = iconFor(tile, { r: (tile.size / 2) * c.scale, hue: c.hue, light: c.light });
+    // (A painted pea's shade and face, the same every time this board is drawn.)
+    const rng = makeRng(seedFrom('face', board.seed, 'cell', c.i));
+    const g = iconFor(tile, { r: (tile.size / 2) * c.scale, hue: c.hue, light: c.light, rng, level: board.n || 0, mood: tile.role === 'forbidden' ? mood : '' });
     g.setAttribute('transform', `translate(${c.x + 0.5} ${c.y + 0.5})`);
     if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.i = c.i;
@@ -71,8 +75,8 @@ export function boardView(board, puzzle, { className = '' } = {}) {
     cells.append(s('rect', { class: 'pz-cell pz-cell-big', x: p.x + GAP / 2, y: p.y + GAP / 2, width: p.w - GAP, height: p.h - GAP, rx: 0.2, fill: L.cell || '#e9e4d0' }));
     const tile = tiles[p.tile];
     if (!tile) continue;
-    const pick = makeRng(seedFrom('face', board.seed, p.i))();
-    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light, pick, level: board.n || 0 });
+    const rng = makeRng(seedFrom('face', board.seed, p.i));
+    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light, pick: rng(), rng, level: board.n || 0, mood: tile.role === 'forbidden' ? mood : '' });
     g.setAttribute('transform', `translate(${p.x + p.w / 2} ${p.y + p.h / 2})`);
     if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.piece = p.i;
