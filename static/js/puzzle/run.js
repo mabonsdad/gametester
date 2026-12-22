@@ -39,15 +39,25 @@
 // each high-score milestone (the "quickest to N points" tables).
 import { bestBlast, bestPath, bestRect, bestRects, bestSlip, createBoard, exactTarget, pathEnds, roles, tileDefs } from './board.js';
 import { MECHANICS, mechanicOf } from './mechanics/index.js';
-import { findCount, introduced, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf, variantPuzzle } from './model.js';
+import { findCount, firstLevelOf, introduced, levelSeed, levelSpec, targetShare, timeLimitOf, uprightSpec, variantOf, variantPuzzle } from './model.js';
 import { makeRng, seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
 import { gameRating, levelGrade, starsFor } from './rating.js';
 
 // variant: play every level with this rule variant (a designer's test).
-export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false, variant = '' } = {}) {
+// practice: a few rounds of one kind of level ({ variant, rounds }), from the
+// level where it first comes in the game: each round is a level, cleared or
+// not (no lives lost), and the run ends after the last. A test run.
+export function createRun(project, { seed, name = '', startLevel = 1, now = Date.now(), test = false, variant = '', practice = null } = {}) {
+  const P = project.puzzle;
+  if (practice) {
+    variant = practice.variant;
+    startLevel = firstLevelOf(P, variant) || 1;
+    test = true;
+  }
   return {
     variant: variant || undefined,
+    practice: practice ? { variant, rounds: practice.rounds || 3 } : undefined,
     seed: seed >>> 0,
     name,
     startLevel,
@@ -101,7 +111,7 @@ export function variantSpec(puzzle, spec) {
     const R = roles(puzzle);
     const bg = puzzle.tiles.find((t) => R.forbidden.has(t.id) && !defs[t.id].multi);
     if (!bg || spec.fill) return spec;
-    return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1) }, placement: 'random', varied: true };
+    return { ...spec, fill: bg.id, counts: { [puzzle.fill]: findCount(v, spec.n || 1, Math.min(spec.n || 1, firstLevelOf(puzzle, v.id) ?? v.from)) }, placement: 'random', varied: true };
   }
   if ((v.size || 1) === 1 && !v.counts && !v.gravity && !v.introduce) return spec;
   const out = { ...spec, counts: { ...spec.counts }, varied: true };
@@ -250,7 +260,13 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
   };
   run.levels.push(rec);
   run.playMs += Math.round(Math.min(usedMs, lv.timeLimitMs));
-  if (passed) {
+  rec.round = run.practice ? run.levels.length : undefined;
+  if (run.practice) {
+    // Practice: on to the next round, cleared or not; the last ends it.
+    if (passed) run.total += points + bonus.total;
+    run.level = lv.n + 1;
+    if (run.levels.length >= run.practice.rounds || !levelSpec(P, run.level)) { run.status = 'complete'; run.end = 'practice'; }
+  } else if (passed) {
     run.total += points + bonus.total;
     for (const m of P.highScores.milestones) {
       if (before < m && run.total >= m && run.reach[m] == null) run.reach[m] = run.playMs;

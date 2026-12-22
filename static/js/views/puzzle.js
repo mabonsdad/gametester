@@ -6,7 +6,7 @@
 //                       funnel, replays of every level, high scores, share links
 import * as api from '../api.js';
 import { confirmDialog, debounce, field, fmtTime, h, modal, toast } from '../ui.js';
-import { SURPRISES, blankLevel, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf, uprightSpec, variantPuzzle } from '../puzzle/model.js';
+import { SURPRISES, blankLevel, firstLevelOf, levelSeed, normalizeLevel, normalizePuzzle, ROLES, SEED_MODES, levelSpec, timeLimitOf, uprightSpec, variantPuzzle } from '../puzzle/model.js';
 import { MECHANICS, mechanicOf } from '../puzzle/mechanics/index.js';
 import { PLACEMENTS, SHAPES, createBoard, slipped } from '../puzzle/board.js';
 import { ICONS, iconFor, s } from '../puzzle/icons.js';
@@ -307,13 +307,25 @@ export async function renderPuzzleEditor(root, ctx) {
     };
     return h('section', { class: 'panel' },
       h('h2', {}, 'Rule variants'),
-      h('p', { class: 'muted small' }, 'Puzzle types on the same boards. The base one is every level\'s rules unless a scheduled one takes the level: the first on its "from" level, then one every so many levels (the gap picked at random, the same in every game; when two fall on one level, the more overdue for its own gap takes it). A rectangles variant can ask for several (squares inside more than one count once; the level ends when the last is fixed, and time running out before then loses it) or let the first presses blow up forbidden tiles (blasts), with its own time limit and target: a share of the best the solver finds, rising to a second share by a level. A memory tap variant turns the plate over (all forbidden tiles but a few targets), shows it for a while, hides it, and every target must be tapped. A path variant asks for a path through side-by-side squares from a start square to an end one (which opens at the target), against a share of the longest path the solver finds. More: a plate size (× the level\'s), an exact number (one rectangle of exactly a number the solver picks, between two shares of the biggest), pulling back taking fewer instead of fixing the rectangle, other tile values on its levels (CarROTation: pea: 0, carrot: 1) and extra tiles on its plates. The briefing before each level names the variant, with a line of rules and a little animation.'),
+      h('p', { class: 'muted small' }, 'Puzzle types on the same boards. The base one is every level\'s rules unless a scheduled one takes the level. New ones come one at a time, in order of their "from" level (the earliest each can come): each once the last has been played the number of times set below, then every few levels until it has been played that often too; after that, one every so many levels (the gap picked at random, the same in every game; when two fall on one level, the more overdue for its own gap takes it). With 0 plays, each simply starts on its "from" level. A rectangles variant can ask for several (squares inside more than one count once; the level ends when the last is fixed, and time running out before then loses it) or let the first presses blow up forbidden tiles (blasts), with its own time limit and target: a share of the best the solver finds, rising to a second share by a level. A memory tap variant turns the plate over (all forbidden tiles but a few targets), shows it for a while, hides it, and every target must be tapped. A path variant asks for a path through side-by-side squares from a start square to an end one (which opens at the target), against a share of the longest path the solver finds. More: a plate size (× the level\'s), an exact number (one rectangle of exactly a number the solver picks, between two shares of the biggest), pulling back taking fewer instead of fixing the rectangle, other tile values on its levels (CarROTation: pea: 0, carrot: 1) and extra tiles on its plates. The briefing before each level names the variant, with a line of rules and a little animation.'),
+      newKindsRow(pz),
       rows.length ? h('div', { class: 'table-scroll' }, h('table', { class: 'edit-table' },
-        h('thead', {}, h('tr', {}, ['Name', 'Kind', 'Base', 'First level', 'Then every', 'Rectangles', 'Blasts', 'Time (s)', 'Shown for (s)', 'To find', 'Target share → rising to, by level', 'More', ''].map((x) => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['Name', 'Kind', 'Base', 'From level', 'Then every', 'Rectangles', 'Blasts', 'Time (s)', 'Shown for (s)', 'To find', 'Target share → rising to, by level', 'More', ''].map((x) => h('th', {}, x)))),
         h('tbody', {}, rows))) : null,
       h('div', { class: 'row gap wrap' },
         VARIANT_PRESETS.map((v) => h('button', { class: 'btn small', onclick: () => add(v) }, `+ Add ${v.name} (${v.hint})`)),
         h('button', { class: 'btn small', onclick: () => { pz.variants.push({ id: `variant${Date.now() % 100000}`, name: 'New variant', base: !pz.variants.length, every: [4, 6], from: 3, rects: 1, timeLimitMs: null, target: null }); rebuild(); } }, '+ Add variant')));
+  }
+
+  // New kinds one at a time: plays of the last first, and the gaps until then.
+  function newKindsRow(pz) {
+    const N = pz.newKinds;
+    const num = (value, set, min = 0) => h('input', { type: 'number', class: 'tiny', min, max: 50, step: 1, value, oninput: (e) => { set(Math.max(min, Number(e.target.value) || 0)); changed(); } });
+    const firsts = pz.variants.filter((v) => !v.base).map((v) => `${v.name} ${firstLevelOf(pz, v.id) ?? '-'}`).join(', ');
+    return h('div', { class: 'row gap wrap' },
+      h('label', {}, 'A new one after the last has been played ', num(N.after, (x) => { N.after = x; }), ' times,'),
+      h('label', {}, ' then every ', num(N.every[0], (x) => { N.every[0] = Math.max(1, x); }, 1), ' to ', num(N.every[1], (x) => { N.every[1] = Math.max(1, x); }, 1), ' levels until it has been too.'),
+      firsts ? h('span', { class: 'muted small' }, `First levels: ${firsts}.`) : null);
   }
 
   function scoringPanel() {
@@ -525,7 +537,7 @@ export async function renderPuzzleTests(root, ctx) {
         const cleared = (r.levels || []).filter((l) => l.passed).length;
         return h('li', {},
           h('div', {},
-            h('strong', {}, r.name || '(no name)'), r.test ? h('span', { class: 'badge' }, 'test') : null,
+            h('strong', {}, r.name || '(no name)'), r.test ? h('span', { class: 'badge' }, r.practice ? 'practice' : 'test') : null,
             h('div', { class: 'muted small' }, `${r.total} points · ${cleared} level${cleared === 1 ? '' : 's'} cleared · ${END_TEXT[r.end] || (r.status === 'playing' ? 'unfinished' : r.end || '')} · play time ${fmtDuration(r.playMs)} · ${x.source?.via ? `via ${x.source.via} · ` : ''}${fmtTime(x.updated)}`)),
           h('div', { class: 'row gap' },
             h('button', { class: 'btn small primary', onclick: () => replay(x) }, 'Replay'),
@@ -588,5 +600,5 @@ const VARIANT_PRESETS = [
   { id: 'carrotation', name: 'CarROTation', hint: 'only carrots count, 10 s', every: [5, 8], from: 30, values: { pea: 0, bigpea: 0, carrot: 1 }, counts: { carrot: 8 }, timeLimitMs: 10000, target: { share: 0.5, shareTo: 0.75, rampTo: 60 } },
 ];
 
-const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', short: 'fell short of the target', exact: 'missed the exact number', quit: 'stopped', complete: 'cleared every level', unknown: 'unknown' };
+const END_TEXT = { forbidden: 'took a forbidden tile', timeout: 'ran out of time', empty: 'took nothing', short: 'fell short of the target', exact: 'missed the exact number', quit: 'stopped', complete: 'cleared every level', practice: 'practice rounds done', unknown: 'unknown' };
 const LOCK_TEXT = { end: 'reaching the end square', found: 'finding them all', lift: 'lifting', shrink: 'shrinking', timeout: 'time running out', forbidden: 'a forbidden tile', empty: 'lifting (empty)' };
