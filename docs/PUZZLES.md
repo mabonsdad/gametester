@@ -16,7 +16,7 @@ A puzzle is data (`project.puzzle`) plus a few reusable parts:
 |---|---|---|
 | Mechanic | `static/js/puzzle/mechanics/` | The core interaction: a pure state machine (`down`, `move`, `up`, `timeout`) in cell units, with no DOM. It declares its own options, and the editor builds its form from them. Greed uses `rectSweep`, `memoryTap` for DisaPEAr levels and `pathDraw` for PEAthfinder ones. |
 | Board | `puzzle/board.js` | A grid made from a level spec and a seed: shapes (`rect`, `corners`, `diamond`, `cross`, `hole`, or a text mask), placement rules for special tiles (`random`, `spaced`, `even`, `edges`, `centre`), big tiles (pieces covering several cells), per-icon size and colour variety, and a turn (`rotate`, e.g. 45 for a diagonal board). It also holds the solver `bestRect`. |
-| Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. The carrot and courgette are painted characters instead (see below). |
+| Tiles and icons | `puzzle/icons.js` | Tile roles: **target** (score these), **forbidden** (selecting one loses) and **neutral**. A tile can cover `w` × `h` cells (a big tile), score a `value`, and `turn` (be placed on its side). Icons are SVG (`pea`, `sprout`, `carrot`, `courgette`, `dot`, `square`, `diamond`, `star`, `cross`, `emoji`), tinted per cell. The pea, sprout, carrot and courgette are painted characters instead (see below). |
 | Levels | `puzzle/model.js` | A list of levels, then **endless** rules that keep making harder ones: bigger boards, more special tiles, more variety, a size "wobble" from level to level, and a "surprise" every N levels (a smaller board or a stretched one). On top of those, **special levels** come every so many levels (Greed: a diagonal board every 4-6, a fat cross every 7-9) and **new tiles** are brought in from given levels. `levelSpec(puzzle, n)` always gives the same spec for the same n. |
 | Scoring | `puzzle/scoring.js` | A safe formula (the same `expr.js` language card games use). Default: `round(bestPct * timePct / 10)`, how close the player came to the biggest rectangle there was, times the share of the time left (`gridPct`, the share of the whole board, is there too). |
 | Run | `puzzle/run.js` | One sitting, level after level: pure state, so tests and tools can play whole games. It adds the bonuses and turns wide boards upright on tall screens. |
@@ -215,6 +215,35 @@ edges in, so white inside an outline stays). Each is named by veg, colour
 and face: `carrot-happy`, `carrot-smug`, `carrot-cheeky`,
 `courgette-yellow-angry` / `-scared` / `-grumpy` and the same in green, and
 `parsnip-happy` / `-smug` / `-cheeky` (not used yet).
+
+Peas and sprouts are named `veg-shade-face-looking`: shade 1 (darkest) to
+5 (lightest), measured from each one's colour; the face (`blank`, `happy`,
+`smug`, `suspicious`, `worried`, `surprised`, `grumpy`, `angry`, `scared`,
+`sad`, `crying`); and which way it looks (`front`, `left`, `right`), e.g.
+`pea-4-suspicious-right`, `sprout-1-blank` (a second of the same name ends
+`-2`). The sheet had far more looking right than left, so every one looking
+sideways also has a mirrored copy: as many look each way. The names, in
+the sheet's order, are in `art/greed/peas-sprouts.names` and the mirrored
+copies in `art/greed/peas-sprouts.flips`.
+
+Each pea and sprout on a plate gets its shade and face from the board's
+seed (the same every time that board is drawn), by the level:
+
+* Shades: peas light and mid (3-4) and sprouts dark (1-2) at first, the
+  range widening to every shade by level 50, so darker peas and lighter
+  sprouts come in.
+* Faces: about 1 in 20 has one at first (the rest are blank), rising to
+  half of them by level 50, to distract.
+* On a level with blasts (TorPEAdo) every sprout is scared or upset.
+* Blanks come in only some shades; a blank takes the nearest shade there is.
+
+These are set on the icon in `icons.js` (`shades`, `faces`, `rampBy`,
+`moods`). A legend or demo shows a blank of a middle shade.
+
+The result cards have a character in the corner: a happy pea for a cleared
+level with 4 or 5 stars (or a perfect one) and for a good game, a sad sprout
+for a level cleared with 1 or 2 stars, and a crying one for a lost level or
+a poor game (`mascotFor` in `icons.js`, the tally's `mascot`).
 
 A big tile is drawn as one character lying across its cells (standing up
 when the tile is upright), as big as fits, with one of its faces picked

@@ -31,6 +31,8 @@ function tileIcon(tile, size = 26) {
   const hh = Math.min(tile.w || 1, tile.h || 1);
   return s('svg', { viewBox: `${-w / 2} ${-hh / 2} ${w} ${hh}`, width: Math.round((size * w) / hh), height: size, class: 'pz-ed-icon' }, iconFor(tile, { w, h: hh }));
 }
+// The faces a level's sprouts wear: scared on a TorPEAdo one.
+const moodOf = (pz, spec) => ((pz.variants || []).find((v) => v.id === spec.variant)?.blasts ? 'scared' : '');
 const ROTATIONS = { 0: 'Straight', 45: 'Diagonal (45°)', 90: 'On its side (90°)' };
 
 // ================================================================ editor
@@ -371,7 +373,7 @@ export async function renderPuzzleEditor(root, ctx) {
     // (The puzzle as the variant plays it: CarROTation's tile values.)
     const vp = variantPuzzle(pz, spec);
     const board = createBoard(vp, spec, levelSeed(preview.seed, preview.level));
-    const view = boardView(board, vp, { className: 'pz-ed-board' });
+    const view = boardView(board, vp, { className: 'pz-ed-board', mood: moodOf(pz, spec) });
     const lv = solveLevel(vp, board, spec);
     const b = lv.best;
     if (lv.kind === 'path') { view.ends(lv.ends.start, lv.ends.end, { open: true }); if (preview.best) view.route(b.route); }
@@ -546,7 +548,7 @@ export async function renderPuzzleTests(root, ctx) {
       const slides = l.kind === 'slip' ? (l.passed ? (l.rects || []).slice(0, -1) : l.rects || []) : [];
       const slid = slides.length > 0;
       for (const r of slides) board = slipped(board, r).board;
-      const view = boardView(board, vp, { className: 'pz-replay-board' });
+      const view = boardView(board, vp, { className: 'pz-replay-board', mood: moodOf(pz, spec) });
       if (l.ends) view.ends(l.ends.start, l.ends.end, { open: true });
       if (l.bestRoute) view.route(l.bestRoute, 'pz-best-route');
       if (l.route?.length) view.path(l.route, l.passed ? 'locked' : 'failed');

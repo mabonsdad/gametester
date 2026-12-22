@@ -46,11 +46,31 @@ export function shade(hex, dh = 0, dl = 0) {
 }
 
 // ---------------------------------------------------------------- icons
+// Painted characters named veg-shade-face[-looking][-n] in static/img/greed/.
+const sprites = (veg, list) => list.map((n) => {
+  const [shade, face, look] = n.split('-');
+  return { src: `img/greed/${veg}-${n}.webp`, shade: Number(shade), face, look: /^(left|right|front)$/.test(look || '') ? look : '' };
+});
+
 const highlight = (r) => s('ellipse', { cx: -0.32 * r, cy: -0.36 * r, rx: 0.3 * r, ry: 0.2 * r, fill: '#fff', opacity: 0.5, transform: `rotate(-30 ${-0.32 * r} ${-0.36 * r})` });
 
 export const ICONS = {
   pea: {
     label: 'Pea',
+    art: {
+      round: true,
+      // veg-shade-face[-looking][-n]: shade 1 (darkest) to 5 (lightest).
+      sprites: sprites('pea', [
+        '1-blank', '1-smug-left', '1-smug-right', '2-blank', '2-grumpy-front', '2-surprised-front', '2-worried-left',
+        '2-worried-right', '3-blank', '3-crying-front', '3-sad-front', '3-scared-front', '3-worried-front',
+        '4-angry-front', '4-blank-2', '4-blank', '4-happy-front', '4-smug-left', '4-smug-right', '4-suspicious-left',
+        '4-suspicious-right', '4-worried-left', '4-worried-right', '5-happy-front', '5-suspicious-left',
+        '5-suspicious-right', '5-worried-front',
+      ]),
+      // Light and mid peas to start with, every shade by level 50; a face on
+      // 1 in 20 to start with, on half of them by then.
+      shades: [[3, 4], [1, 5]], faces: [0.05, 0.5], rampBy: 50,
+    },
     draw: (c, r) => [
       s('circle', { r, fill: c.base, stroke: c.dark, 'stroke-width': r * 0.1 }),
       s('circle', { r: r * 0.55, cx: r * 0.18, cy: r * 0.2, fill: c.dark, opacity: 0.16 }),
@@ -59,6 +79,21 @@ export const ICONS = {
   },
   sprout: {
     label: 'Brussels sprout',
+    art: {
+      round: true,
+      sprites: sprites('sprout', [
+        '1-angry-front', '1-blank', '2-crying-front', '2-sad-front', '2-smug-left', '2-smug-right',
+        '2-suspicious-left', '2-suspicious-right', '3-angry-front', '3-blank', '3-happy-front', '3-sad-front',
+        '3-scared-front', '3-smug-left', '3-smug-right', '3-surprised-front', '3-suspicious-left-2',
+        '3-suspicious-left', '3-suspicious-right-2', '3-suspicious-right', '3-worried-front', '4-grumpy-front',
+        '4-smug-left-2', '4-smug-left', '4-smug-right-2', '4-smug-right', '4-suspicious-left', '4-suspicious-right',
+        '5-blank',
+      ]),
+      // Dark sprouts to start with, lighter ones coming in by level 50.
+      // About to be blown up (TorPEAdo): scared or upset, every one.
+      shades: [[1, 2], [1, 5]], faces: [0.05, 0.5], rampBy: 50,
+      moods: { scared: ['scared', 'worried', 'sad', 'crying'] },
+    },
     draw: (c, r) => [
       s('circle', { r, fill: c.base, stroke: c.darker, 'stroke-width': r * 0.08 }),
       // Overlapping leaves, darker at their edges.
@@ -144,8 +179,11 @@ export const ICONS = {
 // w x h: the cells it covers (a big tile); r defaults to the tile's size.
 // pick (0-1): which of an icon's painted characters (from the board's seed);
 // level: the level, for easy and hard art.
-export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1, pick = 0, level = 0 } = {}) {
+// rng: random numbers for a round painted one (a pea's shade and face); mood:
+// a face for it to wear ('scared').
+export function iconFor(tile, { r, hue = 0, light = 0, w = 1, h = 1, scale = 1, pick = 0, level = 0, rng = null, mood = '' } = {}) {
   const icon = ICONS[tile.icon] || ICONS.dot;
+  if (icon.art?.round) return roundArt(tile, icon.art, { r, w, h, scale, rng, level, mood });
   if (icon.art) return artIcon(tile, icon.art, { light, w, h, scale, pick, level });
   const rr = r ?? (tile.size / 2) * Math.min(w, h) * scale;
   const box = { hl: Math.max(rr, (Math.max(w, h) / 2 - 0.1) * Math.min(1, scale)) };
@@ -185,10 +223,55 @@ function artIcon(tile, art, { light, w, h, scale, pick, level }) {
   return s('g', { class: `pz-icon pz-icon-${tile.icon} pz-icon-art` }, h > w ? s('g', { transform: 'rotate(90)' }, img) : img);
 }
 
+// A round painted character (a pea, a sprout): its shade from a range that
+// widens with the level, mostly blank early on and more often with a face
+// later; a mood picks from its faces only. -> the sprite
+export function spriteFor(art, rng, level = 0, mood = '') {
+  const k = Math.max(0, Math.min(1, (level - 1) / Math.max(1, (art.rampBy || 50) - 1)));
+  const [[e0, e1], [l0, l1]] = art.shades || [[1, 5], [1, 5]];
+  const lo = e0 + (l0 - e0) * k;
+  const hi = e1 + (l1 - e1) * k;
+  const want = lo + rng() * (hi - lo);
+  const faces = art.faces || [0, 0];
+  const face = rng() < faces[0] + (faces[1] - faces[0]) * k;
+  const moodFaces = art.moods?.[mood];
+  let pool = moodFaces ? art.sprites.filter((x) => moodFaces.includes(x.face)) : art.sprites.filter((x) => (x.face === 'blank') !== face);
+  if (!pool.length) pool = art.sprites;
+  // (The nearest shade there is: blanks come in only some shades.)
+  const gap = Math.min(...pool.map((x) => Math.abs(x.shade - want)));
+  const near = pool.filter((x) => Math.abs(x.shade - want) <= gap + 0.01);
+  return near[Math.floor(rng() * near.length)];
+}
+
+function roundArt(tile, art, { r, w, h, scale, rng, level, mood }) {
+  const rr = r ?? (tile.size / 2) * Math.min(w, h) * scale;
+  // (The art's outline sits on its edge, so a little bigger than a drawn one.)
+  const d = rr * 2 * 1.1;
+  // (Without random numbers, as in a legend: a blank one of a middle shade.)
+  const fixed = [0.5, 0.999, 0];
+  const sp = spriteFor(art, rng || (() => fixed.shift() ?? 0), level, mood);
+  return s('g', { class: `pz-icon pz-icon-${tile.icon} pz-icon-art` },
+    s('image', { href: sp.src, x: -d / 2, y: -d / 2, width: d, height: d, preserveAspectRatio: 'xMidYMid meet' }));
+}
+
+// A character to give a result: a happy pea when it went well, a sad (or
+// crying) sprout when it didn't. From the puzzle's own tiles' art, if any.
+// mood: 'happy' | 'sad' | 'crying' -> an image path, or ''
+export function mascotFor(puzzle, mood) {
+  if (!mood) return '';
+  const role = mood === 'happy' ? 'target' : 'forbidden';
+  const tile = puzzle.tiles.find((t) => t.id === puzzle.fill && t.role === role) || puzzle.tiles.find((t) => t.role === role && (t.w || 1) * (t.h || 1) === 1);
+  const art = ICONS[tile?.icon]?.art;
+  if (!art?.sprites) return '';
+  const pick = art.sprites.filter((x) => x.face === mood).sort((a, b) => (mood === 'happy' ? b.shade - a.shade : a.shade - b.shade));
+  return (pick[0] || art.sprites.find((x) => x.face === 'sad'))?.src || '';
+}
+
 // Fetch every painted character ahead of play, so none pops in late.
 export function preloadArt() {
   if (typeof Image === 'undefined') return;
   for (const icon of Object.values(ICONS)) {
-    for (const src of [...(icon.art?.easy || []), ...(icon.art?.hard || [])]) { const im = new Image(); im.src = src; }
+    const a = icon.art || {};
+    for (const src of [...(a.easy || []), ...(a.hard || []), ...(a.sprites || []).map((x) => x.src)]) { const im = new Image(); im.src = src; }
   }
 }

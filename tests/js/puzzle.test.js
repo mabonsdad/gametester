@@ -1347,3 +1347,34 @@ test('painted courgettes: yellow early, green creeping in from level 20, all gre
   for (const n of [4, 80]) assert.equal(new Set(picks.map((p) => artFor(art, p, n))).size, 3);
   assert.equal(new Set(picks.map((p) => artFor(ICONS.carrot.art, p, 50))).size, 3);
 });
+
+test('painted peas and sprouts: shades widen and faces grow with the level; scared sprouts; mascots', async () => {
+  const { ICONS, spriteFor, mascotFor } = await import('../../static/js/puzzle/icons.js');
+  const pea = ICONS.pea.art;
+  const sprout = ICONS.sprout.art;
+  const draw = (art, level, mood = '', n = 2000) => {
+    const rng = makeRng(seedFrom('sprites', level, mood));
+    return Array.from({ length: n }, () => spriteFor(art, rng, level, mood));
+  };
+  const share = (list, f) => list.filter(f).length / list.length;
+  // Early: mostly blank, light and mid peas, dark sprouts.
+  const p1 = draw(pea, 1);
+  assert.ok(share(p1, (x) => x.face === 'blank') > 0.9);
+  assert.ok(p1.every((x) => x.face !== 'blank' || [3, 4].includes(x.shade)), 'light and mid blank peas');
+  assert.ok(draw(sprout, 1).every((x) => x.shade <= 3));
+  // Later: faces on about half, darker peas and lighter sprouts.
+  const p60 = draw(pea, 60);
+  assert.ok(Math.abs(share(p60, (x) => x.face !== 'blank') - 0.5) < 0.05);
+  assert.ok(p60.some((x) => x.shade === 1) && draw(sprout, 60).some((x) => x.shade >= 4));
+  // Left and right in balance.
+  const looks = pea.sprites.concat(sprout.sprites);
+  assert.equal(looks.filter((x) => x.look === 'left').length, looks.filter((x) => x.look === 'right').length);
+  // TorPEAdo: every sprout scared or upset.
+  assert.ok(draw(sprout, 5, 'scared').every((x) => ['scared', 'worried', 'sad', 'crying'].includes(x.face)));
+  // Results: a happy pea, a sad or crying sprout, nothing in between.
+  const G = normalizePuzzle(greedProject().puzzle);
+  assert.match(mascotFor(G, 'happy'), /pea-\d-happy/);
+  assert.match(mascotFor(G, 'crying'), /sprout-\d-crying/);
+  assert.match(mascotFor(G, 'sad'), /sprout-\d-sad/);
+  assert.equal(mascotFor(G, ''), '');
+});
