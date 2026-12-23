@@ -45,6 +45,12 @@ export function showTour({ label = t('How to play'), pages, finish = t('Done'), 
   const next = h('button', { class: 'btn primary', onclick: () => (i === pages.length - 1 ? close('done') : go(i + 1)) });
   const skip = h('button', { class: 'pv-tour-skip', title: t('Close (Esc)'), onclick: () => close('skip') }, `${t('Skip')} ✕`);
   const page = h('div', { class: 'pv-tour-page' }, art, text);
+  // When the words do not all fit (phones), a cue at the bottom says there is
+  // more to read, until it is scrolled to the end; tapping it scrolls down.
+  const more = h('button', { type: 'button', class: 'pv-tour-more', onclick: () => text.scrollBy({ top: text.clientHeight * 0.7, behavior: 'smooth' }) }, `▾ ${t('More below')}`);
+  const moreBelow = () => more.classList.toggle('on', text.scrollHeight - text.scrollTop - text.clientHeight > 12);
+  text.addEventListener('scroll', moreBelow, { passive: true });
+  window.addEventListener('resize', moreBelow);
   const box = h('div', { class: 'pv-tour-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': label },
     h('header', { class: 'pv-tour-head' }, h('span', { class: 'pv-tour-label' }, label), step, skip),
     page,
@@ -69,8 +75,9 @@ export function showTour({ label = t('How to play'), pages, finish = t('Done'), 
       art.replaceChildren(p.art || '');
       p.art?.onShow?.(); // e.g. the carousel deals in again
     }
-    text.replaceChildren(h('h2', {}, p.title), h('div', { class: 'pv-tour-words' }, p.text));
+    text.replaceChildren(h('h2', {}, p.title), h('div', { class: 'pv-tour-words' }, p.text), more);
     text.scrollTop = 0;
+    requestAnimationFrame(moreBelow);
     step.textContent = `${i + 1} / ${pages.length}`;
     dots.replaceChildren(...pages.map((x, k) => h('button', {
       class: `pv-tour-dot ${k === i ? 'on' : ''}`, role: 'tab', 'aria-selected': String(k === i), 'aria-label': x.title, title: x.title, onclick: () => go(k),
@@ -85,6 +92,7 @@ export function showTour({ label = t('How to play'), pages, finish = t('Done'), 
   function close(how) {
     stopScene?.();
     overlay.remove();
+    window.removeEventListener('resize', moreBelow);
     document.removeEventListener('keydown', onKey, true);
     tele('tourClosed', { how, page: i + 1, of: pages.length });
     onClose(how);
@@ -272,7 +280,9 @@ function runScene(host, make, speed = 1) {
 // The pages for a set-collection game. opts.highScores: the link keeps a
 // high score table. opts.inGame: opened during a game (words for the table
 // rather than the next screen).
-export function setsTourPages(project, { highScores = false, inGame = false } = {}) {
+// brief: the first-time tour, without what the game explains as it comes up
+// (how the face-up cards start, the hand limit: see the tips in player.js).
+export function setsTourPages(project, { highScores = false, inGame = false, brief = false } = {}) {
   const S = setsCfg(project);
   const th = themeOf(project);
   const r = project.rules || {};
@@ -533,7 +543,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   // (Numbers in words in English; as figures in other languages.)
   const say0 = (k) => (locale() === 'en' ? words[k] || String(k) : String(k));
   const upper = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
-  if (S.marketRamp && S.marketZone) {
+  if (S.marketRamp && S.marketZone && !brief) {
     const deal = variety(12).concat(variety(12).reverse());
     // Who takes what: [slot, ...]. The second player takes a face-down card
     // blind, so its gap is filled face down.
@@ -681,6 +691,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
       },
       text: [
         P(...M('On their turn players will play cards in front of them, on your left in *{day}* or on your right in *{night}* to build sets.', { day: zs(day), night: zs(night) })),
+        P(...M('*Any card can go in either {day} or {night}.*', { day: short(day), night: short(night) })),
         P(...M('Cards in the *{day}* (left) are face up and sets score a ×{m} bonus. Everyone can see what you are collecting, and a lone card (a card not in a set) can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set.', { day: zs(day), m: mult(day) })),
         P(...(mult(night) === 1 ? M('Cards in the *{night}* (right) are face down, and sets and lone cards are secret and safe: nobody can steal them, but no bonus.', { night: zs(night) })
           : M('Cards in the *{night}* (right) are face down, and sets and lone cards are secret and safe: nobody can steal them, but they score only ×{m}.', { night: zs(night), m: mult(night) }))),
@@ -874,7 +885,7 @@ export function setsTourPages(project, { highScores = false, inGame = false } = 
   });
 
   // 5. Hand limit and discards, on the same table as the draw piles.
-  if (limit) {
+  if (limit && !brief) {
     const md = S.marketDiscard && S.marketDiscard !== 'off' ? S.marketDiscard : null;
     const handIds = variety(limit + 2);
     const onTable = variety(12).slice(5, 5 + showCount);

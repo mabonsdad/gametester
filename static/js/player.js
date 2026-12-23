@@ -24,6 +24,7 @@ import { scoreEntries } from './highscores.js';
 import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
+import { closeTips, setTipsOn, showTips, spotlightOpen, tipsOn } from './tips.js';
 import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
 import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
@@ -1601,26 +1602,43 @@ const takeLater = (o) => (o.kind === 'take' && placeLater(o.action)
 
 // ---------------------------------------------------------------- arrows to where a card can go
 // From a card (a tapped face-up card, the next card to place, a card being
-// dragged) a short trunk runs out to a brief note, and splits there into an
-// arrow to each place the card can go, each named at its end. None of it
-// takes the pointer, and the note keeps clear of the card so it can still be
-// pressed and dragged.
+// dragged, your hand when you must discard) a short trunk runs out to a brief
+// note, and splits there into an arrow to each place the card can go, each
+// named at its end. An arrow that needs care (a card that would take your hand
+// over its limit) is amber, with a note of its own. None of it takes the
+// pointer, and the note keeps clear of the card so it can still be dragged.
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const clearArrows = () => document.getElementById('pv-arrows')?.remove();
+function clearArrows() {
+  document.getElementById('pv-arrows')?.remove();
+  for (const el of document.querySelectorAll('.pv-warn')) el.classList.remove('pv-warn');
+}
 // What an arrow points at: the zone (or the hand) rather than a set or a card in it.
 const arrowAnchor = (el) => el.closest?.('.pv-my-zone, .pv-opp-zone, .pv-hand') || el;
 // The name at an arrow's end: your Hand, Day or Night (other players' zones
 // have their names on them; phones leave the names off, for room).
 function arrowLabel(el) {
   const z = st.zones[el.dataset.zone || el.closest?.('[data-zone]')?.dataset.zone];
-  if (!z || (z.owner && z.owner !== HUMAN) || window.innerWidth < 700) return '';
+  if (!z || z.owner !== HUMAN || window.innerWidth < 700) return '';
   return z.defId === 'hand' ? t('Hand') : dayWord(game, z.defId);
 }
-// Drop targets ({ el }) as one arrow per zone.
+// Drop targets ({ el, option }) as one arrow per zone. Only where it makes
+// sense: a card put into another player's zone gets an arrow only when it
+// completes a set there and takes it (it can still be dropped there).
 function arrowItems(targets) {
   const seen = new Map();
-  for (const tg of targets) if (tg.el && !seen.has(arrowAnchor(tg.el))) seen.set(arrowAnchor(tg.el), { el: arrowAnchor(tg.el) });
-  return [...seen.values()].map((x) => ({ ...x, label: arrowLabel(x.el) }));
+  for (const tg of targets) {
+    if (!tg.el || (tg.option?.kind === 'give' && !tg.option.taking?.length)) continue;
+    const el = arrowAnchor(tg.el);
+    const had = seen.get(el);
+    const warn = overLimit(tg.option);
+    if (!had) seen.set(el, { el, warn });
+    else if (!warn) had.warn = false; // another way in that is fine
+  }
+  return [...seen.values()].map((x) => ({
+    ...x,
+    label: x.warn ? '' : arrowLabel(x.el),
+    pill: x.warn ? t('{n} cards in hand: discard down to {limit} at the end of your turn', { n: st.zones[`${HUMAN}.hand`].cards.length + 1, limit: setsCfg(game).handLimit }) : '',
+  }));
 }
 // The note where the arrows split.
 function arrowNote(u, from, items) {
@@ -1630,17 +1648,19 @@ function arrowNote(u, from, items) {
     return n ? tn(n, 'The card under it comes too', 'The {n} cards under it come too') : t('Take it');
   }
   if (legalMoves(game, st, HUMAN)?.discarding) return t('Discard it onto a face-up card');
-  return items.some((x) => x.el.classList.contains('pv-opp-zone')) ? t('Play it, or complete a set') : t('Play it');
+  return items.some((x) => x.el.classList.contains('pv-opp-zone')) ? t('Play it, or steal a set') : t('Play it');
 }
 // Draws the arrows (and returns each one's path by the element it points at).
-function drawArrows(from, items, note) {
+// tone: 'stop' for a note that must be acted on (too many cards).
+function drawArrows(from, items, note, { tone = '' } = {}) {
   clearArrows();
   if (!from?.isConnected || !items.length || items.length > 6) return null;
   const sx = window.scrollX; const sy = window.scrollY;
-  const layer = h('div', { id: 'pv-arrows', class: 'pv-arrows', 'aria-hidden': 'true' });
+  const layer = h('div', { id: 'pv-arrows', class: `pv-arrows ${tone ? `tone-${tone}` : ''}`, 'aria-hidden': 'true' });
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('width', document.documentElement.scrollWidth); svg.setAttribute('height', document.documentElement.scrollHeight);
-  svg.innerHTML = '<defs><marker id="pv-arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f2c14e"/></marker></defs>';
+  const head = (id, fill) => `<marker id="${id}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${fill}"/></marker>`;
+  svg.innerHTML = `<defs>${head('pv-arrowhead', '#f2c14e')}${head('pv-arrowhead-warn', '#ffa53d')}${head('pv-arrowhead-stop', '#ff6a55')}</defs>`;
   const noteEl = note ? h('div', { class: 'pv-arrow-note' }, note) : null;
   layer.append(svg, ...(noteEl ? [noteEl] : []));
   document.body.append(layer);
@@ -1656,7 +1676,9 @@ function drawArrows(from, items, note) {
   const s = Math.abs(uy) * a.width >= Math.abs(ux) * a.height ? [cx, uy > 0 ? a.bottom + 4 : a.top - 4] : [ux > 0 ? a.right + 4 : a.left - 4, cy];
   // The split: about a third of the way, and far enough that the note is clear of the card.
   const [nw, nh] = noteEl ? [noteEl.offsetWidth, noteEl.offsetHeight] : [10, 10];
-  const clear = (x, y) => x + nw / 2 + 6 < a.left || x - nw / 2 - 6 > a.right || y + nh / 2 + 6 < a.top || y - nh / 2 - 6 > a.bottom;
+  // (Clear of the card, and of whose turn it is.)
+  const keepOff = [a, app.querySelector('.pv-turnbar')?.getBoundingClientRect()].filter(Boolean);
+  const clear = (x, y) => keepOff.every((b) => x + nw / 2 + 6 < b.left || x - nw / 2 - 6 > b.right || y + nh / 2 + 6 < b.top || y - nh / 2 - 6 > b.bottom);
   let d = Math.max(30, Math.min(len * 0.35, 140));
   let p = [s[0] + ux * d, s[1] + uy * d];
   for (let i = 0; i < 60 && !clear(...p); i++) { d += 6; p = [s[0] + ux * d, s[1] + uy * d]; }
@@ -1682,9 +1704,20 @@ function drawArrows(from, items, note) {
     }
     const s0 = [p[0] + dx * Math.min(e, dist - 12), p[1] + dy * Math.min(e, dist - 12)];
     const k = Math.min(60, (dist - e) / 3);
-    const el = path(`M${at(...s0)} Q${at(s0[0] + ux * k, s0[1] + uy * k)} ${at(tx, ty)}`, 'pv-arrow');
-    el.setAttribute('marker-end', 'url(#pv-arrowhead)');
+    const q = [s0[0] + ux * k, s0[1] + uy * k];
+    const kind = x.warn ? 'warn' : tone === 'stop' ? 'stop' : '';
+    const el = path(`M${at(...s0)} Q${at(...q)} ${at(tx, ty)}`, `pv-arrow ${kind}`);
+    el.setAttribute('marker-end', `url(#pv-arrowhead${kind ? `-${kind}` : ''})`);
     paths.set(x.el, el);
+    if (x.warn) x.el.classList.add('pv-warn');
+    if (x.pill) {
+      // Its own note, partway along the arrow (kept on the screen).
+      const pill = h('div', { class: 'pv-arrow-note warn' }, `⚠ ${x.pill}`);
+      layer.append(pill);
+      const f = 0.6; const bx = (1 - f) ** 2 * s0[0] + 2 * (1 - f) * f * q[0] + f * f * tx; const by = (1 - f) ** 2 * s0[1] + 2 * (1 - f) * f * q[1] + f * f * ty;
+      const pw = pill.offsetWidth; const ph = pill.offsetHeight;
+      pill.style.transform = `translate(${Math.round(Math.max(8, Math.min(window.innerWidth - pw - 8, bx - pw / 2)) + sx)}px, ${Math.round(Math.max(8, Math.min(window.innerHeight - ph - 8, by - ph / 2)) + sy)}px)`;
+    }
     if (!x.label) return;
     // The name just short of the arrowhead, to the side the arrow came from.
     const label = document.createElementNS(SVG_NS, 'text');
@@ -1700,17 +1733,96 @@ function drawArrows(from, items, note) {
   else path(`M${at(...p)} l0.1,0`, 'pv-arrow-dot');
   return paths;
 }
-// Arrows that stay up between redraws: from a tapped face-up card, or from
-// the next card to place (the one edged in green) after taking a covered card.
+// ---------------------------------------------------------------- tips
+// What a new player needs to know, each when it first matters (tips.js: the
+// first time play pauses on it, then light reminders). Most important first.
+function gameTips() {
+  if (!st || !isSets(game) || !myTurn() || drag) return [];
+  const lm = legalMoves(game, st, HUMAN);
+  if (!lm?.options) return [];
+  const S = setsCfg(game);
+  const zm = (id) => Number(S.zones.find((z) => z.zone === id)?.multiplier) || 1;
+  const day = S.giveZone;
+  const night = (S.zones.find((z) => z.zone !== day && (z.secret || zoneDef(game, z.zone)?.faceUp === false)) || S.zones.find((z) => z.zone !== day))?.zone;
+  const names = { day: dayWord(game, day), night: dayWord(game, night), dm: zm(day), nm: zm(night) };
+  const hand = st.zones[`${HUMAN}.hand`]?.cards || [];
+  const limit = Number(lm.handLimit) || 0;
+  const market = st.zones[S.marketZone]?.cards || [];
+  const tips = [];
+  if (lm.discarding) {
+    const n = hand.length - limit;
+    tips.push({ id: 'discard', at: '.pv-me .pv-hand', remind: false, title: t('Too many cards'),
+      text: coverDiscard(lm) ? tn(n, 'You may keep {limit} cards. Put {n} card from your hand on top of one of the face-up cards: drag it there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile.', 'You may keep {limit} cards. Put {n} cards from your hand on top of the face-up cards: drag each one there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile.', { limit })
+        : tn(n, 'You may keep {limit} cards: discard {n}.', 'You may keep {limit} cards: discard {n}.', { limit }) });
+    return tips;
+  }
+  if (lm.placing || lm.retiring) return tips;
+  const first = lm.actionsLeft === lm.actionsPerTurn;
+  if (first) tips.push({ id: 'turn', at: '.pv-turnbar', title: tn(lm.actionsPerTurn, 'Your turn: {n} action', 'Your turn: {n} actions'),
+    text: t('For each action, take a card into your hand or your {night}, or play a card from your hand into your {day} or {night}. Your turn ends after your last action.', names),
+    short: tn(lm.actionsPerTurn, '{n} action: take a card, or play one', '{n} actions: take a card, or play one') });
+  const steal = lm.options.find((o) => o.kind === 'give' && o.taking?.length);
+  if (steal) tips.push({ id: 'steal', at: `.pv-opp-zone[data-zone="${steal.to}"]`, title: t('You can steal a set'),
+    text: t("Your {card} completes {set} with {who}'s lone cards. Drag it into their {day} (or tap it, then tap their {day}) and the whole set is yours.", { ...names, card: cname(steal.card), set: steal.combo || '', who: player(st, steal.victim)?.name }),
+    short: t('You can steal: your {card} completes a set for {who}', { card: cname(steal.card), who: player(st, steal.victim)?.name }) });
+  if (market.some((u) => st.cards[u].faceUp === false)) tips.push({ id: 'facedown', at: `.pv-role-market`, title: t('Face-down cards'),
+    text: t('Some of the cards to take are face down. Take one you can see, or take a face-down card blind: it might be just what you need.'),
+    short: t('A face-down card can be taken blind') });
+  const pile = S.marketDiscard === 'all' && market.find((u) => underOf(u).length);
+  if (pile) tips.push({ id: 'pile', at: `.pv-role-market [data-card="${pile}"]`, title: t('A covered card'),
+    text: t('Cards have been put on top of this one. Take the top card and you take the whole pile, for one action: each card into your hand or your {night}.', names),
+    short: t('Take the top card and you get the whole pile') });
+  if (limit && hand.length >= limit && lm.actionsLeft && lm.options.some((o) => overLimit(o))) tips.push({ id: 'limit', at: '.pv-me .pv-hand', remind: false,
+    title: tn(limit, 'Hand limit: {n} card', 'Hand limit: {n} cards'),
+    text: t('You may hold {n} cards at the end of your turn. You can still take more, but then you must put the extras on top of the face-up cards, where the other players can take them.', { n: limit }) });
+  const both = hand.find((u) => [day, night].every((z) => lm.options.some((o) => o.kind === 'play' && o.card === u && o.to === `${HUMAN}.${z}`)));
+  if (both && (!first || sel)) tips.push({ id: 'anycard', at: '.pv-me .pv-my-zone', title: t('Any card can go in {day} or {night}', names),
+    text: t('{day} sets are face up and score ×{dm}, but a lone card there can be stolen. {night} sets are face down: secret and safe, but only ×{nm}. Drag a card from your hand into either one (or tap it, then tap where it goes).', names),
+    short: t('Any card can go in {day} or {night}', names) });
+  if (app.querySelector('.pv-me .pv-tg.loose.risk')) tips.push({ id: 'lone', at: '.pv-me .pv-tg.loose.risk', title: t('Lone cards can be stolen'),
+    text: t('A card in your {day} that is not in a set yet can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set. Finish sets within one turn, or keep cards in your hand or {night}.', names),
+    short: t('Lone cards in your {day} can be stolen', names) });
+  if (lm.canStack && app.querySelector('.pv-me .pv-stack-btn')) tips.push({ id: 'stack', at: '.pv-me .pv-stack-btn', title: t('Lock a set'),
+    text: t('Tap 🔒 Stack to lock a finished set: it is safe, and always scores as that set. It is free: it does not use an action.'),
+    short: t('Tap 🔒 Stack to lock a set (free)') });
+  return tips;
+}
+let tipTimer = 0;
+function checkTips() {
+  clearTimeout(tipTimer);
+  // (After the table settles, and never over a dialog or the tour.)
+  tipTimer = setTimeout(() => {
+    if (!st || drag || document.querySelector('.modal-overlay, .pv-tour')) return;
+    showTips(gameTips(), `${st.turn?.number}.${st.turn?.active}`, {
+      onShow: (tip, how) => tele('tip', { id: tip.id, how }),
+      onOff: () => { tele('tipsOff', { from: 'tip' }); toast(t('Tips are off. Turn them back on in the menu.'), 'info', 4000); },
+    });
+  }, 450);
+}
+document.addEventListener('pv-tip-closed', () => checkTips());
+
+// Arrows that stay up between redraws: from a tapped face-up card, from the
+// next card to place (the one edged in green) after taking a covered card, and
+// from your hand (or the card picked from it) to the face-up cards when you
+// have too many cards at the end of your turn.
 function drawTakeArrows() {
   if (drag) return;
   clearArrows();
   if (!st || !myTurn()) return;
+  const lm = legalMoves(game, st, HUMAN);
+  if (coverDiscard(lm)) {
+    const from = sel ? app.querySelector(`.pv-hand [data-card="${sel}"]`) : app.querySelector('.pv-me .pv-hand');
+    const onto = [...new Set(lm.options.filter((o) => o.kind === 'discard' && o.onto && (!sel || o.card === sel)).map((o) => o.onto))];
+    const items = onto.map((u) => ({ el: app.querySelector(`.pv-role-market [data-card="${u}"]`) })).filter((x) => x.el);
+    const extra = st.zones[`${HUMAN}.hand`].cards.length - (Number(lm.handLimit) || 0);
+    drawArrows(from, items, sel ? t('Put it on top of a face-up card') : tn(extra, 'Too many cards: put {n} on top of a face-up card', 'Too many cards: put {n} on top of the face-up cards'), { tone: 'stop' });
+    return;
+  }
   const P = placing();
   const u = selMarket || (P?.pid === HUMAN && P.cards[0]);
   if (!u) return;
   const from = app.querySelector(`.pv-role-market [data-card="${u}"]`);
-  const items = arrowItems(takeOptions(u).map((o) => ({ el: app.querySelector(`[data-zone="${o.to}"]`) })));
+  const items = arrowItems(takeOptions(u).map((o) => ({ el: app.querySelector(`[data-zone="${o.to}"]`), option: o })));
   drawArrows(from, items, arrowNote(u, P?.cards.includes(u) ? 'place' : 'market', items));
 }
 window.addEventListener('resize', () => drawTakeArrows());
@@ -1761,6 +1873,7 @@ function render() {
   keepPeek();
   placeCoach();
   drawTakeArrows();
+  checkTips();
 }
 
 // ---------------------------------------------------------------- fitting the sets to the screen
@@ -1906,6 +2019,7 @@ function burgerMenu() {
       h('button', { class: `btn ${feedOpen ? 'primary' : ''}`, onclick: close(() => { feedOpen = !feedOpen; try { localStorage.setItem(FEED_KEY, feedOpen ? '1' : '0'); } catch { /* ignore */ } }) },
         `📖 ${t(theme.feedTitle)}`, unread > 0 ? h('span', { class: 'pv-unread inline' }, unread > 9 ? '9+' : String(unread)) : null),
       h('button', { class: 'btn', onclick: close(openRules) }, `? ${t('Rules')}`),
+      isSets(game) ? h('button', { class: `btn ${tipsOn() ? 'primary' : ''}`, 'aria-pressed': String(tipsOn()), title: t('Explanations as you play: the first time something comes up, then short reminders'), onclick: close(() => { setTipsOn(!tipsOn()); tele('tipsOff', { on: tipsOn(), from: 'menu' }); }) }, `💡 ${tipsOn() ? t('Tips: on') : t('Tips: off')}`) : null,
       isSets(game) ? h('button', { class: 'btn', onclick: close(toggleSetLayout), title: t('How your sets are laid out on the table') }, setLayout() === 'vertical' ? `↔ ${t('Lay sets side by side')}` : `↕ ${t('Stack sets in piles')}`) : null,
       room ? h('button', { class: 'btn', onclick: close(() => leaveRoom()) }, `🚪 ${t('Leave the online game')}`) : [
         h('button', { class: 'btn', onclick: close(() => { tele('restart'); save(true); start(); }) }, `↻ ${t('Restart with the same options')}`),
@@ -2347,6 +2461,7 @@ function stealButtons(p) {
   }, `🗡 ${o.combo ? t('Take their {set} with', { set: t(o.combo) }) : t('Take their set with')} `, h('span', { class: 'pv-steal-cards' }, o.cards.map(chipCard)), ` +${o.gain}${o.cards.length > 1 ? ` · ${tn(o.cards.length, '{n} action', '{n} actions')}` : ''}`)));
 }
 
+const oppOpen = new Set(); // other players' zones unfolded on a phone (see oppSets)
 function oppSets(p) {
   const opts = selOptions().filter((o) => o.kind === 'give' && o.victim === p.id);
   return h('div', { class: 'pv-opp-sets' }, setsCfg(game).zones.filter((z) => st.zones[`${p.id}.${z.zone}`]).map((z) => {
@@ -2357,10 +2472,18 @@ function oppSets(p) {
       return h('div', { class: `pv-opp-zone pv-zone-def-${z.zone}` }, h('span', { class: 'pv-zone-label' }, tn(n, '{zone}: {n} card face down', '{zone}: {n} cards face down', { zone: name })));
     }
     const o = opts.find((x) => x.to === zid);
+    // Phones: their finished sets fold away (tap to see them), so there is
+    // room; lone cards, the ones that can be stolen, always show.
+    const nSets = zoneTricks(game, st, zid).tricks.length;
+    const folded = nSets && !oppOpen.has(zid) && !st.revealed;
+    const fold = nSets && !st.revealed ? h('button', {
+      class: 'pv-fold-btn', 'aria-expanded': String(!folded),
+      onclick: (e) => { e.stopPropagation(); if (oppOpen.has(zid)) oppOpen.delete(zid); else oppOpen.add(zid); render(); },
+    }, folded ? `${tn(nSets, '{n} set', '{n} sets')} ▸` : `${t('Hide')} ▴`) : null;
     return h('div', {
-      class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''}`, title: o ? optLabel(o) : '', dataset: { zone: zid },
+      class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''} ${folded ? 'pv-fold' : ''}`, title: o ? optLabel(o) : '', dataset: { zone: zid },
       onclick: o ? () => act(o.action) : null,
-    }, h('span', { class: 'pv-zone-label' }, h('b', {}, name), ` ×${Number(z.multiplier) || 1} · ${tn(zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1), '{n} pt', '{n} pts')}`,
+    }, h('span', { class: 'pv-zone-label' }, fold, h('b', {}, name), ` ×${Number(z.multiplier) || 1} · ${tn(zoneTricks(game, st, zid).total * (Number(z.multiplier) || 1), '{n} pt', '{n} pts')}`,
       o ? h('b', { class: 'pv-target-hint' }, ` ← ${optLabel(o)}`) : null), trickGroups(zid, { compact: true }));
   }));
 }
@@ -2605,7 +2728,7 @@ function myArea() {
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
-        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
+        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), coverDiscard(lm) ? null : discardHelp(cards.length - lm.handLimit, lm)) : null,
         actions.filter((b) => !b.classList.contains('pv-end-btn')).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !b.classList.contains('pv-end-btn'))) : null),
       handEl);
   }
@@ -2619,7 +2742,7 @@ function myArea() {
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, tn(st.zones[z].cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: zoneDef(game, st.zones[z].defId).name })))),
     sets ? mySets() : null,
     h('div', { class: 'pv-me-info' },
-      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
+      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), coverDiscard(lm) ? null : discardHelp(cards.length - lm.handLimit, lm)) : null,
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
@@ -3218,7 +3341,7 @@ function dragHint(u, from) {
 // A card taken into the hand would put it over the hand limit.
 function overLimit(o) {
   const limit = Number(setsCfg(game).handLimit) || 0;
-  return !!limit && o?.kind === 'take' && st.zones[o.to]?.defId === 'hand' && (st.zones[o.to].cards.length + 1) > limit;
+  return !!limit && ['take', 'place'].includes(o?.kind) && st.zones[o.to]?.defId === 'hand' && (st.zones[o.to].cards.length + 1) > limit;
 }
 const limitNote = () => ` - ${tn(st.zones[`${HUMAN}.hand`].cards.length + 1, 'your hand would have {n} card: at the end of your turn you must discard down to {limit}', 'your hand would have {n} cards: at the end of your turn you must discard down to {limit}', { limit: setsCfg(game).handLimit })}`;
 
@@ -3250,7 +3373,7 @@ function dragArrows() {
   if (!drag || drag.arrows || drag.from === 'day') return;
   clearTimeout(drag.arrowTimer);
   const items = arrowItems(drag.targets);
-  drag.arrows = drawArrows(drag.el, items, arrowNote(drag.u, drag.from, items));
+  drag.arrows = drawArrows(drag.el, items, arrowNote(drag.u, drag.from, items), { tone: coverDiscard(legalMoves(game, st, HUMAN)) ? 'stop' : '' });
 }
 
 // (Its size is measured only when its text changes, and it moves by transform,
@@ -3551,7 +3674,7 @@ const tourKeyNow = () => tourKey(base, shareInfo ? api.shareToken() : null);
 function openTour(project = game || base, from = 'menu') {
   const inGame = !!st && from === 'menu';
   const pages = isSets(project)
-    ? setsTourPages(project, { highScores: !!shareInfo, inGame })
+    ? setsTourPages(project, { highScores: !!shareInfo, inGame, brief: from === 'first' || from === 'join' })
     : [{ id: 'rules', title: t('How to play {game}', { game: project.name }), art: null, text: rulesContent(project, true) }];
   showTour({
     label: t('How to play {game}', { game: project.name }),
