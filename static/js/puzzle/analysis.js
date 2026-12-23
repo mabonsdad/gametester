@@ -2,14 +2,15 @@
 // how real players got on (from saved sessions).
 //
 // Level analysis solves many random boards of each level exactly (see
-// bestRect in board.js), so a designer can see the difficulty curve: how
+// bestRect and bestRects in board.js), so a designer can see the difficulty curve: how
 // much of the board the best possible selection takes, how many ways there
 // are to get it, and the "par" score for a player who finds it in a given
 // share of the time.
-import { bestRect, createBoard } from './board.js';
-import { levelSpec, timeLimitOf } from './model.js';
+import { createBoard } from './board.js';
+import { levelSpec, timeLimitOf, variantOf, variantPuzzle } from './model.js';
 import { seedFrom } from './rng.js';
 import { levelPoints, scoreVars } from './scoring.js';
+import { solveLevel, variantSpec } from './run.js';
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const quantile = (xs, q) => {
@@ -19,25 +20,36 @@ const quantile = (xs, q) => {
 };
 export const median = (xs) => quantile(xs, 0.5);
 
-export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt = 'analysis' } = {}) {
-  const spec = levelSpec(puzzle, n);
+export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt = 'analysis', variant = '', blastSeeds = 12 } = {}) {
+  let spec = levelSpec(puzzle, n);
   if (!spec) return null;
+  if (variant && puzzle.variants?.some((v) => v.id === variant)) spec = { ...spec, variant };
+  spec = variantSpec(puzzle, spec);
+  // (TorPEAdo solves a board once per forbidden tile: fewer boards.)
+  if (variantOf(puzzle, spec).blasts) seeds = Math.min(seeds, blastSeeds);
   const timeLimitMs = timeLimitOf(puzzle, spec);
   const bests = [];
   const pcts = [];
   const pars = [];
+  const targets = [];
   const ways = [];
   let live = 0;
+  let variantName = '';
   const counts = {};
   for (let i = 0; i < seeds; i++) {
-    const board = createBoard(puzzle, spec, seedFrom(salt, n, i));
-    const b = bestRect(board, puzzle);
+    // (CarROTation's tiles are worth other amounts.)
+    const vp = variantPuzzle(puzzle, spec);
+    const board = createBoard(vp, spec, seedFrom(salt, n, i));
+    const { best: b, target, variant } = solveLevel(vp, board, spec);
+    variantName = variant.name;
     live += board.live;
     for (const [k, v] of Object.entries(board.counts)) counts[k] = (counts[k] || 0) + v;
     bests.push(b.count);
-    ways.push(b.ways);
-    const vars = scoreVars({ board, puzzle, selected: b.count, best: b.count, timeLeftMs: timeLimitMs * timeFraction, timeLimitMs, level: n });
+    ways.push(b.ways ?? 1);
+    const vars = scoreVars({ board, puzzle: vp, selected: b.count, best: b.count, timeLeftMs: timeLimitMs * timeFraction, timeLimitMs, level: n });
     pcts.push(vars.gridPct);
+    // The level's target (a share of the best), as a % of the board.
+    targets.push(board.live ? (100 * target) / board.live : 0);
     pars.push(levelPoints(puzzle, vars).points);
   }
   const avg = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round((v / seeds) * 10) / 10]));
@@ -50,6 +62,9 @@ export function analyseLevel(puzzle, n, { seeds = 40, timeFraction = 0.5, salt =
     best: { mean: mean(bests), min: Math.min(...bests), max: Math.max(...bests) },
     bestPct: { mean: mean(pcts), p10: quantile(pcts, 0.1), min: Math.min(...pcts), max: Math.max(...pcts) },
     ways: median(ways),
+    variant: spec.variant || '',
+    variantName,
+    targetPct: mean(targets),
     par: Math.round(mean(pars)),
   };
 }

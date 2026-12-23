@@ -240,12 +240,15 @@ class ApiTests(unittest.TestCase):
         for _ in range(2):
             self.call("PUT", f"/api/play/{tok}/sessions/v_r1", session("v_r1", "ended", entry("v_r1", 100)), auth=False)
         self.call("PUT", f"/api/play/{tok}/sessions/v_r2", session("v_r2", "ended",
-                  entry("v_r2", 300, level=4, name="A very long name that goes on and on", reach={"250": 2000, "bad": 1, "500": "x"})), auth=False)
+                  entry("v_r2", 300, level=4, name="A very long name that goes on and on", reach={"250": 2000, "bad": 1, "500": "x"}, stars=4)), auth=False)
+        # (Stars outside 1-5 are dropped.)
+        self.call("PUT", f"/api/play/{tok}/sessions/v_r5", session("v_r5", "ended", entry("v_r5", 20, stars=9)), auth=False)
         # Not this run's id / not a number: ignored
         self.call("PUT", f"/api/play/{tok}/sessions/v_r3", session("v_r3", "ended", entry("v_r1", 999)), auth=False)
         self.call("PUT", f"/api/play/{tok}/sessions/v_r4", session("v_r4", "ended", entry("v_r4", "lots")), auth=False)
         got = scores(tok)
-        self.assertEqual([(e["id"], e["score"], e["level"]) for e in got], [("v_r2", 300, 4), ("v_r1", 100, 1)])
+        self.assertEqual([(e["id"], e["score"], e["level"]) for e in got], [("v_r2", 300, 4), ("v_r1", 100, 1), ("v_r5", 20, 1)])
+        self.assertEqual([e.get("stars") for e in got], [4, None, None])
         self.assertEqual(len(got[0]["name"]), 24)
         self.assertEqual(got[0]["reach"], {"250": 2000})
         # Puzzle runs stay off the card game table, and the test bench has its own

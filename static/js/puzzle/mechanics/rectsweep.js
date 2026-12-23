@@ -10,10 +10,30 @@
 // drag can stop part way into a big tile without taking it. A forbidden
 // piece loses the round only once it is taken like that.
 //
+// Several rectangles (options.rects, set per level by its rule variant, e.g.
+// StrategPEA: 3): each is fixed the same way (on lift, or at its biggest
+// when it shrinks) and the next press starts another. Squares inside more
+// than one count once. The level ends when the last one is fixed; time
+// running out before then loses it.
+//
+// Gravity (options.gravity, set by a rule variant, e.g. SlipPEAry): after
+// each rectangle but the last, its squares are cleared and the tiles above
+// slide down into the gap (the board changes; falls lists what moved, for
+// drawing). Each rectangle scores what it took, so the next one can take
+// the same squares again with new tiles in them.
+//
+// Exact (options.exact, set by a rule variant, e.g. ExactliPEA): the last
+// rectangle must take exactly that much, or the round is lost ('exact').
+//
+// Blasts (options.blasts, set by a rule variant, e.g. TorPEAdo: 1): while
+// any are left, pressing on a forbidden tile blows it up instead (a big one
+// whole), leaving a crater that is neither taken nor forbidden; the next
+// press on anything else starts the rectangle.
+//
 // Pure logic, no DOM: points are in cell units (x from 0 to cols, y from 0 to
 // rows; the cell at column 2, row 3 spans x 2-3 and y 3-4). The page turns
 // pointer positions into these, so the same rules run in tests and tools.
-import { cellsIn, coverage, roles, tileDefs } from '../board.js';
+import { cellsIn, coverage, roles, slipped, tileDefs } from '../board.js';
 
 export const rectSweep = {
   id: 'rectSweep',
@@ -50,8 +70,8 @@ class SweepRound {
     this.opts = { ...defaults(), ...options };
     this.roles = roles(puzzle);
     this.defs = tileDefs(puzzle);
-    this.phase = 'ready'; // ready | dragging | locked | failed
-    this.reason = null; // lift | shrink | timeout | forbidden | empty
+    this.phase = 'ready'; // ready | dragging | locked | failed (ready again between rectangles)
+    this.reason = null; // lift | shrink | timeout | forbidden | empty | short | exact
     this.rect = null; // the selection: whole cells { x0, y0, x1, y1 }, inclusive
     this.anchor = null; // where the press was (cell units)
     this.pointer = null;
@@ -63,7 +83,32 @@ class SweepRound {
     this.area = null; // the area that counts for pieces, in cell units
     this.ax = null; // per-axis state
     this.ay = null;
+    this.need = Math.max(1, Math.round(this.opts.rects || 1)); // rectangles to make
+    this.fixed = []; // rectangles already fixed: { rect, how, cells, taken }
+    this.mine = { cells: [], taken: [] }; // what the rectangle being dragged takes
+    this.blastsLeft = Math.max(0, Math.round(this.opts.blasts || 0));
+    this.blasts = []; // cells pressed to blow up (a big tile: the cell pressed)
+    this.blown = new Set(); // cells blown up
+    this.blownPieces = new Set();
+    this.gravity = !!this.opts.gravity;
+    this.banked = 0; // (gravity) what the rectangles fixed so far took
+    this.falls = []; // (gravity) after each: { removed, moves } for drawing
   }
+
+  // Blown up, or never forbidden.
+  isForbidden(c) { return !!c && !this.blown.has(c.i) && this.roles.forbidden.has(c.tile); }
+
+  blast(c) {
+    this.blastsLeft--;
+    this.blasts.push(c.i);
+    if (c.piece != null) {
+      this.blownPieces.add(c.piece);
+      for (const i of this.board.pieces[c.piece].cells) this.blown.add(i);
+    } else this.blown.add(c.i);
+  }
+
+  // Rectangles fixed so far (for drawing and the record).
+  get rects() { return this.fixed.map((f) => f.rect); }
 
   get done() { return this.phase === 'locked' || this.phase === 'failed'; }
 
@@ -80,6 +125,8 @@ class SweepRound {
     if (p.x < 0 || p.y < 0 || p.x >= this.board.cols || p.y >= this.board.rows) return false;
     const cell = this.board.cells[Math.floor(p.y) * this.board.cols + Math.floor(p.x)];
     if (!cell?.tile) return false; // a hole: not a place to start
+    // (With a blast left, a forbidden tile is blown up, not taken.)
+    if (this.blastsLeft > 0 && this.isForbidden(cell)) { this.blast(cell); return true; }
     this.anchor = { x: p.x, y: p.y };
     this.pointer = { ...this.anchor };
     // Per axis: the press (s), the cells covered (lo-hi), and how far the
@@ -132,7 +179,7 @@ class SweepRound {
 
   timeout() {
     if (this.done) return;
-    if (this.phase === 'dragging' && this.opts.onTimeout === 'lock') return this.lock('timeout');
+    if (this.phase === 'dragging' && this.opts.onTimeout === 'lock' && this.fixed.length + 1 >= this.need) return this.lock('timeout');
     this.phase = 'failed';
     this.reason = 'timeout';
   }
@@ -154,26 +201,26 @@ class SweepRound {
     this.area = { x0: ax0, y0: ay0, x1: ax1, y1: ay1 };
     const cells = cellsIn(this.board, this.rect);
     const R = this.roles;
-    let value = 0;
     const hits = [];
     const pieces = new Set();
+    const mine = { cells: [], taken: [] };
     for (const c of cells) {
+      if (this.blown.has(c.i)) continue;
       if (c.piece != null) { pieces.add(c.piece); continue; }
       if (R.forbidden.has(c.tile)) hits.push(c);
-      else if (R.target.has(c.tile)) value += this.defs[c.tile]?.value ?? 1;
+      else if (R.target.has(c.tile)) mine.cells.push(c.i);
     }
-    this.taken = [];
     this.touched = [];
     for (const k of pieces) {
       const p = this.board.pieces[k];
       if (coverage(p, this.area) > this.opts.pieceThreshold + EPS) {
-        this.taken.push(k);
+        mine.taken.push(k);
         if (R.forbidden.has(p.tile)) hits.push(...p.cells.map((i) => this.board.cells[i]));
-        else if (R.target.has(p.tile)) value += p.value;
       } else this.touched.push(k);
     }
+    this.mine = mine;
     this.hits = hits;
-    this.selected = value;
+    this.count();
     this.peak = Math.max(this.peak, this.selected);
     if (this.hits.length) {
       this.phase = 'failed';
@@ -181,13 +228,69 @@ class SweepRound {
     }
   }
 
+  // What all the rectangles take together, each square and piece once.
+  count() {
+    if (this.gravity) {
+      // (Each rectangle on its own: the squares it took are gone.)
+      let value = this.banked;
+      for (const i of this.mine.cells) value += this.defs[this.board.cells[i].tile]?.value ?? 1;
+      for (const k of this.mine.taken) if (this.roles.target.has(this.board.pieces[k].tile)) value += this.board.pieces[k].value;
+      this.taken = [...this.mine.taken];
+      this.selected = value;
+      return;
+    }
+    const cells = new Set(this.mine.cells);
+    const taken = new Set(this.mine.taken);
+    for (const f of this.fixed) {
+      for (const i of f.cells) cells.add(i);
+      for (const k of f.taken) taken.add(k);
+    }
+    let value = 0;
+    for (const i of cells) value += this.defs[this.board.cells[i].tile]?.value ?? 1;
+    for (const k of taken) if (this.roles.target.has(this.board.pieces[k].tile)) value += this.board.pieces[k].value;
+    this.taken = [...taken];
+    this.selected = value;
+  }
+
+  // Fixed: with more rectangles to make, it is kept and the next press
+  // starts another. The last one must bring the total to minCells, and to
+  // the level's target if it has one (options.target, set per level by the
+  // run, not in the editor).
   lock(reason) {
+    this.fixed.push({ rect: this.rect, how: reason, cells: this.mine.cells, taken: this.mine.taken });
+    this.mine = { cells: [], taken: [] };
+    if (this.gravity) this.banked = this.selected;
+    if (this.fixed.length < this.need) {
+      if (this.gravity) this.slide(this.rect);
+      this.phase = 'ready';
+      this.reason = null;
+      this.rect = null;
+      this.anchor = null;
+      this.pointer = null;
+      this.touched = [];
+      return;
+    }
     this.phase = 'locked';
     this.reason = reason;
     if (this.selected < this.opts.minCells) {
       this.phase = 'failed';
       this.reason = reason === 'timeout' ? 'timeout' : 'empty';
+    } else if (this.opts.exact && this.selected !== this.opts.exact) {
+      // ExactliPEA: exactly the number asked, no more and no less.
+      this.phase = 'failed';
+      this.reason = 'exact';
+    } else if (this.opts.target && this.selected < this.opts.target) {
+      this.phase = 'failed';
+      this.reason = 'short';
     }
+  }
+
+  // The rectangle's squares cleared, the tiles above sliding down (the board
+  // itself changes, so the page and the record see the new plate).
+  slide(r) {
+    const { board, removed, moves } = slipped(this.board, r);
+    board.cells.forEach((c, i) => Object.assign(this.board.cells[i], { tile: c.tile, scale: c.scale, hue: c.hue, light: c.light }));
+    this.falls.push({ removed, moves });
   }
 
   // Cells covered by the selection (for drawing).

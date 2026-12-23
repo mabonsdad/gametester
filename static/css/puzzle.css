@@ -67,3 +67,97 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
 .pz-level-tag { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); padding: 4px 14px; border-radius: 999px;
   background: rgba(0, 0, 0, .45); color: var(--pz-accent); font-weight: 700; font-size: 15px; white-space: nowrap; pointer-events: none; z-index: 2; }
 .pz-stage.pz-tagged { padding-top: 34px; box-sizing: border-box; }
+.pz-hud.pz-hud-lives { grid-template-columns: minmax(0, .6fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+.pz-brief p { margin: 6px 0 0; }
+.pz-brief-target { font-size: 22px; font-weight: 700; color: var(--pz-accent); }
+.pz-brief-lives { color: #ff5a6e; }
+/* Rule variants: a name badge, one line of rules and a little animation. */
+.pz-variant-name { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--pz-accent); color: #1d1d1d; font-weight: 800; letter-spacing: .03em; }
+.pz-demo { display: block; width: 132px; height: auto; flex: none; border-radius: 10px; }
+.pz-brief-variant { display: flex; gap: 14px; align-items: center; line-height: 1.4; margin: 4px 0 10px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+.pz-brief-variant .pz-variant-name { font-size: 18px; }
+.pz-brief-variant p { margin: 6px 0 0; }
+.pz-variants { margin: 14px 0; }
+.pz-variants h2 { font-size: 16px; margin: 0 0 8px; }
+.pz-variants-hint { margin: -4px 0 8px; font-size: 14px; }
+.pz-variants ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+/* A kind of level: a button that opens its box. */
+.pz-kind { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .07);
+  color: var(--pz-ink); font: 14px var(--wg-font); text-align: left; cursor: pointer; transition: background .15s, transform .15s; }
+.pz-kind:hover, .pz-kind:focus-visible { background: rgba(255, 255, 255, .14); }
+.pz-kind:active { transform: scale(.98); }
+.pz-kind:focus-visible { outline: 2px solid var(--pz-accent); outline-offset: 2px; }
+.pz-kind .pz-muted { flex: 1; font-size: 13px; }
+.pz-kind-go { font-size: 22px; line-height: 1; color: var(--pz-accent); }
+/* A box over the page: a kind of level, or How to play. */
+.pz-box-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 14px; background: rgba(0, 0, 0, .55);
+  animation: pz-box-fade .18s ease-out; }
+.pz-box { width: min(460px, 100%); max-height: calc(100dvh - 28px); display: flex; flex-direction: column; border-radius: var(--wg-radius);
+  background: var(--wg-panel-solid); color: var(--wg-ink); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); animation: pz-box-pop .22s ease-out; }
+.pz-box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 6px 20px; }
+.pz-box-head h2 { margin: 0; font-size: 22px; }
+.pz-box-close { border: 0; background: rgba(255, 255, 255, .1); color: inherit; width: 36px; height: 36px; border-radius: 50%; font-size: 16px; cursor: pointer; flex: none; }
+.pz-box-body { padding: 6px 20px 8px; overflow: auto; line-height: 1.45; }
+.pz-box-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 10px 16px 16px; }
+.pz-kind-box .pz-demo { width: min(240px, 70%); margin: 4px auto 10px; }
+.pz-rules .pz-legend { margin-top: 4px; }
+@keyframes pz-box-fade { from { opacity: 0; } }
+@keyframes pz-box-pop { from { opacity: 0; transform: translateY(12px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .pz-box-overlay, .pz-box { animation: none; } }
+/* The briefing once a kind is known: just its name. A new one's badge. */
+.pz-brief-short { justify-content: center; }
+.pz-new { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--wg-good); color: #10240f; font-weight: 800; font-size: 13px;
+  vertical-align: 2px; animation: pz-new-pop .5s ease-out .2s both; }
+@keyframes pz-new-pop { from { transform: scale(0); } 70% { transform: scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .pz-new { animation: none; } }
+.pz-best-blast { stroke-dasharray: .14 .1; }
+@media (max-width: 520px) {
+  .pz-brief-variant { flex-direction: column; align-items: flex-start; }
+  .pz-brief-variant .pz-demo { width: 150px; }
+}
+.pz-sel-fixed { stroke-width: .07; }
+@media (max-width: 520px) {
+  .pz-hud.pz-hud-lives { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px; }
+  .wg-hearts { font-size: 15px; }
+}
+
+/* PEAthfinder: the path, its start ring and the end flag. */
+.pz-path-line { pointer-events: none; }
+.pz-best-route { opacity: .65; pointer-events: none; }
+.pz-start { animation: pz-start-pulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes pz-start-pulse { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .pz-start { animation: none; } }
+
+/* PERFECT! (and EXACT!, ALL FOUND!): a stamp over the board. */
+.pz-stamp {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5;
+}
+.pz-stamp span {
+  font: 900 clamp(34px, 11vw, 92px)/1 system-ui, sans-serif; letter-spacing: .04em; text-align: center;
+  color: #fff6c9; padding: .12em .4em; border: .07em solid currentColor; border-radius: .2em;
+  background: rgba(30, 40, 20, .55); text-shadow: 0 .04em 0 #b8860b, 0 0 .3em rgba(255, 207, 74, .9);
+  box-shadow: 0 0 .4em rgba(255, 207, 74, .6); transform: rotate(-8deg);
+  animation: pz-stamp 1.5s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.pz-stamp-exact span, .pz-stamp-found span { color: #dcffd0; text-shadow: 0 .04em 0 #2f7a20, 0 0 .3em rgba(123, 217, 106, .9); box-shadow: 0 0 .4em rgba(123, 217, 106, .6); }
+@keyframes pz-stamp {
+  0% { opacity: 0; transform: scale(2.6) rotate(-20deg); }
+  22% { opacity: 1; transform: scale(.94) rotate(-7deg); }
+  32% { transform: scale(1.04) rotate(-8deg); }
+  40%, 80% { opacity: 1; transform: scale(1) rotate(-8deg); }
+  100% { opacity: 0; transform: scale(1.12) rotate(-8deg); }
+}
+
+/* Stars: 1-5, lighting up one by one. */
+.pz-stars { display: flex; justify-content: center; gap: .15em; font-size: 40px; line-height: 1; margin: .2em 0 .3em; }
+.pz-stars-small { font-size: 24px; margin: 0 0 .3em; }
+.pz-star { color: rgba(255, 255, 255, .18); }
+.pz-star-on { color: #ffcf4a; text-shadow: 0 0 .25em rgba(255, 207, 74, .6); animation: pz-star .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes pz-star { 0% { opacity: 0; transform: scale(.2) rotate(-40deg); } 100% { opacity: 1; transform: none; } }
+.pz-rating { text-align: center; }
+.pz-stars-cell { color: #e0a800; white-space: nowrap; letter-spacing: -.05em; }
+@media (prefers-reduced-motion: reduce) {
+  .pz-stamp span { animation: pz-stamp-still 1.5s both; }
+  .pz-star-on { animation: none; }
+}
+@keyframes pz-stamp-still { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }

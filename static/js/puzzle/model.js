@@ -41,13 +41,54 @@
 //                                       (streak x streakBonus)
 //     progression: { perGame },         each finished game starts perGame
 //                                       levels later than the one before
+//     target: { share },                each level's target: at least this
+//                                       share of the biggest rectangle the
+//                                       solver finds (0 = no target)
+//     lives: 3,                         a lost level costs a life and is
+//                                       played again on a new board; the
+//                                       game ends with the last life
+//     variants: [{ id, name, base, every, from, mechanic, rects, blasts,
+//                  timeLimitMs, revealMs, find: { count, addEvery, max },
+//                  target: { share, shareTo, rampTo }, values, counts,
+//                  exact, options, size, gravity, introduce }]
+//                                       rule variants: puzzle types on the same
+//                                       board. The base one (Greed: sPEAd) is
+//                                       every level's rules unless a scheduled
+//                                       one (every 3-5 levels from `from`, like
+//                                       specials) takes the level, e.g.
+//                                       StrategPEA: 3 rectangles in 30 s, their
+//                                       union against a target that rises from
+//                                       `share` to `shareTo` by level `rampTo`;
+//                                       TorPEAdo: blow up `blasts` forbidden
+//                                       tiles, then one rectangle; DisaPEAr
+//                                       (mechanic memoryTap): `find.count`
+//                                       targets among forbidden tiles, shown
+//                                       for revealMs, then tap them all.
+//                                       CarROTation: `values` gives tiles
+//                                       other worths (peas 0, carrots 1) and
+//                                       `counts` adds tiles to the plate;
+//                                       ExactliPEA (`exact`): one rectangle
+//                                       of exactly the number the solver
+//                                       picks, `options` overriding the
+//                                       mechanic's (pulling back allowed);
+//                                       PEAthfinder (mechanic pathDraw): a
+//                                       path from a start square to an end
+//                                       one, on a plate `size` times as big,
+//                                       with `introduce` bringing in tiles
+//                                       on its levels (courgettes);
+//                                       SlipPEAry (`gravity`): after each
+//                                       rectangle its squares clear and the
+//                                       tiles above slide down.
+//                                       When two scheduled variants fall on
+//                                       one level, one is picked at random
+//                                       (the same in every game).
 //     highScores: { milestones: [] },   "quickest to N points" tables
 //     look: { background, board, cell, accent, ink },
 //   }
 //
 // Card projects have no kind (or kind: 'cards') and are unaffected.
 import { normalizeProject, uid } from '../model.js';
-import { mechanicOf, mechanicOptions } from './mechanics/index.js';
+import { MECHANICS, mechanicOf, mechanicOptions } from './mechanics/index.js';
 import { makeRng, seedFrom } from './rng.js';
 import { PLACEMENTS, SHAPES } from './board.js';
 
@@ -99,6 +140,9 @@ export const SURPRISES = {
 
 export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
+export const defaultTarget = () => ({ share: 0 });
+// The rules of a level with no variant.
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1, gravity: false, introduce: null });
 
 export function defaultPuzzle() {
   return {
@@ -120,6 +164,9 @@ export function defaultPuzzle() {
     scoring: { formula: DEFAULT_FORMULA },
     bonus: defaultBonus(),
     progression: defaultProgression(),
+    target: defaultTarget(),
+    lives: 1,
+    variants: [],
     highScores: { milestones: [250, 500, 1000, 2000] },
     look: { background: '#17211b', board: '#f4f1e6', cell: '#e7e1cc', accent: '#ffcf4a', ink: '#f4f1e6' },
   };
@@ -186,6 +233,16 @@ export function normalizePuzzle(pz = {}) {
   out.bonus.streakEvery = Math.max(1, Math.round(out.bonus.streakEvery) || 3);
   out.progression = { ...defaultProgression(), ...(pz.progression || {}) };
   out.progression.perGame = clampInt(out.progression.perGame, 0, 50, 0);
+  out.target = { ...defaultTarget(), ...(pz.target || {}) };
+  out.target.share = Math.max(0, Math.min(1, num(out.target.share, 0)));
+  out.lives = clampInt(pz.lives, 1, 9, 1);
+  out.variants = (Array.isArray(pz.variants) ? pz.variants : []).map(normalizeVariant);
+  // New kinds of level one at a time (see scheduledVariant): after = plays of
+  // the last one first (0: each on its own first level), every = its gaps
+  // until then.
+  const ia = clampInt(pz.newKinds?.after, 0, 20, 3);
+  const ie0 = clampInt(pz.newKinds?.every?.[0], 1, 50, 2);
+  out.newKinds = { after: ia, every: [ie0, Math.max(ie0, clampInt(pz.newKinds?.every?.[1], 1, 50, 3))] };
   out.highScores = { ...base.highScores, ...(pz.highScores || {}) };
   out.highScores.milestones = [...new Set((out.highScores.milestones || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
   out.look = { ...base.look, ...(pz.look || {}) };
@@ -207,6 +264,184 @@ export function normalizeSpecial(sp = {}, i = 0) {
       size: Math.max(0.3, Math.min(2, num(set.size, 1))),
     },
   };
+}
+
+export function normalizeVariant(v = {}, i = 0) {
+  const lo = clampInt(v.every?.[0], 1, 200, 5);
+  const hi = Math.max(lo, clampInt(v.every?.[1], 1, 200, lo));
+  const T = v.target;
+  const share = (x) => Math.max(0, Math.min(1, num(x, 0)));
+  return {
+    id: String(v.id || `variant${i + 1}`),
+    name: String(v.name || v.id || `Variant ${i + 1}`),
+    base: !!v.base,
+    every: [lo, hi],
+    from: clampInt(v.from, 1, 1000, 1),
+    // '' = the puzzle's own mechanic; memoryTap = DisaPEAr; pathDraw = PEAthfinder.
+    mechanic: MECHANICS[v.mechanic] ? v.mechanic : '',
+    rects: clampInt(v.rects, 1, 9, 1),
+    blasts: clampInt(v.blasts, 0, 5, 0),
+    timeLimitMs: v.timeLimitMs == null || v.timeLimitMs === '' ? null : clampInt(v.timeLimitMs, 300, 600000, 3000),
+    revealMs: clampInt(v.revealMs, 500, 60000, 5000),
+    find: {
+      count: clampInt(v.find?.count, 1, 100, 3),
+      addEvery: clampInt(v.find?.addEvery, 0, 1000, 6),
+      max: Math.max(clampInt(v.find?.count, 1, 100, 3), clampInt(v.find?.max, 1, 100, 10)),
+    },
+    // null: the puzzle's own target (puzzle.target).
+    target: T && T.share != null && T.share !== '' ? {
+      share: share(T.share),
+      shareTo: T.shareTo == null || T.shareTo === '' ? null : share(T.shareTo),
+      rampTo: clampInt(T.rampTo, 1, 1000, 40),
+    } : null,
+    // CarROTation: what tiles are worth on its levels ({ pea: 0, carrot: 1 }),
+    // and tiles added to its plates ({ carrot: 6, courgette: 1 }).
+    values: tileMap(v.values, 0, 1000),
+    counts: tileMap(v.counts, 0, 200, true),
+    // ExactliPEA: take exactly the number the solver picks, between
+    // exact.min and exact.max of the biggest rectangle.
+    exact: v.exact ? {
+      min: share(v.exact.min ?? 0.3),
+      max: Math.max(share(v.exact.min ?? 0.3), share(v.exact.max ?? 0.7)),
+    } : null,
+    // The mechanic's options on these levels (ExactliPEA: { lockOnShrink: false }).
+    options: v.options && typeof v.options === 'object' && Object.keys(v.options).length ? { ...v.options } : null,
+    // The plate's size, times the level's (PEAthfinder: smaller).
+    size: Math.max(0.3, Math.min(2, num(v.size, 1))),
+    // SlipPEAry: after each rectangle its squares clear and the tiles above
+    // slide down (no big tiles on its plates, none turned).
+    gravity: !!v.gravity,
+    // Tiles brought in on its levels, like puzzle.introduce (PEAthfinder:
+    // 1-2 courgettes, more later).
+    introduce: Array.isArray(v.introduce) && v.introduce.length ? v.introduce.map(normalizeIntroduce).filter((r) => r.tile) : null,
+  };
+}
+
+// { tileId: number } with the numbers clamped (null when empty).
+function tileMap(m, lo, hi, whole = false) {
+  if (!m || typeof m !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (v === '' || v == null || !Number.isFinite(Number(v))) continue;
+    const x = Math.max(lo, Math.min(hi, Number(v)));
+    out[String(k)] = whole ? Math.round(x) : x;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// The puzzle as a level's variant plays it: its tiles worth what the
+// variant says (CarROTation: peas nothing, carrots 1 each). The same object
+// for the same variant, so boards, solvers and mechanics agree.
+const VARIANT_PUZZLES = new WeakMap();
+export function variantPuzzle(puzzle, spec) {
+  const v = variantOf(puzzle, spec);
+  if (!v.values) return puzzle;
+  let byId = VARIANT_PUZZLES.get(puzzle);
+  if (!byId) VARIANT_PUZZLES.set(puzzle, (byId = new Map()));
+  if (!byId.has(v.id)) {
+    byId.set(v.id, { ...puzzle, tiles: puzzle.tiles.map((t) => (v.values[t.id] != null ? { ...t, value: v.values[t.id] } : t)) });
+  }
+  return byId.get(v.id);
+}
+
+// The rule variant a level is played with (the base one, or PLAIN_VARIANT
+// when the puzzle has none).
+export function variantOf(puzzle, spec) {
+  const list = puzzle.variants || [];
+  return list.find((v) => v.id === spec?.variant) || list.find((v) => v.base) || PLAIN_VARIANT;
+}
+
+// The scheduled variant of level n (not the base one), or null.
+//
+// New kinds come in one at a time, in order of `from` (puzzle.newKinds): one
+// starts on its `from` level at the earliest, and only once the last one
+// to start (the base one at first) has been played newKinds.after times; it
+// then comes back every newKinds.every[0]-[1] levels until it has been played
+// that often itself, so the player learns it before the next one. After
+// that, every `every[0]`-`every[1]` levels (the gaps picked at random, the
+// same for every game). With newKinds.after 0 each starts on its own `from`.
+// When several are due on one level, a new one takes it, else the most
+// overdue - the longest since its last level, counted in its own usual gaps
+// (ties picked at random) - and the others are due again the next level,
+// so none is crowded out for long and the common ones stay common.
+// (Worked out level by level from 1 and kept per puzzle object.)
+const PICKS = new WeakMap();
+export function scheduledVariant(puzzle, n) {
+  return variantSchedule(puzzle, n).picks[n] || null;
+}
+
+// The level a variant is first played on (the base one: 1), or null.
+export function firstLevelOf(puzzle, id, upTo = 400) {
+  const v = (puzzle.variants || []).find((x) => x.id === id);
+  if (!v) return null;
+  if (v.base) return 1;
+  const memo = variantSchedule(puzzle, Math.max(upTo, v.from));
+  return memo.first[id] ?? null;
+}
+
+function variantSchedule(puzzle, n) {
+  const list = (puzzle.variants || []).filter((v) => !v.base);
+  // (Worked out again when the editor changes what it depends on.)
+  const key = JSON.stringify([puzzle.newKinds, list.map((v) => [v.id, v.from, v.every])]);
+  let memo = PICKS.get(puzzle);
+  if (!memo || memo.key !== key) {
+    PICKS.set(puzzle, (memo = { key, upTo: 0, picks: [], last: {}, first: {}, count: { '': 0 }, next: {}, anchor: {}, newest: '' }));
+  }
+  if (!list.length) return memo;
+  const I = puzzle.newKinds || { after: 0, every: [2, 3] };
+  while (memo.upTo < n) {
+    const m = ++memo.upTo;
+    const open = memo.count[memo.newest] >= I.after;
+    // A new kind; the one being learnt (its next of newKinds.after plays); the
+    // ones already learnt, each on its own timetable from its last learning
+    // play. (With newKinds.after 0, each is on its timetable from its `from`.)
+    const fresh = I.after ? list.filter((v) => memo.first[v.id] == null && m >= v.from && open) : [];
+    const learning = list.filter((v) => memo.anchor[v.id] == null && memo.first[v.id] != null && memo.next[v.id] <= m);
+    const due = list.filter((v) => {
+      const at = I.after ? memo.anchor[v.id] : v.from;
+      return at != null && (m === at ? !I.after : m > at && isSpecialLevel({ ...v, id: `variant:${v.id}`, from: at + 1 }, m));
+    });
+    let pick = null;
+    if (fresh.length) pick = fresh.reduce((a, b) => (b.from < a.from ? b : a));
+    else if (learning.length) pick = learning[0];
+    else if (due.length) {
+      // (How overdue: levels since its last, over its usual gap.)
+      const since = (v) => (m - (memo.last[v.id] ?? -1e9)) / ((v.every[0] + v.every[1]) / 2);
+      const longest = Math.max(...due.map(since));
+      const tied = due.filter((v) => since(v) === longest);
+      pick = tied[makeRng(seedFrom('variant-pick', m)).int(tied.length)];
+    }
+    memo.picks[m] = pick;
+    if (!pick) { memo.count['']++; continue; }
+    if (memo.first[pick.id] == null) { memo.first[pick.id] = m; memo.newest = pick.id; }
+    memo.last[pick.id] = m;
+    const k = (memo.count[pick.id] = (memo.count[pick.id] || 0) + 1);
+    if (!I.after || memo.anchor[pick.id] != null) continue;
+    if (k >= I.after) memo.anchor[pick.id] = m;
+    else memo.next[pick.id] = m + I.every[0] + makeRng(seedFrom('intro', pick.id, k)).int(I.every[1] - I.every[0] + 1);
+  }
+  return memo;
+}
+
+// DisaPEAr: how many targets to find on level n (counted from its first
+// level, `first`, when the puzzle says).
+export function findCount(variant, n, first = variant.from) {
+  const f = variant.find || { count: 3, addEvery: 0, max: 3 };
+  const more = f.addEvery ? Math.floor(Math.max(0, n - first) / f.addEvery) : 0;
+  return Math.min(f.max, f.count + more);
+}
+
+// The share of the best a level must take: the variant's (rising from
+// share to shareTo between its first level and rampTo), else the puzzle's.
+export function targetShare(puzzle, spec) {
+  const v = variantOf(puzzle, spec);
+  const T = v.target;
+  if (!T) return puzzle.target?.share || 0;
+  if (T.shareTo == null || !spec?.n) return T.share;
+  // (From the level it first comes on: later than `from` when new kinds come one at a time.)
+  const from = Math.min(spec.n, firstLevelOf(puzzle, v.id) ?? v.from);
+  const k = T.rampTo > from ? Math.max(0, Math.min(1, (spec.n - from) / (T.rampTo - from))) : 1;
+  return T.share + (T.shareTo - T.share) * k;
 }
 
 export function normalizeIntroduce(r = {}) {
@@ -325,7 +560,9 @@ export function introduced(rule, n) {
 }
 
 function decorate(puzzle, spec, n) {
-  const out = { ...spec, rotate: spec.rotate || 0, special: [] };
+  const out = { ...spec, n, rotate: spec.rotate || 0, special: [] };
+  const v = scheduledVariant(puzzle, n) || (puzzle.variants || []).find((x) => x.base);
+  out.variant = v ? v.id : '';
   const big = new Set(puzzle.tiles.filter((t) => (t.w || 1) * (t.h || 1) > 1).map((t) => t.id));
   const labels = [];
   for (const sp of puzzle.specials || []) {
@@ -366,7 +603,8 @@ export function uprightSpec(spec) {
   return { ...spec, cols: spec.rows, rows: spec.cols, mask, upright: true };
 }
 
-export const timeLimitOf = (puzzle, spec) => spec?.timeLimitMs ?? puzzle.timing.timeLimitMs;
+// (A variant's own time limit comes first: StrategPEA's 30 s on any level.)
+export const timeLimitOf = (puzzle, spec) => variantOf(puzzle, spec).timeLimitMs ?? spec?.timeLimitMs ?? puzzle.timing.timeLimitMs;
 
 // The seed for a game: random, the project's fixed seed, or today's.
 export function gameSeed(puzzle, { now = Date.now(), random = Math.random } = {}) {
