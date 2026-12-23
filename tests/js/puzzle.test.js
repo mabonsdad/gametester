@@ -8,8 +8,11 @@ const { levelGrade, starsFor, gameRating, stampOf } = await import('../../static
 const { pathDraw } = await import('../../static/js/puzzle/mechanics/pathdraw.js');
 const { rectSweep } = await import('../../static/js/puzzle/mechanics/rectsweep.js');
 const { mechanicOptions } = await import('../../static/js/puzzle/mechanics/index.js');
-const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced, variantOf, targetShare, timeLimitOf, findCount, scheduledVariant, variantPuzzle, normalizeVariant } = await import('../../static/js/puzzle/model.js');
-const { greedProject } = await import('../../static/js/puzzle/samples.js');
+const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced, variantOf, targetShare, timeLimitOf, findCount, scheduledVariant, firstLevelOf, variantPuzzle, normalizeVariant } = await import('../../static/js/puzzle/model.js');
+const { greedProject: greedSample } = await import('../../static/js/puzzle/samples.js');
+// (Most tests here play each kind of level on its own first level; the test
+// of new kinds coming in one at a time uses greedSample() as it is.)
+const greedProject = () => { const g = greedSample(); g.puzzle.newKinds = { after: 0 }; return g; };
 const { levelPoints, scoreVars, checkFormula } = await import('../../static/js/puzzle/scoring.js');
 const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec } = await import('../../static/js/puzzle/run.js');
 const { runEntry, keepScores, scoreTables, placings } = await import('../../static/js/puzzle/scores.js');
@@ -967,7 +970,7 @@ test('DisaPEAr: a plate of sprouts with a few peas; tap them all, a sprout loses
 test('variants due on the same level: one is picked, the same in every game', () => {
   const pz = normalizePuzzle({ tiles: P.tiles, fill: 'pea', variants: [
     { id: 'a', name: 'A', base: true }, { id: 'b', name: 'B', from: 2, every: [2, 2] }, { id: 'c', name: 'C', from: 2, every: [2, 2] },
-  ] });
+  ], newKinds: { after: 0 } });
   const picks = [2, 4, 6, 8, 10, 12, 14, 16].map((n) => scheduledVariant(pz, n).id);
   assert.ok(picks.includes('b') && picks.includes('c'), String(picks));
   assert.deepEqual([2, 4, 6, 8, 10, 12, 14, 16].map((n) => scheduledVariant(pz, n).id), picks);
@@ -1294,7 +1297,7 @@ test('PEAthfinder plates have 1-2 courgettes at first, more later; paths go roun
 test('two variants due together: the most overdue (for its own gap) takes the level', () => {
   const pz = normalizePuzzle({ tiles: P.tiles, fill: 'pea', variants: [
     { id: 'a', name: 'A', base: true }, { id: 'often', name: 'O', from: 2, every: [2, 2] }, { id: 'rare', name: 'R', from: 2, every: [6, 6] },
-  ] });
+  ], newKinds: { after: 0 } });
   const ids = Array.from({ length: 30 }, (_, k) => scheduledVariant(pz, k + 1)?.id || '-');
   // Both first due on 2: one plays, the other waits but is not lost for ever.
   const count = (id) => ids.filter((x) => x === id).length;
@@ -1377,4 +1380,62 @@ test('painted peas and sprouts: shades widen and faces grow with the level; scar
   assert.match(mascotFor(G, 'crying'), /sprout-\d-crying/);
   assert.match(mascotFor(G, 'sad'), /sprout-\d-sad/);
   assert.equal(mascotFor(G, ''), '');
+});
+
+test('new kinds of level one at a time: each after 3 plays of the one before, then on its own gaps', () => {
+  const G = normalizePuzzle(greedSample().puzzle);
+  assert.deepEqual(G.newKinds, { after: 3, every: [2, 3] });
+  const ids = Array.from({ length: 120 }, (_, k) => scheduledVariant(G, k + 1)?.id || 'spead');
+  const order = G.variants.filter((v) => !v.base).sort((a, b) => a.from - b.from).map((v) => v.id);
+  const firsts = order.map((id) => ids.indexOf(id) + 1);
+  // In order of `from`, none before its own `from`, each a new level.
+  firsts.forEach((n, i) => {
+    assert.ok(n >= G.variants.find((v) => v.id === order[i]).from, `${order[i]} on ${n}`);
+    assert.equal(firstLevelOf(G, order[i]), n);
+    if (i) assert.ok(n > firsts[i - 1], String(firsts));
+    // Everything played before it: the one before at least 3 times.
+    const before = ids.slice(0, n - 1);
+    assert.ok(before.filter((x) => x === (i ? order[i - 1] : 'spead')).length >= 3, `${order[i]} on ${n}: ${before.join(' ')}`);
+    // ...and every 2-3 levels until it has had its own 3.
+    const at = ids.map((x, k) => (x === order[i] ? k + 1 : 0)).filter(Boolean).slice(0, 3);
+    for (let k = 1; k < 3; k++) assert.ok(at[k] - at[k - 1] >= 2 && at[k] - at[k - 1] <= 3, `${order[i]}: ${at}`);
+  });
+  // Every kind has come in by level 50, and keeps coming.
+  assert.ok(firsts.at(-1) <= 50, String(firsts));
+  for (const id of order) assert.ok(ids.slice(60).includes(id), id);
+  // Turned off, each starts on its own `from` (as before).
+  const off = normalizePuzzle({ ...greedSample().puzzle, newKinds: { after: 0 } });
+  for (const v of off.variants.filter((x) => !x.base)) assert.ok(Math.abs(firstLevelOf(off, v.id) - v.from) <= 2, v.id);
+  // A rising target and DisaPEAr's peas count from its first level.
+  const tp = G.variants.find((v) => v.id === 'torpeado');
+  assert.equal(targetShare(G, { n: firstLevelOf(G, 'torpeado'), variant: 'torpeado' }), tp.target.share);
+  const dis = firstLevelOf(G, 'disapear');
+  const lv = prepareLevel(greedSample(), createRun(greedSample(), { seed: 3, startLevel: dis }));
+  assert.equal(lv.spec.variant, 'disapear');
+  assert.equal(lv.board.cells.filter((c) => c.tile === 'pea').length, 3);
+});
+
+test('practice: a few rounds of one kind from its first level, cleared or not, off the high scores', () => {
+  const g = greedSample();
+  const first = firstLevelOf(normalizePuzzle(g.puzzle), 'torpeado');
+  const run = createRun(g, { seed: 5, name: 'Pip', practice: { variant: 'torpeado', rounds: 3 } });
+  assert.equal(run.level, first);
+  assert.equal(run.test, true);
+  assert.deepEqual(run.practice, { variant: 'torpeado', rounds: 3 });
+  // Round 1 cleared, round 2 lost (nothing taken): no life lost, on to round 3.
+  const r1 = playBest(g, run);
+  assert.equal(r1.passed, true);
+  assert.equal(r1.round, 1);
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.spec.variant, 'torpeado');
+  const rd = startRound(g, lv);
+  rd.timeout();
+  const r2 = finishLevel(g, run, lv, rd, { usedMs: lv.timeLimitMs });
+  assert.equal(r2.passed, false);
+  assert.equal(run.lives, g.puzzle.lives);
+  assert.equal(run.status, 'playing');
+  assert.equal(run.level, first + 2);
+  playBest(g, run);
+  assert.equal(run.status, 'complete');
+  assert.equal(run.end, 'practice');
 });

@@ -237,6 +237,12 @@ export function normalizePuzzle(pz = {}) {
   out.target.share = Math.max(0, Math.min(1, num(out.target.share, 0)));
   out.lives = clampInt(pz.lives, 1, 9, 1);
   out.variants = (Array.isArray(pz.variants) ? pz.variants : []).map(normalizeVariant);
+  // New kinds of level one at a time (see scheduledVariant): after = plays of
+  // the last one first (0: each on its own first level), every = its gaps
+  // until then.
+  const ia = clampInt(pz.newKinds?.after, 0, 20, 3);
+  const ie0 = clampInt(pz.newKinds?.every?.[0], 1, 50, 2);
+  out.newKinds = { after: ia, every: [ie0, Math.max(ie0, clampInt(pz.newKinds?.every?.[1], 1, 50, 3))] };
   out.highScores = { ...base.highScores, ...(pz.highScores || {}) };
   out.highScores.milestones = [...new Set((out.highScores.milestones || []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b);
   out.look = { ...base.look, ...(pz.look || {}) };
@@ -345,24 +351,60 @@ export function variantOf(puzzle, spec) {
   return list.find((v) => v.id === spec?.variant) || list.find((v) => v.base) || PLAIN_VARIANT;
 }
 
-// The scheduled variant of level n (not the base one), or null: the first
-// on level `from`, then one every `every[0]`-`every[1]` levels (the gaps
-// picked at random, the same for every game). When several are due on one
-// level, the most overdue takes it - the longest since its last level,
-// counted in its own usual gaps (one never played first; ties picked at
-// random) - so none is crowded out for long and the common ones stay common.
+// The scheduled variant of level n (not the base one), or null.
+//
+// New kinds come in one at a time, in order of `from` (puzzle.newKinds): one
+// starts on its `from` level at the earliest, and only once the last one
+// to start (the base one at first) has been played newKinds.after times; it
+// then comes back every newKinds.every[0]-[1] levels until it has been played
+// that often itself, so the player learns it before the next one. After
+// that, every `every[0]`-`every[1]` levels (the gaps picked at random, the
+// same for every game). With newKinds.after 0 each starts on its own `from`.
+// When several are due on one level, a new one takes it, else the most
+// overdue - the longest since its last level, counted in its own usual gaps
+// (ties picked at random) - and the others are due again the next level,
+// so none is crowded out for long and the common ones stay common.
 // (Worked out level by level from 1 and kept per puzzle object.)
 const PICKS = new WeakMap();
 export function scheduledVariant(puzzle, n) {
+  return variantSchedule(puzzle, n).picks[n] || null;
+}
+
+// The level a variant is first played on (the base one: 1), or null.
+export function firstLevelOf(puzzle, id, upTo = 400) {
+  const v = (puzzle.variants || []).find((x) => x.id === id);
+  if (!v) return null;
+  if (v.base) return 1;
+  const memo = variantSchedule(puzzle, Math.max(upTo, v.from));
+  return memo.first[id] ?? null;
+}
+
+function variantSchedule(puzzle, n) {
   const list = (puzzle.variants || []).filter((v) => !v.base);
-  if (!list.length) return null;
+  // (Worked out again when the editor changes what it depends on.)
+  const key = JSON.stringify([puzzle.newKinds, list.map((v) => [v.id, v.from, v.every])]);
   let memo = PICKS.get(puzzle);
-  if (!memo || memo.list !== puzzle.variants) PICKS.set(puzzle, (memo = { list: puzzle.variants, upTo: 0, picks: [], last: {} }));
+  if (!memo || memo.key !== key) {
+    PICKS.set(puzzle, (memo = { key, upTo: 0, picks: [], last: {}, first: {}, count: { '': 0 }, next: {}, anchor: {}, newest: '' }));
+  }
+  if (!list.length) return memo;
+  const I = puzzle.newKinds || { after: 0, every: [2, 3] };
   while (memo.upTo < n) {
     const m = ++memo.upTo;
-    const due = list.filter((v) => m === v.from || isSpecialLevel({ ...v, id: `variant:${v.id}`, from: v.from + 1 }, m));
-    let pick = due[0] || null;
-    if (due.length > 1) {
+    const open = memo.count[memo.newest] >= I.after;
+    // A new kind; the one being learnt (its next of newKinds.after plays); the
+    // ones already learnt, each on its own timetable from its last learning
+    // play. (With newKinds.after 0, each is on its timetable from its `from`.)
+    const fresh = I.after ? list.filter((v) => memo.first[v.id] == null && m >= v.from && open) : [];
+    const learning = list.filter((v) => memo.anchor[v.id] == null && memo.first[v.id] != null && memo.next[v.id] <= m);
+    const due = list.filter((v) => {
+      const at = I.after ? memo.anchor[v.id] : v.from;
+      return at != null && (m === at ? !I.after : m > at && isSpecialLevel({ ...v, id: `variant:${v.id}`, from: at + 1 }, m));
+    });
+    let pick = null;
+    if (fresh.length) pick = fresh.reduce((a, b) => (b.from < a.from ? b : a));
+    else if (learning.length) pick = learning[0];
+    else if (due.length) {
       // (How overdue: levels since its last, over its usual gap.)
       const since = (v) => (m - (memo.last[v.id] ?? -1e9)) / ((v.every[0] + v.every[1]) / 2);
       const longest = Math.max(...due.map(since));
@@ -370,15 +412,22 @@ export function scheduledVariant(puzzle, n) {
       pick = tied[makeRng(seedFrom('variant-pick', m)).int(tied.length)];
     }
     memo.picks[m] = pick;
-    if (pick) memo.last[pick.id] = m;
+    if (!pick) { memo.count['']++; continue; }
+    if (memo.first[pick.id] == null) { memo.first[pick.id] = m; memo.newest = pick.id; }
+    memo.last[pick.id] = m;
+    const k = (memo.count[pick.id] = (memo.count[pick.id] || 0) + 1);
+    if (!I.after || memo.anchor[pick.id] != null) continue;
+    if (k >= I.after) memo.anchor[pick.id] = m;
+    else memo.next[pick.id] = m + I.every[0] + makeRng(seedFrom('intro', pick.id, k)).int(I.every[1] - I.every[0] + 1);
   }
-  return memo.picks[n] || null;
+  return memo;
 }
 
-// DisaPEAr: how many targets to find on level n.
-export function findCount(variant, n) {
+// DisaPEAr: how many targets to find on level n (counted from its first
+// level, `first`, when the puzzle says).
+export function findCount(variant, n, first = variant.from) {
   const f = variant.find || { count: 3, addEvery: 0, max: 3 };
-  const more = f.addEvery ? Math.floor(Math.max(0, n - variant.from) / f.addEvery) : 0;
+  const more = f.addEvery ? Math.floor(Math.max(0, n - first) / f.addEvery) : 0;
   return Math.min(f.max, f.count + more);
 }
 
@@ -389,7 +438,9 @@ export function targetShare(puzzle, spec) {
   const T = v.target;
   if (!T) return puzzle.target?.share || 0;
   if (T.shareTo == null || !spec?.n) return T.share;
-  const k = T.rampTo > v.from ? Math.max(0, Math.min(1, (spec.n - v.from) / (T.rampTo - v.from))) : 1;
+  // (From the level it first comes on: later than `from` when new kinds come one at a time.)
+  const from = Math.min(spec.n, firstLevelOf(puzzle, v.id) ?? v.from);
+  const k = T.rampTo > from ? Math.max(0, Math.min(1, (spec.n - from) / (T.rampTo - from))) : 1;
   return T.share + (T.shareTo - T.share) * k;
 }
 

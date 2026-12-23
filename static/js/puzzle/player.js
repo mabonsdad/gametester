@@ -8,8 +8,14 @@
 // &variant=ID plays every level with that rule variant (all mark the run
 // as a test, kept off the high scores).
 //
-// Before each level a briefing says what it asks: its rule variant (sPEAd,
-// StrategPEA...) and target; a lost level costs a life and is played again.
+// The start screen lists the kinds of level (sPEAd, StrategPEA...): each
+// opens a box with its rules, a little animation and a few practice rounds
+// (a test run of that kind alone). "How to play" has the rest of the rules.
+//
+// Before each level a briefing says what it asks: its target, and its rule
+// variant - with its rules and animation the first two times this player
+// meets it in a game (kept in this browser), then just its name. A lost
+// level costs a life and is played again.
 // Taking the best there was stamps PERFECT! over the board; each cleared
 // level, and the game at its end, gets 1-5 stars (rating.js).
 //
@@ -25,7 +31,7 @@ import { uid } from '../model.js';
 import { h } from '../ui.js';
 import { LANGUAGES, detectLocale, localizeProject, locale, ordinal, setLocale, t, tn } from '../i18n.js';
 import { confetti } from '../confetti.js';
-import { findCount, gameSeed, normalizePuzzleProject } from './model.js';
+import { findCount, firstLevelOf, gameSeed, normalizePuzzleProject } from './model.js';
 import { demoKind, variantDemo } from './demo.js';
 import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
 import { boardView } from './render.js';
@@ -41,6 +47,8 @@ import { fmtDuration, frameLoop, now } from '../widgets/loop.js';
 const app = document.getElementById('app');
 const NAME_KEY = 'cgtb.puzzle.name';
 const GAMES_KEY = 'cgtb.puzzle.games.'; // + project id: { name: games finished }
+const SEEN_KEY = 'cgtb.puzzle.seen.'; // + project id: { name: { variant: levels briefed } }
+const SHOW_RULES = 2; // the rules in the briefing the first two times
 const PATH_MS = 40; // pointer path: at most one point per 40 ms
 const PATH_MAX = 160;
 const TAG_H = 34; // room for the level's name over the board
@@ -54,6 +62,7 @@ let scoresError = '';
 let run = null;
 let session = null;
 let playing = null; // the level being played: { lv, round, view, goAt, ... }
+let seen = null; // { variant: levels briefed } for this player (null in test runs)
 
 const P = () => project.puzzle;
 const tileOf = (id) => P().tiles.find((x) => x.id === id);
@@ -71,6 +80,17 @@ function setGamesFinished(name, n) {
   const all = gamesFinished();
   all[nameKey(name)] = n;
   try { localStorage.setItem(GAMES_KEY + pid, JSON.stringify(all)); } catch { /* private window */ }
+}
+// How many levels of each kind a player has been briefed on (in games, not
+// practice).
+function seenKinds(name) {
+  try { return (JSON.parse(localStorage.getItem(SEEN_KEY + pid) || '{}') || {})[nameKey(name)] || {}; } catch { return {}; }
+}
+function setSeenKinds(name, seen) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(SEEN_KEY + pid) || '{}') || {}; } catch { /* none yet */ }
+  if (seen) all[nameKey(name)] = seen; else delete all[nameKey(name)];
+  try { localStorage.setItem(SEEN_KEY + pid, JSON.stringify(all)); } catch { /* private window */ }
 }
 // The level a player's next game starts on.
 function startLevelFor(name) {
@@ -141,7 +161,8 @@ function tileLegend() {
     const svg = s('svg', { viewBox: `${-w / 2} ${-hh / 2} ${w} ${hh}`, class: 'pz-legend-icon', 'aria-hidden': 'true', style: w > hh ? `width: ${Math.round((34 * w) / hh / 1.6)}px` : null },
       iconFor(tile, { w, h: hh }));
     // (The first level it can turn up on: the puzzle's, or a variant's.)
-    const firsts = [...P().introduce, ...P().variants.flatMap((v) => v.introduce || [])].filter((r) => r.tile === tile.id).map((r) => r.from);
+    const firsts = [...P().introduce, ...P().variants.flatMap((v) => (v.introduce || []).map((r) => ({ ...r, from: Math.max(r.from, firstLevelOf(P(), v.id) || r.from) })))]
+      .filter((r) => r.tile === tile.id).map((r) => r.from);
     const from = firsts.length ? Math.min(...firsts) : null;
     return h('li', { class: `pz-legend-${tile.role}` }, svg, h('span', {}, h('b', {}, tile.name), h('br'),
       h('span', { class: 'pz-muted' }, note, from > 1 ? ` · ${t('from level {n}', { n: from })}` : '')));
@@ -170,7 +191,7 @@ function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {
   const kind = demoKind(v);
   if (kind === 'memory') {
     return t('Remember the {n} squares with a {tile}: after {r} seconds every square hides under a ?. Then tap all {n} in {s} seconds. Tap anything else and you lose a life.',
-      { n: n ?? findCount(v, v.from), tile: tileName(goodTile()), r: Math.round(v.revealMs / 100) / 10, s: sec });
+      { n: n ?? findCount(v, firstLevelOf(P(), v.id) ?? v.from, firstLevelOf(P(), v.id) ?? v.from), tile: tileName(goodTile()), r: Math.round(v.revealMs / 100) / 10, s: sec });
   }
   if (kind === 'blast') return t('Tap a {tile} to blow it up, then drag one rectangle, in {s} seconds. Get close to the best there is.', { tile: tileName(badTile()), s: sec });
   if (kind === 'path') {
@@ -184,16 +205,69 @@ function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {
   return t('Press, drag one rectangle round the {tile}s and lift, in {s} seconds.', { tile: tileName(goodTile()), s: sec });
 }
 
-// The start screen's list of level kinds (when there is more than one).
-function variantList() {
+// The start screen's list of level kinds (when there is more than one):
+// each opens its box (rules, animation, practice).
+function variantList(nameInput) {
   if (!hasVariants()) return null;
+  const kinds = [...P().variants].map((v) => ({ v, n: firstLevelOf(P(), v.id) ?? v.from })).sort((a, b) => a.n - b.n);
   return h('div', { class: 'pz-variants' },
     h('h2', {}, tn(P().variants.length, '{n} kind of level', '{n} kinds of level')),
-    h('ul', {}, P().variants.map((v) => h('li', { class: 'pz-variant' },
-      variantDemo(v, P()),
-      h('div', {}, h('b', { class: 'pz-variant-name' }, v.name), v.base ? null : h('span', { class: 'pz-muted' }, ` · ${t('from level {n}', { n: v.from })}`),
-        h('p', {}, variantRules(v)))))));
+    h('p', { class: 'pz-muted pz-variants-hint' }, t('Tap one to see how it works and practise it.')),
+    h('ul', {}, kinds.map(({ v, n }) => h('li', {},
+      h('button', { class: 'pz-kind', type: 'button', onclick: () => kindBox(v, nameInput) },
+        h('b', { class: 'pz-variant-name' }, v.name),
+        h('span', { class: 'pz-muted' }, n > 1 ? t('from level {n}', { n }) : t('from the start')),
+        h('span', { class: 'pz-kind-go', 'aria-hidden': 'true' }, '›'))))));
 }
+
+// A box over the page (Escape or ✕ closes it). buttons: [{ label, kind, onClick }].
+function box(title, body, buttons = []) {
+  const last = document.activeElement;
+  const close = () => { overlay.remove(); removeEventListener('keydown', key); last?.focus?.({ preventScroll: true }); };
+  const key = (e) => { if (e.key === 'Escape') close(); };
+  const shut = h('button', { class: 'pz-box-close', type: 'button', title: t('Close'), 'aria-label': t('Close'), onclick: close }, '✕');
+  const overlay = h('div', { class: 'pz-box-overlay', onmousedown: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: 'pz-box', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'pz-box-head' }, h('h2', {}, title), shut),
+      h('div', { class: 'pz-box-body' }, body),
+      buttons.length ? h('div', { class: 'pz-box-buttons' }, buttons.map((b) => h('button', {
+        class: `wg-btn ${b.kind || ''}`, type: 'button', onclick: () => { close(); b.onClick?.(); },
+      }, b.label))) : null));
+  addEventListener('keydown', key);
+  document.body.append(overlay);
+  (overlay.querySelector('.wg-btn.primary') || shut).focus({ preventScroll: true });
+  return { close };
+}
+
+const PRACTICE_ROUNDS = 3;
+// One kind of level: its rules and animation, and a few rounds to practise.
+function kindBox(v, nameInput) {
+  const n = firstLevelOf(P(), v.id) ?? v.from;
+  box(v.name, h('div', { class: `pz-kind-box pz-brief-${demoKind(v)}` },
+    variantDemo(v, P()),
+    h('p', {}, variantRules(v)),
+    h('p', { class: 'pz-muted' }, n > 1 ? t('In a game it first comes on level {n}.', { n }) : t('Most levels in a game are this kind.'))), [
+    { label: tn(PRACTICE_ROUNDS, 'Practise: {n} round ▶', 'Practise: {n} rounds ▶'), kind: 'primary', onClick: () => startRun(playerName(nameInput), { practice: { variant: v.id, rounds: PRACTICE_ROUNDS } }) },
+    { label: t('Close') },
+  ]);
+}
+
+// The rest of the rules (the tiles, scoring, the end of a game).
+function rulesBox() {
+  const R = project.rules || {};
+  box(t('How to play'), h('div', { class: 'pz-rules' },
+    tileLegend(),
+    R.overview ? h('p', {}, R.overview) : null,
+    R.objective ? h('p', {}, R.objective) : null,
+    R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
+    R.endGame ? h('p', { class: 'pz-muted' }, R.endGame) : null), [{ label: t('Close'), kind: 'primary' }]);
+}
+
+const playerName = (input) => {
+  const n = input.value.trim();
+  if (n) saveName(n);
+  return n || t('Player');
+};
 
 function languagePicker(onChange) {
   return h('label', { class: 'pz-lang' }, '🌐 ',
@@ -204,11 +278,7 @@ function languagePicker(onChange) {
 function welcome() {
   stopPlaying();
   const name = h('input', { type: 'text', maxlength: 24, value: savedName(), placeholder: t('Your name'), autocomplete: 'nickname', 'aria-label': t('Your name') });
-  const start = () => {
-    const n = name.value.trim();
-    if (n) saveName(n);
-    startRun(n || t('Player'));
-  };
+  const start = () => startRun(playerName(name));
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   const R = project.rules || {};
   const test = opts.level || opts.seed != null || opts.variant;
@@ -221,7 +291,7 @@ function welcome() {
     if (test || n <= 1) { startNote.hidden = true; return; }
     startNote.hidden = false;
     startNote.append(t('You start at level {n}.', { n }), ' ',
-      h('button', { class: 'pz-link', type: 'button', onclick: () => { setGamesFinished(who, 0); showStart(); } }, t('Start from level 1 again')));
+      h('button', { class: 'pz-link', type: 'button', onclick: () => { setGamesFinished(who, 0); setSeenKinds(who, null); showStart(); } }, t('Start from level 1 again')));
   };
   name.addEventListener('input', showStart);
   showStart();
@@ -229,12 +299,17 @@ function welcome() {
     h('div', { class: 'pz-card pz-welcome' },
       h('div', { class: 'pz-title-row' }, h('h1', {}, project.name), languagePicker(() => { localize(); welcome(); })),
       R.intro ? h('p', { class: 'pz-intro' }, R.intro) : null,
-      tileLegend(),
-      variantList(),
-      R.overview ? h('p', {}, R.overview) : null,
-      R.objective ? h('p', {}, R.objective) : null,
-      R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
-      R.endGame ? h('p', { class: 'pz-muted' }, R.endGame) : null,
+      // (With kinds of level, the rules are in boxes: one per kind, and How to play.)
+      ...(hasVariants() ? [
+        variantList(name),
+        h('p', {}, h('button', { class: 'pz-link', type: 'button', onclick: rulesBox }, t('How to play: the tiles, scoring and lives'))),
+      ] : [
+        tileLegend(),
+        R.overview ? h('p', {}, R.overview) : null,
+        R.objective ? h('p', {}, R.objective) : null,
+        R.scoring ? h('p', { class: 'pz-muted' }, R.scoring) : null,
+        R.endGame ? h('p', { class: 'pz-muted' }, R.endGame) : null,
+      ]),
       test ? h('p', { class: 'pz-test-note' }, t('Test run: starting at level {n}. Not on the high scores.', { n: opts.level || 1 })) : null,
       h('div', { class: 'pz-start-row' }, name, h('button', { class: 'wg-btn primary big', onclick: start }, t('Start ▶'))),
       startNote),
@@ -259,14 +334,18 @@ function highScores(highlight = null) {
 }
 
 // ================================================================ a run
-function startRun(name) {
+// practice: { variant, rounds } - a few rounds of one kind (a new board each
+// time, off the high scores).
+function startRun(name, { practice = null } = {}) {
   const test = !!(opts.level || opts.seed != null || opts.variant);
-  const seed = opts.seed ?? gameSeed(P());
-  run = createRun(project, { seed, name, startLevel: opts.level || startLevelFor(name), test, variant: opts.variant });
+  const seed = practice ? (Math.random() * 2 ** 32) >>> 0 : opts.seed ?? gameSeed(P());
+  run = createRun(project, { seed, name, startLevel: opts.level || startLevelFor(name), test, variant: opts.variant, practice });
+  // (The kinds this player has been briefed on, in games.)
+  seen = run.test ? null : seenKinds(name);
   session = {
     id: uid('v_'),
     kind: 'puzzle',
-    name: `${raw.name} - ${name}`,
+    name: `${raw.name} - ${name}${practice ? ` (${t('practice')})` : ''}`,
     projectId: raw.id,
     created: Date.now(),
     state: { status: 'playing', players: [{ id: 'p1', name, controller: 'human' }], turn: { number: run.level }, result: null },
@@ -282,11 +361,11 @@ let stage = null;
 let hud = null;
 function buildStage() {
   hud = {
-    level: statWidget({ label: t('Level'), value: 1 }),
+    level: statWidget({ label: run.practice ? t('Round') : t('Level'), value: 1 }),
     meter: meterWidget({ label: t('Taken') }),
     total: scoreWidget({ label: t('Total') }),
     timer: timerWidget({ label: t('Time') }),
-    lives: P().lives > 1 ? livesWidget({ label: t('Lives'), max: P().lives }) : null,
+    lives: P().lives > 1 && !run.practice ? livesWidget({ label: t('Lives'), max: P().lives }) : null,
   };
   stage = h('div', { class: 'pz-stage' });
   app.replaceChildren(h('div', { class: 'pz-game' },
@@ -315,7 +394,7 @@ async function playLevel() {
   if (lv.kind === 'path') view.ends(lv.ends.start, lv.ends.end, { open: !lv.target });
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false, tag: null };
   const me = playing;
-  hud.level.set(lv.n);
+  hud.level.set(run.practice ? run.levels.length + 1 : lv.n);
   hud.meter.set(0, { mark: markOf(lv) });
   hud.timer.set(lv.timeLimitMs, lv.timeLimitMs);
   session.state.turn.number = lv.n;
@@ -395,13 +474,23 @@ const markOf = (lv) => (lv.target && meterMax(lv) ? (100 * lv.target) / meterMax
 // is, and the lives left; level rule variants will add their lines here.
 function briefing(lv) {
   const lines = [];
-  // The rule variant (when the puzzle has more than one): its name, what it
-  // asks, and a little animation of the moves.
+  // The rule variant (when the puzzle has more than one): its name, and the
+  // first two times this player meets it in a game (always in practice and
+  // test runs), what it asks and a little animation of the moves.
   if (hasVariants() || lv.rects > 1) {
-    lines.push(h('div', { class: `pz-brief-variant pz-brief-${demoKind(lv.variant)}` },
-      variantDemo(lv.variant, P()),
-      h('div', {}, h('b', { class: 'pz-variant-name' }, lv.variant.name || ''),
-        h('p', {}, variantRules(lv.variant, { ms: lv.timeLimitMs, n: lv.best.count })))));
+    const id = lv.variant.id || '';
+    // (A retry shows what its first try did.)
+    if (seen && !lv.attempt) seen[id] = (seen[id] || 0) + 1;
+    if (seen && !lv.attempt) setSeenKinds(run.name, seen);
+    const k = seen ? seen[id] || 1 : 0; // the how-manyth level of this kind
+    const full = !seen || k <= SHOW_RULES;
+    const name = h('b', { class: 'pz-variant-name' }, lv.variant.name || '');
+    lines.push(full
+      ? h('div', { class: `pz-brief-variant pz-brief-${demoKind(lv.variant)}` },
+        variantDemo(lv.variant, P()),
+        h('div', {}, name, seen && k === 1 && !lv.variant.base ? h('span', { class: 'pz-new' }, t('New!')) : null,
+          h('p', {}, variantRules(lv.variant, { ms: lv.timeLimitMs, n: lv.best.count }))))
+      : h('div', { class: 'pz-brief-variant pz-brief-short' }, name));
   }
   if (lv.kind === 'memory') {
     // (Every target must be found: no separate target line.)
@@ -426,7 +515,8 @@ function briefing(lv) {
       : t('{pct}% of the biggest rectangle on this plate.', { pct })));
   }
   if (lv.attempt) lines.push(h('p', {}, t('Try {n}, on a new plate.', { n: lv.attempt + 1 })));
-  if (P().lives > 1) lines.push(h('p', { class: 'pz-brief-lives' }, '♥'.repeat(run.lives), ' ', tn(run.lives, '{n} life left', '{n} lives left')));
+  if (P().lives > 1 && !run.practice) lines.push(h('p', { class: 'pz-brief-lives' }, '♥'.repeat(run.lives), ' ', tn(run.lives, '{n} life left', '{n} lives left')));
+  if (run.practice) return { title: t('Practice: round {n} of {of}', { n: run.levels.length + 1, of: run.practice.rounds }), subtitle: lv.spec.name || '', lines };
   return { title: t('Level {n}', { n: lv.n }), subtitle: lv.spec.name || '', lines };
 }
 
@@ -550,7 +640,7 @@ async function endLevel() {
     await new Promise((r) => setTimeout(r, st ? 1300 : missed ? 900 : 350));
     const B = rec.bonus;
     const tl = tally(stage, {
-      title: t('Level {n} cleared!', { n: rec.n }),
+      title: run.practice ? t('Round {n} cleared!', { n: rec.round }) : t('Level {n} cleared!', { n: rec.n }),
       // (A happy pea gives a good result, a sad sprout a poor one.)
       mascot: mascotFor(P(), rec.stars >= 4 || st ? 'happy' : rec.stars <= 2 ? 'sad' : ''),
       rows: [
@@ -584,7 +674,7 @@ async function endLevel() {
           ? (rec.rects ? t('Perfect: as much as {n} rectangles could take!', { n: rec.rects.length }) : t('Perfect: the biggest rectangle there was!'))
           : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
-      button: run.status === 'complete' ? t('Finish') : t('Next level ▶'),
+      button: run.status === 'complete' ? t('Finish') : run.practice ? t('Next round ▶') : t('Next level ▶'),
     });
     if (reached.length || (rec.selected >= rec.best && !st)) confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] });
     await tl.done;
@@ -604,11 +694,11 @@ async function endLevel() {
     }
     await new Promise((r) => setTimeout(r, rec.reason === 'forbidden' ? 1100 : rec.reason === 'short' || rec.reason === 'exact' || me.lv.kind === 'path' ? 900 : 600));
     if (playing !== me) return;
-    if (run.status !== 'playing') return endRun(rec);
-    // A life lost: the same level again, on a new plate.
+    if (run.status !== 'playing' && !run.practice) return endRun(rec);
+    // A life lost: the same level again, on a new plate. (Practice: the next round.)
     const tl = tally(stage, {
       title: lostTitle(rec, me.lv.board),
-      subtitle: tn(run.lives, 'You have {n} life left.', 'You have {n} lives left.'),
+      subtitle: run.practice ? '' : tn(run.lives, 'You have {n} life left.', 'You have {n} lives left.'),
       tone: 'bad',
       mascot: mascotFor(P(), 'crying'),
       extra: h('div', { class: 'pz-tally-extra' },
@@ -619,10 +709,11 @@ async function endLevel() {
         rec.reason === 'exact' ? h('p', { class: 'pz-muted' }, t('You took {n}; it had to be exactly {target}. One way to do it is dashed.', { n: rec.selected, target: rec.exact })) : null,
         rec.reason === 'timeout' && me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, t('Your path took {n} of the {target} needed. The longest path is dashed.', { n: rec.selected, target: rec.target })) : null,
         me.lv.kind === 'memory' ? h('p', { class: 'pz-muted' }, t('{n} of {of} found (the others are dashed).', { n: rec.selected, of: rec.best })) : null),
-      button: t('Try again ▶'),
+      button: run.practice ? (run.status === 'complete' ? t('Finish') : t('Next round ▶')) : t('Try again ▶'),
     });
     await tl.done;
     if (playing !== me) return;
+    if (run.status === 'complete') return endRun();
     playLevel();
   }
 }
@@ -668,6 +759,7 @@ function lostTitle(rec, board) {
 }
 
 async function endRun(rec = null) {
+  if (run.practice) return endPractice();
   const me = playing;
   // (Test runs, and runs that cleared nothing, stay off the high scores.)
   const entry = run.test || !levelsCleared(run) ? null : runEntry(run, { sid: session.id });
@@ -709,6 +801,33 @@ async function endRun(rec = null) {
   playing = null;
   if (goMenu) { await loadScores(); scores = entry ? keepScores(scores, [entry]) : scores; welcome(); return; }
   startRun(run.name);
+}
+
+// The end of a few practice rounds: how they went, and again or the menu.
+async function endPractice() {
+  const me = playing;
+  session.state.status = 'ended';
+  session.state.result = { total: run.total, levels: levelsCleared(run), end: run.end };
+  save(true);
+  const v = P().variants.find((x) => x.id === run.practice.variant);
+  const cleared = run.levels.filter((l) => l.passed).length;
+  const good = cleared === run.levels.length;
+  const tl = tally(stage || app, {
+    title: t('Practice over'),
+    subtitle: v?.name || '',
+    tone: good ? 'good' : 'bad',
+    mascot: mascotFor(P(), good || run.rating?.stars >= 4 ? 'happy' : cleared ? '' : 'sad'),
+    rows: [{ label: t('Rounds cleared'), value: cleared, format: (x) => `${x} / ${run.levels.length}` }],
+    extra: h('div', { class: 'pz-tally-extra' },
+      run.rating ? h('div', { class: 'pz-rating' }, starRow(run.rating.stars)) : null,
+      h('p', { class: 'pz-muted' }, t('Practice is not on the high scores.'))),
+    buttons: [{ label: t('Practise again'), value: 'again', kind: 'primary' }, { label: t('Menu'), value: 'menu' }],
+  });
+  const again = (await tl.done) === 'again';
+  if (playing !== me && playing) return;
+  playing = null;
+  if (again) startRun(run.name, { practice: run.practice });
+  else welcome();
 }
 
 function stopPlaying() {

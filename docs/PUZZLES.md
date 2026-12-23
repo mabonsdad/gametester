@@ -70,8 +70,22 @@ random boards matched it.
 
 Several puzzle types can share the same boards (`puzzle.variants`). The
 **base** variant is every level's rules unless a scheduled one takes the
-level: the first on its `from` level, then one every `every[0]`-`every[1]`
-levels (the gaps picked at random, the same in every game, like specials).
+level.
+
+**New kinds one at a time** (`puzzle.newKinds`, Greed: `{ after: 3, every:
+[2, 3] }`): the others come in order of their `from` level, which is the
+earliest each can come. A new one starts only once the last one to start
+(sPEAd at first) has been played `after` times. It then comes back every
+`every[0]`-`every[1]` levels until it has been played that often itself, so
+the player has learnt it before the next one arrives. After that it is on
+its own timetable: one every `every[0]`-`every[1]` levels from its last
+learning level (the gaps picked at random, the same in every game, like
+specials). A kind being learnt takes its level over any other. With `after:
+0` each simply starts on its `from` level, as before (the same schedule,
+level for level). `firstLevelOf(puzzle, id)` gives the level each first
+comes on; targets that rise and DisaPEAr's peas count from there. The editor
+shows the first levels beside the setting.
+
 When several are due on the same level, the most overdue for its own gap
 takes it (the levels since it last played over its mean gap, so a rare one
 is not crowded out by a common one); a tie is broken at random, the same in
@@ -153,8 +167,12 @@ On levels that count something other than squares of the plate (DisaPEAr,
 PEAthfinder, SlipPEAry, ExactliPEA, CarROTation) the meter is out of the best, not the
 plate. On ExactliPEA levels it turns red past the number.
 
-Greed has eight. Over the first 80 levels 21 are sPEAd and 14
-PEAthfinder, the common alternative:
+Greed has eight. They first come on levels 4 (StrategPEA), 9 (PEAthfinder),
+15 (TorPEAdo), 21 (DisaPEAr), 26 (SlipPEAry), 33 (ExactliPEA) and 39
+(CarROTation), each after three plays of the one before. Over the first 80
+levels 24 are sPEAd, and PEAthfinder (11) and StrategPEA (10) are the common
+alternatives. "On level 3" below is a kind's `from`, the earliest it can
+come:
 
 * **sPEAd** (the base): one rectangle in 3 s.
 * **StrategPEA**: on level 3, then every 4-6 levels, 3 rectangles in 30 s.
@@ -168,11 +186,11 @@ PEAthfinder, the common alternative:
   more every 6 levels, up to 10), shown for 5 s; then tap every pea in 10 s.
 * **PEAthfinder**: on level 4, then every 3-5 levels. A plate 70% the size
   each way; a path from the ring to the flag in 25 s, holding at least half
-  of the solver's path (65% by level 40). That is about 22 squares on level
-  4 and about 85 by level 45. Courgettes are brought in gradually: 1 or 2 on
-  each PEAthfinder plate from level 4 (so they come in the first game), one
-  more possible every 20 levels; the path must go round them.
-* **SlipPEAry**: on level 10, then every 4-6 levels (7 of the first 80). 3
+  of the solver's path (65% by level 40). That is about 22 squares on its
+  first level and about 85 by level 45. Courgettes are brought in gradually:
+  1 or 2 on each PEAthfinder plate from the first, one more possible every 20
+  levels; the path must go round them.
+* **SlipPEAry**: on level 10, then every 4-6 levels (8 of the first 80). 3
   rectangles one after another in 30 s, the plate sliding down after each;
   together at least 60% of the solver's best (85% by level 50).
 * **ExactliPEA**: on level 25, then every 8-12 levels (rare: about one level
@@ -184,11 +202,28 @@ PEAthfinder, the common alternative:
   could (75% by level 60). With so few carrots the target is rounded up, so
   more carrots keep it from being the very best before then.
 
-The start screen lists the kinds of level, and the briefing names the
-level's: a badge, one line of rules (made from its settings, so they stay
-true when a designer changes them) and a little looping animation of the
-moves (`puzzle/demo.js`: a 6 × 4 plate of the puzzle's own tiles and a
-finger; still with reduced motion). The tag over the board names the variant
+**The start screen** lists the kinds of level in the order they come, each
+with the level it first comes on. Tapping one opens a box with its badge,
+one line of rules and a little looping animation of the moves. The rules are
+made from its settings, so they stay true when a designer changes them; the
+animation (`puzzle/demo.js`) is a 6 × 4 plate of the puzzle's own tiles and
+a finger, still with reduced motion. The box also has **Practise: 3
+rounds**: three levels of that kind from the level it first comes on, a new
+plate each round. A lost round costs no life and moves on to the next
+round. At the end come the rounds cleared and the stars, with "Practise
+again" or the menu. Practice is a test run (`run.practice`), kept off the
+high scores and the analysis, and it doesn't move the player's start level.
+"How to play" opens the rest: the tiles, the overview, the objective,
+scoring and the end of a game. (A puzzle without kinds of level shows those
+on the start screen as before.)
+
+**The briefing** before a level names its kind with the badge. The first
+two times a player meets a kind in a game, it also shows the rules line and
+the animation, with "New!" the first time (not for sPEAd). After that it
+shows just the name. This is counted per player name in the browser
+(`cgtb.puzzle.seen.<project>`); practice doesn't count. A retry shows what
+its first try did. "Start from level 1 again" also clears the count. Test
+runs and practice always show the rules. The tag over the board names the variant
 on every level and counts progress ("StrategPEA · rectangle 2 of 3",
 "SlipPEAry · rectangle 2 of 3 · 40 of 70",
 "TorPEAdo · tap a Brussels sprout to blow it up", "DisaPEAr · remember!
@@ -288,7 +323,8 @@ when it starts.
 
 Before each level a briefing card says the level, its plate, the target
 (squares and % of the biggest rectangle), which try it is and the lives left;
-"Ready ▶" starts it. Later level rule variants will be announced here too.
+"Ready ▶" starts it. The level's kind is shown here too (see the rule
+variants above: its rules the first two times).
 The target is marked on the board meter, which turns green once reached.
 
 Each level starts with a countdown (default 3.0 s, with tenths) in a
