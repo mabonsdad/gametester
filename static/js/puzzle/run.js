@@ -27,7 +27,8 @@
 // each, against the most the solver finds one after another.
 //
 // Stars (rating.js): each cleared level gets 1-5 for how close it came to
-// the best, and the game (run.rating) 1-5 for the mean over every try.
+// the best, and the game (run.rating) 1-5 for the mean over every try. Each
+// 5-star level earns a third of a bonus life (puzzle.extraLife.every: 3).
 //
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
@@ -67,6 +68,7 @@ export function createRun(project, { seed, name = '', startLevel = 1, now = Date
     status: 'playing',
     end: null, // why it ended: forbidden | timeout | empty | short | complete | quit
     lives: project.puzzle.lives || 1,
+    lifeParts: 0, // towards a bonus life (5-star levels)
     tries: {}, // level -> lost attempts (each retry gets a new board)
     levels: [],
     streak: 0, // levels in a row with the biggest rectangle
@@ -118,6 +120,8 @@ export function variantSpec(puzzle, spec) {
   // SlipPEAry: no big tiles (they can't slide), and never turned.
   if (v.gravity) {
     out.rotate = 0;
+    // (New tiles slide in from the top as the plate slides down.)
+    if (v.refill) out.refill = true;
     for (const id of Object.keys(out.counts)) if (defs[id]?.multi) out.counts[id] = 0;
   }
   if ((v.size || 1) !== 1) {
@@ -224,6 +228,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
       name: lv.spec.name || '', cols: lv.spec.cols, rows: lv.spec.rows, shape: lv.spec.shape, mask: lv.spec.mask, rotate: lv.spec.rotate || 0,
       counts: { ...lv.spec.counts }, placement: lv.spec.placement, vary: { ...lv.spec.vary }, generated: lv.spec.generated,
       special: lv.spec.special || [], upright: !!lv.spec.upright, variant: lv.spec.variant || '', fill: lv.spec.fill || undefined, varied: lv.spec.varied || undefined,
+      refill: lv.spec.refill || undefined,
     },
     counts: { ...lv.board.counts },
     best: lv.best.count,
@@ -289,6 +294,15 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
   rec.grade = Math.round(levelGrade(rec, rec.kind) * 10) / 10;
   if (passed) rec.stars = starsFor(rec.grade);
   run.rating = gameRating(run.levels);
+  // A part of a bonus life for 5 stars (puzzle.extraLife: a whole one every
+  // `every` such levels). Not in practice.
+  const every = P.extraLife?.every || 0;
+  if (every && rec.stars === 5 && !run.practice) {
+    run.lifeParts = (run.lifeParts || 0) + 1;
+    if (run.lifeParts >= every) { run.lifeParts = 0; run.lives += 1; rec.extraLife = true; }
+    rec.lifeParts = run.lifeParts;
+    rec.livesLeft = run.lives;
+  }
   return rec;
 }
 

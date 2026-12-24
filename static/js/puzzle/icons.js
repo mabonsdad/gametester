@@ -210,7 +210,10 @@ export function artFor(art, pick = 0, level = 0) {
 
 // A painted character lying left to right across its cells (stood up when
 // the tile is taller than wide), as big as fits.
+// (Kept within its own squares: the size wobble only shrinks it a little,
+// so a row of carrots stays lined up with the plate.)
 function artIcon(tile, art, { light, w, h, scale, pick, level }) {
+  scale = Math.max(0.85, Math.min(1, scale));
   const long = (Math.max(w, h) - 0.12) * scale;
   const short = (Math.min(w, h) - 0.1) * scale;
   const len = Math.min(long, short / art.aspect);

@@ -72,7 +72,7 @@ export function variantDemo(variant, puzzle) {
     g.setAttribute('transform', `translate(${x + w / 2} ${y + hh / 2})`);
     icons.append(g);
   }
-  scene.draw({ over, iconAt, L, svg });
+  scene.draw({ over, iconAt, L, svg, variant });
   // (Reduced motion: a still of the move part way through.)
   if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     setTimeout(() => { svg.setCurrentTime?.(2.6); svg.pauseAnimations?.(); }, 0);
@@ -153,14 +153,20 @@ const SCENES = {
   // sprout too), and a second rectangle takes the new bottom row.
   slip: {
     bad: [[1, 0], [4, 1]],
-    draw({ over, iconAt }) {
+    draw({ over, iconAt, variant }) {
       const D = 6;
       growRect(over, { x: 0, y: 2, w: 3, h: 2, t0: 0.08, t1: 0.24, t2: 0.27, t3: 0.33 }, D);
+      // (With refills, the taken peas come back in from above the plate.)
+      const refill = !!variant?.refill;
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < 3; x++) {
           const g = iconAt[`${x},${y}`];
           if (!g) continue;
-          if (y >= 2) {
+          if (y >= 2 && refill) {
+            // Taken, then in again from above, landing two rows up.
+            anim(g, 'opacity', [[0, 1], [0.32, 1], [0.35, 0], [0.38, 0], [0.47, 1], [1, 1]], D);
+            g.append(s('animateTransform', { attributeName: 'transform', type: 'translate', additive: 'sum', values: '0 0;0 0;0 -4;0 -4;0 -2;0 -2;0 0;0 0', keyTimes: '0;0.35;0.36;0.37;0.47;0.96;0.97;1', dur: `${D}s`, repeatCount: 'indefinite' }));
+          } else if (y >= 2) {
             // Taken: gone until the loop starts again.
             anim(g, 'opacity', [[0, 1], [0.32, 1], [0.35, 0], [0.97, 0], [0.98, 1], [1, 1]], D);
           } else {

@@ -78,7 +78,8 @@
 //                                       on its levels (courgettes);
 //                                       SlipPEAry (`gravity`): after each
 //                                       rectangle its squares clear and the
-//                                       tiles above slide down.
+//                                       tiles above slide down (`refill`:
+//                                       new ones sliding in from the top).
 //                                       When two scheduled variants fall on
 //                                       one level, one is picked at random
 //                                       (the same in every game).
@@ -142,7 +143,7 @@ export const defaultBonus = () => ({ best: 0, streakEvery: 3, streakBonus: 0 });
 export const defaultProgression = () => ({ perGame: 0 });
 export const defaultTarget = () => ({ share: 0 });
 // The rules of a level with no variant.
-export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1, gravity: false, introduce: null });
+export const PLAIN_VARIANT = Object.freeze({ id: '', name: '', base: true, mechanic: '', rects: 1, blasts: 0, timeLimitMs: null, revealMs: 5000, find: null, target: null, every: [5, 5], from: 1, values: null, counts: null, exact: null, options: null, size: 1, gravity: false, refill: false, introduce: null });
 
 export function defaultPuzzle() {
   return {
@@ -236,6 +237,8 @@ export function normalizePuzzle(pz = {}) {
   out.target = { ...defaultTarget(), ...(pz.target || {}) };
   out.target.share = Math.max(0, Math.min(1, num(out.target.share, 0)));
   out.lives = clampInt(pz.lives, 1, 9, 1);
+  // A bonus life for every `every` levels with 5 stars (0: none).
+  out.extraLife = { every: clampInt(pz.extraLife?.every, 0, 20, 3) };
   out.variants = (Array.isArray(pz.variants) ? pz.variants : []).map(normalizeVariant);
   // New kinds of level one at a time (see scheduledVariant): after = plays of
   // the last one first (0: each on its own first level), every = its gaps
@@ -311,6 +314,8 @@ export function normalizeVariant(v = {}, i = 0) {
     // SlipPEAry: after each rectangle its squares clear and the tiles above
     // slide down (no big tiles on its plates, none turned).
     gravity: !!v.gravity,
+    // (SlipPEAry: new tiles slide in from the top, as many sprouts as the plate has.)
+    refill: !!v.gravity && !!v.refill,
     // Tiles brought in on its levels, like puzzle.introduce (PEAthfinder:
     // 1-2 courgettes, more later).
     introduce: Array.isArray(v.introduce) && v.introduce.length ? v.introduce.map(normalizeIntroduce).filter((r) => r.tile) : null,

@@ -161,3 +161,5 @@ html.pz-html, .pz-body { margin: 0; height: 100%; background: var(--pz-bg); colo
   .pz-star-on { animation: none; }
 }
 @keyframes pz-stamp-still { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+.pz-bonus-part { color: #ff8a9a; font-weight: 700; }
+.pz-bonus-life { color: #ff8a9a; }

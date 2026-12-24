@@ -198,6 +198,7 @@ function variantRules(v, { ms = v.timeLimitMs ?? P().timing.timeLimitMs, n } = {
     return t('Press on the ring and drag a path through side-by-side squares to the flag, in {s} seconds: never onto a {bad}, never through a square twice. The flag opens once your path reaches the target.',
       { bad: tileName(badTile()), s: sec });
   }
+  if (kind === 'slip' && v.refill) return t('Draw {n} rectangles, one after another, in {s} seconds. After each one its squares are cleared, everything above slides down and new {tile}s and {bad}s slide in at the top. Together they must reach the target.', { n: v.rects, s: sec, tile: tileName(goodTile()), bad: tileName(badTile()) });
   if (kind === 'slip') return t('Draw {n} rectangles, one after another, in {s} seconds. After each one its squares are cleared and everything above slides down. Together they must reach the target.', { n: v.rects, s: sec });
   if (kind === 'exact') return t('Drag one rectangle holding exactly the number of squares on the card, in {s} seconds. You can pull back to take fewer; lift to keep it.', { s: sec });
   if (kind === 'only') return t('Only {tile}s count. Drag one rectangle that catches as many as it can, in {s} seconds, without taking a {bad}.', { tile: tileName(onlyTile(v)), bad: tileName(badTile()), s: sec });
@@ -365,7 +366,7 @@ function buildStage() {
     meter: meterWidget({ label: t('Taken') }),
     total: scoreWidget({ label: t('Total') }),
     timer: timerWidget({ label: t('Time') }),
-    lives: P().lives > 1 && !run.practice ? livesWidget({ label: t('Lives'), max: P().lives }) : null,
+    lives: (P().lives > 1 || P().extraLife.every) && !run.practice ? livesWidget({ label: t('Lives'), max: P().lives }) : null,
   };
   stage = h('div', { class: 'pz-stage' });
   app.replaceChildren(h('div', { class: 'pz-game' },
@@ -373,8 +374,10 @@ function buildStage() {
       h('button', { class: 'pz-quit', title: t('Stop'), 'aria-label': t('Stop'), onclick: quit }, '✕')),
     stage));
   hud.total.set(run.total, { animate: false });
-  hud.lives?.set(run.lives);
+  showLives();
 }
+// The hearts, and the part of the next bonus life earned.
+const showLives = () => hud?.lives?.set(run.lives, { part: P().extraLife.every ? (run.lifeParts || 0) / P().extraLife.every : 0 });
 
 function fitBoard() {
   if (!playing?.view || !stage) return;
@@ -389,7 +392,8 @@ async function playLevel() {
   if (!lv) return endRun();
   const round = startRound(project, lv);
   // (TorPEAdo: the sprouts are about to be blown up, and look it.)
-  const view = boardView(lv.board, lv.puzzle || P(), { mood: lv.blasts ? 'scared' : '' });
+  // (Practice rounds look like early levels, whichever level they are.)
+  const view = boardView(lv.board, lv.puzzle || P(), { mood: lv.blasts ? 'scared' : '', early: !!run.practice });
   // (PEAthfinder: the start and the end show from the first.)
   if (lv.kind === 'path') view.ends(lv.ends.start, lv.ends.end, { open: !lv.target });
   playing = { lv, round, view, goAt: 0, downAt: null, lockAt: null, path: [], lastPathAt: -1, loop: null, ended: false, tag: null };
@@ -634,6 +638,7 @@ async function endLevel() {
     if (missed) showBest(me, rec);
     const reached = P().highScores.milestones.filter((m) => before < m && run.total >= m);
     hud.total.set(run.total);
+    showLives();
     // The best there was: PERFECT! over the board.
     const st = stampOf(rec, me.lv.kind);
     if (st) { stamp(st); confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] }); }
@@ -663,6 +668,9 @@ async function endLevel() {
       total: { label: t('Total'), from: before, to: run.total },
       extra: h('div', { class: 'pz-tally-extra' },
         rec.stars ? starRow(rec.stars, { small: true }) : null,
+        // (5 stars: a part of a bonus life, or a whole one.)
+        rec.extraLife ? h('p', { class: 'pz-milestone pz-bonus-life' }, '♥ ', t('A bonus life!'))
+          : rec.lifeParts ? h('p', { class: 'pz-bonus-part' }, '♥ ', t('{n} of {of} towards a bonus life', { n: rec.lifeParts, of: P().extraLife.every })) : null,
         rec.target && !['memory', 'exact'].includes(me.lv.kind) ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
         me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? t('Perfect: the longest path there was!')
@@ -683,7 +691,7 @@ async function endLevel() {
     playLevel();
   } else {
     stage.classList.add(`pz-lost-${rec.reason}`);
-    hud.lives?.set(run.lives);
+    showLives();
     // Short of the target: show what was there to take.
     if (rec.reason === 'short' || rec.reason === 'exact' || (me.lv.kind === 'path' && rec.reason === 'timeout')) showBest(me, rec);
     // DisaPEAr: where they all were.

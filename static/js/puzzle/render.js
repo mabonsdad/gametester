@@ -30,7 +30,11 @@ const GAP = 0.06; // between cells
 
 // mood: a face for the forbidden tiles' painted characters ('scared': about
 // to be blown up).
-export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
+// early: drawn as an early level whatever its number (practice rounds): few
+// faces, little change of shade, size or colour.
+export function boardView(board, puzzle, { className = '', mood = '', early = false } = {}) {
+  const artLevel = early ? 1 : board.n || 0;
+  const wobble = (x) => (early ? { scale: 1, hue: 0, light: 0 } : { scale: x.scale, hue: x.hue, light: x.light });
   const tiles = Object.fromEntries(puzzle.tiles.map((t) => [t.id, t]));
   const L = puzzle.look || {};
   const W = board.cols + PAD * 2;
@@ -57,17 +61,24 @@ export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
   else for (const c of board.cells) if (c.tile) plate.append(s('rect', { x: c.x - PAD, y: c.y - PAD, width: 1 + 2 * PAD, height: 1 + 2 * PAD, rx: 0.3 }));
   const cells = s('g', { class: 'pz-cells' });
   const icons = s('g', { class: 'pz-icons' });
+  // A one-square tile's icon. (A painted pea's shade and face, the same
+  // every time this board is drawn; a SlipPEAry newcomer's its own.)
+  const cellIcon = (c) => {
+    const tile = tiles[c.tile];
+    if (!tile) return null;
+    const rng = makeRng(c.fed ? seedFrom('face', board.seed, 'fed', c.x, c.fed) : seedFrom('face', board.seed, 'cell', c.i));
+    const w = wobble(c);
+    const g = iconFor(tile, { r: (tile.size / 2) * w.scale, hue: w.hue, light: w.light, rng, level: artLevel, mood: tile.role === 'forbidden' ? mood : '' });
+    if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
+    g.dataset.i = c.i;
+    return g;
+  };
   for (const c of board.cells) {
     if (!c.tile || c.piece != null) continue;
     cells.append(s('rect', { class: 'pz-cell', x: c.x + GAP / 2, y: c.y + GAP / 2, width: 1 - GAP, height: 1 - GAP, rx: 0.14, fill: L.cell || '#e9e4d0' }));
-    const tile = tiles[c.tile];
-    if (!tile) continue;
-    // (A painted pea's shade and face, the same every time this board is drawn.)
-    const rng = makeRng(seedFrom('face', board.seed, 'cell', c.i));
-    const g = iconFor(tile, { r: (tile.size / 2) * c.scale, hue: c.hue, light: c.light, rng, level: board.n || 0, mood: tile.role === 'forbidden' ? mood : '' });
+    const g = cellIcon(c);
+    if (!g) continue;
     g.setAttribute('transform', `translate(${c.x + 0.5} ${c.y + 0.5})`);
-    if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
-    g.dataset.i = c.i;
     icons.append(g);
   }
   // Big tiles: one cell spanning their squares, one icon.
@@ -76,7 +87,8 @@ export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
     const tile = tiles[p.tile];
     if (!tile) continue;
     const rng = makeRng(seedFrom('face', board.seed, p.i));
-    const g = iconFor(tile, { w: p.w, h: p.h, scale: p.scale, hue: p.hue, light: p.light, pick: rng(), rng, level: board.n || 0, mood: tile.role === 'forbidden' ? mood : '' });
+    const w = wobble(p);
+    const g = iconFor(tile, { w: p.w, h: p.h, scale: w.scale, hue: w.hue, light: w.light, pick: rng(), rng, level: artLevel, mood: tile.role === 'forbidden' ? mood : '' });
     g.setAttribute('transform', `translate(${p.x + p.w / 2} ${p.y + p.h / 2})`);
     if (tile.role === 'target' && tile.value === 0) g.setAttribute('opacity', '0.35');
     g.dataset.piece = p.i;
@@ -86,6 +98,13 @@ export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
   const coverG = s('g', { class: 'pz-cover' });
   const blastG = s('g', { class: 'pz-blasts' });
   const pathG = s('g', { class: 'pz-path' });
+  // (SlipPEAry with refills: new tiles come in from above, hidden until
+  // they reach the plate.)
+  if (board.refill) {
+    const id = `pz-clip-${Math.random().toString(36).slice(2, 9)}`;
+    root.append(s('defs', {}, s('clipPath', { id }, s('rect', { x: -PAD, y: -PAD, width: W, height: H, rx: 0.45 }))));
+    icons.setAttribute('clip-path', `url(#${id})`);
+  }
   root.append(plate, cells, icons, blastG, pathG, coverG, over);
   const iconOf = (i) => {
     const c = board.cells[i];
@@ -268,9 +287,10 @@ export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
       over.append(e);
       marks.push(e);
     },
-    // Cleared squares' tiles pop away; the tiles above slide down into them.
+    // Cleared squares' tiles pop away; the tiles above slide down into them,
+    // and new ones (added: { i, from }) slide in from above the plate.
     // (The board's cells have already changed; this moves the icons.)
-    fall({ removed = [], moves = [] } = {}, { animate = true } = {}) {
+    fall({ removed = [], moves = [], added = [] } = {}, { animate = true } = {}) {
       const gone = removed.map((i) => icons.querySelector(`[data-i="${i}"]`)).filter(Boolean);
       const moving = moves.map(([from, to]) => [icons.querySelector(`[data-i="${from}"]`), from, to]).filter(([e]) => e);
       for (const e of gone) {
@@ -292,6 +312,23 @@ export function boardView(board, puzzle, { className = '', mood = '' } = {}) {
         e.getBoundingClientRect();
         e.style.transition = `transform ${ms}ms cubic-bezier(.5, 0, .9, .6) 120ms`;
         e.style.transform = `translate(${b.x + 0.5}px, ${b.y + 0.5}px)`;
+      }
+      for (const { i, from } of added) {
+        const c = board.cells[i];
+        const e = cellIcon(c);
+        if (!e) continue;
+        icons.append(e);
+        // (From `from` rows above the column's top square, which is `top`.)
+        const top = board.cells.find((x) => x.x === c.x && x.tile)?.y ?? 0;
+        const y0 = top - from;
+        if (!animate) { e.style.transform = `translate(${c.x + 0.5}px, ${c.y + 0.5}px)`; continue; }
+        e.style.transform = `translate(${c.x + 0.5}px, ${y0 + 0.5}px)`;
+        e.style.opacity = '0';
+        const ms = Math.round(160 + 60 * Math.sqrt(Math.abs(c.y - y0)));
+        e.getBoundingClientRect();
+        e.style.transition = `transform ${ms}ms cubic-bezier(.5, 0, .9, .6) 120ms, opacity ${Math.round(ms * 0.6)}ms 120ms`;
+        e.style.transform = `translate(${c.x + 0.5}px, ${c.y + 0.5}px)`;
+        e.style.opacity = '';
       }
     },
     // A dashed line through squares (the solver's path, after a level).

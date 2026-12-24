@@ -48,18 +48,33 @@ export function meterWidget({ label = t('Level'), digits = 0 } = {}) {
 }
 
 // Lives as hearts: set(n) (one goes grey, with a shake, when n drops).
+// Hearts: set(n, { part }) - part (0-1) is how much of the next bonus life
+// has been earned, shown as a heart filling up from the bottom. Past `max`
+// the bonus ones are added; past 5 it shows one heart and "x n".
 export function livesWidget({ label = t('Lives'), max = 3 } = {}) {
-  const hearts = Array.from({ length: max }, () => h('i', { class: 'wg-heart', 'aria-hidden': 'true' }, '♥'));
-  const row = h('b', { class: 'wg-value wg-hearts' }, hearts);
+  const row = h('b', { class: 'wg-value wg-hearts' });
   const el = h('div', { class: 'wg wg-lives', role: 'img' }, h('span', { class: 'wg-label' }, label), row);
+  const MANY = 5;
   let shown = max;
+  const heart = (cls = '') => h('i', { class: `wg-heart ${cls}`, 'aria-hidden': 'true' }, '♥');
+  const draw = (n, part, grew) => {
+    const list = [];
+    if (Math.max(n, max) > MANY) list.push(heart(n ? '' : 'wg-heart-off'), h('i', { class: 'wg-heart-count' }, `×${n}`));
+    else for (let i = 0; i < Math.max(n, max); i++) list.push(heart(`${i >= n ? 'wg-heart-off' : ''} ${grew && i === n - 1 ? 'wg-heart-new' : ''}`));
+    if (part > 0) {
+      const fill = h('i', { class: 'wg-heart-fill', style: { clipPath: `inset(${Math.round((1 - part) * 100)}% 0 0 0)` } }, '♥');
+      list.push(h('i', { class: 'wg-heart wg-heart-part', 'aria-hidden': 'true' }, '♥', fill));
+    }
+    row.replaceChildren(...list);
+  };
+  draw(max, 0, false);
   return {
     el,
-    set(n) {
-      hearts.forEach((x, i) => x.classList.toggle('wg-heart-off', i >= n));
+    set(n, { part = 0 } = {}) {
+      draw(n, part, n > shown && !reducedMotion());
       if (n < shown && !reducedMotion()) { el.classList.remove('wg-lost'); void el.offsetWidth; el.classList.add('wg-lost'); }
       shown = n;
-      el.setAttribute('aria-label', `${label}: ${n}`);
+      el.setAttribute('aria-label', part > 0 ? `${label}: ${n} + ${Math.round(part * 100)}%` : `${label}: ${n}`);
     },
   };
 }

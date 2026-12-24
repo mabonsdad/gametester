@@ -174,14 +174,14 @@ levels 24 are sPEAd, and PEAthfinder (11) and StrategPEA (10) are the common
 alternatives. "On level 3" below is a kind's `from`, the earliest it can
 come:
 
-* **sPEAd** (the base): one rectangle in 3 s.
-* **StrategPEA**: on level 3, then every 4-6 levels, 3 rectangles in 30 s.
+* **sPEAd** (the base): one rectangle in 3.5 s.
+* **StrategPEA**: on level 3, then every 4-6 levels, 3 rectangles in 28 s.
   Its target rises from 60% of the best three (two good rectangles will do)
   to 90% by level 40. On a typical board the best two take about three
   quarters of what the best three do, so by then it needs the two biggest and
   most of the third.
 * **TorPEAdo**: on level 5, then every 4-7 levels. Blow up one sprout, then
-  one rectangle in 12 s, at least 85% of the solver's best (95% by level 40).
+  one rectangle in 10 s, at least 85% of the solver's best (95% by level 40).
 * **DisaPEAr**: on level 7, then every 5-8 levels. All sprouts but 3 peas (one
   more every 6 levels, up to 10), shown for 5 s; then tap every pea in 10 s.
 * **PEAthfinder**: on level 4, then every 3-5 levels. A plate 70% the size
@@ -192,7 +192,13 @@ come:
   levels; the path must go round them.
 * **SlipPEAry**: on level 10, then every 4-6 levels (8 of the first 80). 3
   rectangles one after another in 30 s, the plate sliding down after each;
-  together at least 60% of the solver's best (85% by level 50).
+  together at least 60% of the solver's best (85% by level 50). New peas and
+  sprouts slide in at the top to fill each gap (`refill`). Sprouts come as
+  often as the plate has them, so as often as the level gives. The k-th tile
+  into a column is fixed by the board's seed, the column and k
+  (`refillTile`), so the solver plans with the same tiles the player gets,
+  whatever order the rectangles come in. Without `refill` the top is left
+  empty.
 * **ExactliPEA**: on level 25, then every 8-12 levels (rare: about one level
   in 16). One rectangle of exactly a number between 30% and 70% of the
   biggest, in 15 s; pulling back takes fewer.
@@ -213,6 +219,10 @@ plate each round. A lost round costs no life and moves on to the next
 round. At the end come the rounds cleared and the stars, with "Practise
 again" or the menu. Practice is a test run (`run.practice`), kept off the
 high scores and the analysis, and it doesn't move the player's start level.
+Practice boards are drawn as early levels whatever their number
+(`boardView(..., { early: true })`): faces and shades as on level 1, and no
+change of size or colour from square to square. The plate and its tiles are
+the level's own.
 "How to play" opens the rest: the tiles, the overview, the objective,
 scoring and the end of a game. (A puzzle without kinds of level shows those
 on the start screen as before.)
@@ -249,7 +259,9 @@ cut from the character sheets in `art/greed/` with `tools/cut_sprites.py`
 edges in, so white inside an outline stays). Each is named by veg, colour
 and face: `carrot-happy`, `carrot-smug`, `carrot-cheeky`,
 `courgette-yellow-angry` / `-scared` / `-grumpy` and the same in green, and
-`parsnip-happy` / `-smug` / `-cheeky` (not used yet).
+`parsnip-happy` / `-smug` / `-cheeky` (not used yet). A painted big tile
+always fits its own squares: the size wobble that big tiles get is kept
+between 0.85 and 1 for them, so carrots stay in line with the plate.
 
 Peas and sprouts are named `veg-shade-face-looking`: shade 1 (darkest) to
 5 (lightest), measured from each one's colour; the face (`blank`, `happy`,
@@ -320,6 +332,20 @@ when it starts.
   as hearts in the bar) and the level is played again on a new board (a new
   seed for each try). The game ends when the last life goes; the player
   keeps the score.
+* **Bonus lives** (`puzzle.extraLife.every`, default 3; 0 = none): each
+  level with 5 stars earns that share of a life, shown in the bar as a heart
+  filling up from the bottom, so every 3 PERFECT levels give a life back.
+  The tally says "1 of 3 towards a bonus life" or "A bonus life!". Lives
+  can go past the starting number; past 5 the bar shows "♥ ×6". Practice
+  earns none.
+
+**Saved projects keep their own settings**, so a Greed project made before
+a change to the sample doesn't get it. The editor's Game panel says what
+differs and has **Update to the latest Greed…** (`updateFromGreed` in
+`samples.js`). It brings in the sample's rules text, time limit, kinds of
+level (Greed's own replaced by the sample's settings, missing ones added,
+others kept), new kinds one at a time and bonus lives. Tiles, levels, look,
+scoring and high scores stay as they are.
 
 Before each level a briefing card says the level, its plate, the target
 (squares and % of the biggest rectangle), which try it is and the lives left;
