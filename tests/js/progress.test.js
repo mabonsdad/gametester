@@ -1,8 +1,8 @@
 // Unlocks (static/js/progress.js): a smaller deck as a common spirit at first;
-// wins add the Defender, the Cannibal, the first spirits, the Sister, the
-// Hunter, then the last spirits once each of the first has won; later the
-// Wolfhound (13 wins), the Piper (16) and the Sun and Guardian spirits
-// with the Tanner (16 wins, and a win as every other spirit).
+// wins add the Defender (2), the Cannibal (4), the Sister (6), the first
+// spirits (8), the Hunter (10), the Wolfhound (12), Courage, Trust and Power
+// (14), the Piper (18), and the Sun and Shield spirits with the Tanner once
+// every other spirit has won a game.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -31,7 +31,7 @@ test('unlocks: the first deck has no Defender, Cannibal, Sister or Hunter, and n
   assert.ok(!all.some((d) => ['defender', 'cannibal', 'sister', 'hunter', 'wolfhound', 'piper', 'tanner'].includes(d)), 'none of them dealt');
 });
 
-test('unlocks: wins add the cards, then the first spirits, one step at a time', () => {
+test('unlocks: wins add the cards and the first spirits, one step at a time', () => {
   store.clear();
   assert.deepEqual(win(undefined, 'a'), []);
   assert.deepEqual(win(undefined, 'a'), [], 'the same game counts once');
@@ -44,45 +44,53 @@ test('unlocks: wins add the cards, then the first spirits, one step at a time', 
   win(undefined, 'd');
   assert.deepEqual(ids(win(undefined, 'e')), ['cannibal']);
   markNewsShown('g', 'cannibal');
-  assert.match(lockNote('g', ww, 'moon'), /after 6 wins \(4 so far\)/);
+  assert.match(lockNote('g', ww, 'moon'), /after 8 wins \(4 so far\)/);
   win(undefined, 'f');
-  assert.deepEqual(ids(win(undefined, 'g')), ['spirits1']);
+  assert.deepEqual(ids(win(undefined, 'g')), ['sister']);
+  markNewsShown('g', 'sister');
+  win(undefined, 'h');
+  assert.deepEqual(ids(win(undefined, 'i')), ['spirits1']);
   assert.deepEqual([...openSpirits('g', ww)].sort(), ['fortune', 'hunger', 'moon', 'panic']);
   markNewsShown('g', 'spirits1');
-  win('moon', 'h');
-  assert.deepEqual(ids(win('fortune', 'i')), ['sister']);
-  markNewsShown('g', 'sister');
   win('moon', 'j');
-  assert.deepEqual(ids(win('moon', 'k')), ['hunter']);
+  assert.deepEqual(ids(win('fortune', 'k')), ['hunter']);
   markNewsShown('g', 'hunter');
   assert.deepEqual(heldBack('g', ww).sort(), ['piper', 'tanner', 'wolfhound'], 'the expansion cards come later');
 });
 
-test('unlocks: Courage, Trust and Power need a win as each first spirit and more than 12 wins', () => {
-  // 10 wins so far, as Wolf and Foresight.
-  win('moon', 'l'); win('moon', 'm');
-  assert.equal(totalWins(readProgress('g')), 12);
-  assert.match(lockNote('g', ww, 'power'), /won as each of Wolf, Foresight, Hunger and Panic.*Won as: Wolf, Foresight/);
-  assert.deepEqual(ids(win('hunger', 'n')), ['wolfhound'], '13 wins, but not yet as Panic: only the Wolfhound');
+test('unlocks: the Wolfhound at 12 wins; Courage, Trust and Power at 14, however they were won', () => {
+  win('moon', 'l');
+  assert.deepEqual(ids(win('moon', 'm')), ['wolfhound']);
   markNewsShown('g', 'wolfhound');
-  assert.match(nextUnlock('g', ww), /Courage, Trust and Power Spirits once you have won as each of the others/);
-  assert.deepEqual(ids(win('panic', 'o')), ['spirits2']);
+  assert.match(lockNote('g', ww, 'power'), /after 14 wins \(12 so far\)/);
+  win('moon', 'n');
+  assert.deepEqual(ids(win('moon', 'o')), ['spirits2'], 'no win as Hunger or Panic needed');
   markNewsShown('g', 'spirits2');
-  assert.equal(nextUnlock('g', ww), 'the Piper joins the deck after 16 wins');
-  assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length - 2, 'all but the Sun and Guardian');
+  assert.equal(nextUnlock('g', ww), 'the Piper joins the deck after 18 wins');
+  assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length - 2, 'all but the Sun and Shield');
   assert.equal(openSpirits('other game', ww).size, 0, 'kept per game');
 });
 
-test('unlocks: the Piper after 16 wins; Sun, Guardian and the Tanner once every other spirit has won', () => {
-  win('courage', 'p');
-  assert.deepEqual(ids(win('trust', 'q')), ['piper'], '16 wins, but not yet as Power');
+test('unlocks: the Piper after 18 wins; Sun, Shield and the Tanner whenever every other spirit has won', () => {
+  assert.match(lockNote('g', ww, 'sun'), /^Unlocks once you have won as each of .*Power\. Won as: Wolf, Foresight\.$/);
+  win('hunger', 'p'); win('panic', 'q'); win('courage', 'r');
+  assert.deepEqual(ids(win('trust', 's')), ['piper'], '18 wins, but not yet as Power');
   markNewsShown('g', 'piper');
   assert.deepEqual(heldBack('g', ww), ['tanner'], 'the Tanner comes with the last spirits');
-  assert.match(lockNote('g', ww, 'sun'), /Power/);
-  assert.deepEqual(ids(win('power', 'r')), ['spirits3', 'tanner']);
+  assert.match(nextUnlock('g', ww), /Sun and Shield Spirits once you have won as each of the other spirits/);
+  assert.deepEqual(ids(win('power', 't')), ['spirits3', 'tanner']);
   assert.deepEqual(heldBack('g', ww), []);
   assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length);
   assert.equal(nextUnlock('g', ww), '');
+});
+
+test('unlocks: the last spirits can come before the Piper', () => {
+  store.clear();
+  for (let k = 0; k < 14; k++) win(['moon', 'fortune', 'hunger', 'panic'][k % 4], `y${k}`);
+  for (const sp of ['courage', 'trust', 'power']) win(sp, `z${sp}`);
+  assert.equal(totalWins(readProgress('g')), 17);
+  assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length, 'every spirit at 17 wins');
+  assert.deepEqual(heldBack('g', ww), ['piper'], 'the Piper still waits for 18');
 });
 
 test('unlocks: a project without the expansion cards and spirits skips those steps', () => {
