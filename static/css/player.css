@@ -1439,7 +1439,8 @@ body.pv-dragging .pv-coach { opacity: 0; pointer-events: none; transition: opaci
 /* ---------- tips (tips.js): the first time a pause with the rest dimmed, then light reminders */
 .pv-spot { position: fixed; inset: 0; z-index: 70; animation: pv-spot-in .25s ease-out; }
 @keyframes pv-spot-in { from { opacity: 0; } }
-.pv-spot-ring { position: fixed; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(8,5,18,.66); outline: 3px solid #f2c14e; outline-offset: 2px;
+.pv-spot-dim { position: fixed; inset: 0; background: rgba(8,5,18,.66); }
+.pv-spot-ring { position: fixed; border-radius: 12px; outline: 3px solid #f2c14e; outline-offset: 0;
   animation: pv-spot-pulse 1.6s ease-in-out infinite; pointer-events: none; }
 @keyframes pv-spot-pulse { 50% { outline-color: rgba(242,193,78,.35); } }
 .pv-spot-card { position: fixed; width: min(340px, calc(100vw - 20px)); background: #f7d27a; color: #241a00; border: 2px solid #ffe7a8; border-radius: 14px;
@@ -1473,3 +1474,8 @@ body.pv-dragging .pv-coach { opacity: 0; pointer-events: none; transition: opaci
   .pv-opp-zone.pv-fold .pv-tg:not(.loose) { display: none; }
   .pv-opp-zone.pv-fold .pv-empty { display: none; }
 }
+
+/* Too many cards: the turn lozenge says what to do, and the arrows from the hand to the face-up cards run through it. */
+.pv-whose.me.stop, .theme-werewolf .pv-whose.me.stop { background: #ff6a55; color: #2a0700; border: 2px solid #ffb3a6; box-shadow: 0 0 0 3px rgba(255,106,85,.25); animation: pv-stop-pulse 1.8s ease-in-out infinite; max-width: min(92vw, 520px); white-space: normal; text-align: center; }
+@keyframes pv-stop-pulse { 50% { box-shadow: 0 0 0 6px rgba(255,106,85,.12); } }
+@media (prefers-reduced-motion: reduce) { .pv-whose.me.stop { animation: none; } }

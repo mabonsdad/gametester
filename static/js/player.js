@@ -25,6 +25,7 @@ import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, sh
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
 import { closeTips, setTipsOn, showTips, spotlightOpen, tipsOn } from './tips.js';
+import { addOptions, canGuide, handSets, rigDeal, rigTake, smallerSet, stealSetup } from './guide.js';
 import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
 import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
@@ -1065,7 +1066,11 @@ function start() {
   game = myDeck(applyVariants(base, choices.picks));
   warmImages(game);
   // The seats in order, empty ones left out: player 1, 2, ... (you can be any of them).
-  const live = choices.seats.filter((x) => x.type !== 'none').map((x) => ({ ...x }));
+  let live = choices.seats.filter((x) => x.type !== 'none').map((x) => ({ ...x }));
+  // The first game is a guided one (guide.js): you go first.
+  const guided = !room && isSets(game) && tipsOn() && usesUnlocks(base) && canGuide(game)
+    && (readProgress(base.id).counted.length === 0 || /[#&]guided=1/.test(location.hash)) && live.some((x) => x.type === 'human');
+  if (guided) { const i = live.findIndex((x) => x.type === 'human'); live = [...live.slice(i), ...live.slice(0, i)]; }
   const n = live.length;
   avatars = {};
   const players = [];
@@ -1106,6 +1111,7 @@ function start() {
   } catch (e) {
     return message(t('This game cannot start yet'), h('p', {}, e.message));
   }
+  if (guided && rigDeal(game, st, HUMAN)) st.guide = { v: 1 };
   handSeen = null; arrived.clear();
   bubbles = {}; feed = []; thinking = null; lastHandSeen = 0; saveFailed = false; sel = null; selMarket = null; stackSel = [];
   moves = {}; dayCache = null;
@@ -1416,7 +1422,11 @@ async function advance() {
       const t0 = Date.now();
       const turnNo = st.turn.number;
       try {
-        await takeAiTurn(game, st, { ui: {} });
+        const forced = guideBot(p);
+        if (forced) {
+          for (const a of forced) apply(game, st, { ...a, actor: p.id });
+          finishTurn(game, st, p);
+        } else await takeAiTurn(game, st, { ui: {} });
       } catch (e) {
         // Keep the game going: a quick bot plays this turn instead.
         tele('aiError', { player: p.name, error: e.message });
@@ -1448,6 +1458,16 @@ async function advance() {
   if (st.status === 'ended') gameOver();
 }
 
+// The guided game (guide.js): which of your turns this is (you went first),
+// and the turn of the player before you that sets up a steal (once, in the
+// second round).
+const guideTurn = () => Math.floor((st.turn.number - 1) / st.players.length) + 1;
+function guideBot(p) {
+  if (!st.guide || st.guide.steal || st.players.indexOf(p) !== st.players.length - 1 || guideTurn() !== 2) return null;
+  st.guide.steal = true;
+  return stealSetup(game, st, p.id, HUMAN);
+}
+
 async function aiMayCatchHuman() {
   const C = st.catchable;
   const catcher = rollAiCatch(game, st);
@@ -1470,6 +1490,7 @@ async function act(action) {
   offSetWarning(action);
   if (room?.secret && st) return roomAct(action);
   const full = { actor: HUMAN, ...action };
+  if (st.guide && guideTurn() === 1 && action.type === 'take' && !checkAction(game, st, full)) rigTake(game, st, HUMAN, action, (st.hand?.actionsUsed || 0) + 1);
   const why = checkAction(game, st, full);
   if (why && automation(game).enforce === 'strict') {
     toast(t('Not allowed: {why}', { why }), 'warn', 4000);
@@ -1643,16 +1664,19 @@ function arrowItems(targets) {
 // The note where the arrows split.
 function arrowNote(u, from, items) {
   if (from === 'place') return tn(placing()?.cards.length || 1, 'Take this card too', 'Take these {n} cards too, one at a time');
-  if (from === 'market') {
+  if (from === 'market' || from === 'tap') {
     const n = setsCfg(game).marketDiscard === 'all' ? underOf(u).length : 0;
-    return n ? tn(n, 'The card under it comes too', 'The {n} cards under it come too') : t('Take it');
+    // (Tapped rather than dragged: tap where it goes.)
+    return n ? tn(n, 'The card under it comes too', 'The {n} cards under it come too') : from === 'tap' ? t('Tap where it goes') : t('Take it');
   }
   if (legalMoves(game, st, HUMAN)?.discarding) return t('Discard it onto a face-up card');
   return items.some((x) => x.el.classList.contains('pv-opp-zone')) ? t('Play it, or steal a set') : t('Play it');
 }
 // Draws the arrows (and returns each one's path by the element it points at).
 // tone: 'stop' for a note that must be acted on (too many cards).
-function drawArrows(from, items, note, { tone = '' } = {}) {
+// via: an element the arrows run through instead of a note (the turn lozenge
+// when it says what to do).
+function drawArrows(from, items, note, { tone = '', via = null } = {}) {
   clearArrows();
   if (!from?.isConnected || !items.length || items.length > 6) return null;
   const sx = window.scrollX; const sy = window.scrollY;
@@ -1675,17 +1699,26 @@ function drawArrows(from, items, note, { tone = '' } = {}) {
   // (From the middle of the side it leaves by.)
   const s = Math.abs(uy) * a.width >= Math.abs(ux) * a.height ? [cx, uy > 0 ? a.bottom + 4 : a.top - 4] : [ux > 0 ? a.right + 4 : a.left - 4, cy];
   // The split: about a third of the way, and far enough that the note is clear of the card.
-  const [nw, nh] = noteEl ? [noteEl.offsetWidth, noteEl.offsetHeight] : [10, 10];
+  const vr = via?.isConnected ? via.getBoundingClientRect() : null;
+  const [nw, nh] = vr ? [vr.width, vr.height] : noteEl ? [noteEl.offsetWidth, noteEl.offsetHeight] : [10, 10];
   // (Clear of the card, and of whose turn it is.)
   const keepOff = [a, app.querySelector('.pv-turnbar')?.getBoundingClientRect()].filter(Boolean);
   const clear = (x, y) => keepOff.every((b) => x + nw / 2 + 6 < b.left || x - nw / 2 - 6 > b.right || y + nh / 2 + 6 < b.top || y - nh / 2 - 6 > b.bottom);
   let d = Math.max(30, Math.min(len * 0.35, 140));
   let p = [s[0] + ux * d, s[1] + uy * d];
-  for (let i = 0; i < 60 && !clear(...p); i++) { d += 6; p = [s[0] + ux * d, s[1] + uy * d]; }
-  p = [Math.max(nw / 2 + 8, Math.min(window.innerWidth - nw / 2 - 8, p[0])), Math.max(nh / 2 + 8, Math.min(window.innerHeight - nh / 2 - 8, p[1]))];
+  if (vr) p = [vr.left + vr.width / 2, vr.top + vr.height / 2];
+  else {
+    for (let i = 0; i < 60 && !clear(...p); i++) { d += 6; p = [s[0] + ux * d, s[1] + uy * d]; }
+    p = [Math.max(nw / 2 + 8, Math.min(window.innerWidth - nw / 2 - 8, p[0])), Math.max(nh / 2 + 8, Math.min(window.innerHeight - nh / 2 - 8, p[1]))];
+  }
   const path = (dd, cls) => { const el = document.createElementNS(SVG_NS, 'path'); el.setAttribute('d', dd); el.setAttribute('class', cls); svg.append(el); return el; };
   const at = (x, y) => `${Math.round(x + sx)},${Math.round(y + sy)}`;
-  path(`M${at(...s)} L${at(...p)}`, 'pv-arrow trunk');
+  if (vr) {
+    // Up to the edge of the lozenge (from the side of the card facing it).
+    const tl = Math.hypot(p[0] - s[0], p[1] - s[1]) || 1; const tx = (p[0] - s[0]) / tl; const ty = (p[1] - s[1]) / tl;
+    const e0 = Math.min(tx ? nw / 2 / Math.abs(tx) : Infinity, ty ? nh / 2 / Math.abs(ty) : Infinity) + 3;
+    if (tl > e0 + 4) path(`M${at(...s)} L${at(p[0] - tx * e0, p[1] - ty * e0)}`, 'pv-arrow trunk');
+  } else path(`M${at(...s)} L${at(...p)}`, 'pv-arrow trunk');
   const paths = new Map();
   items.forEach((x, i) => {
     const r = rects[i];
@@ -1730,7 +1763,7 @@ function drawArrows(from, items, note, { tone = '' } = {}) {
     svg.append(label);
   });
   if (noteEl) noteEl.style.transform = `translate(${Math.round(p[0] + sx - nw / 2)}px, ${Math.round(p[1] + sy - nh / 2)}px)`;
-  else path(`M${at(...p)} l0.1,0`, 'pv-arrow-dot');
+  else if (!vr) path(`M${at(...p)} l0.1,0`, 'pv-arrow-dot');
   return paths;
 }
 // ---------------------------------------------------------------- tips
@@ -1748,40 +1781,81 @@ function gameTips() {
   const hand = st.zones[`${HUMAN}.hand`]?.cards || [];
   const limit = Number(lm.handLimit) || 0;
   const market = st.zones[S.marketZone]?.cards || [];
+  const left = lm.actionsLeft;
+  const myDay = `.pv-me .pv-my-zone[data-zone="${HUMAN}.${day}"]`;
+  // A set and its cards: "Dinner (Werewolf + Villager)"; the cards: "Werewolf and Villager".
+  const setText = (x) => `${x.label} (${x.cards.map((u) => cname(u)).join(' + ')})`;
+  const cardsOf = (x) => list(x.cards.map((u) => cname(u)));
   const tips = [];
   if (lm.discarding) {
+    // (The lozenge says what to do, with arrows through it: this is the why.)
     const n = hand.length - limit;
-    tips.push({ id: 'discard', at: '.pv-me .pv-hand', remind: false, title: t('Too many cards'),
-      text: coverDiscard(lm) ? tn(n, 'You may keep {limit} cards. Put {n} card from your hand on top of one of the face-up cards: drag it there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile.', 'You may keep {limit} cards. Put {n} cards from your hand on top of the face-up cards: drag each one there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile.', { limit })
+    tips.push({ id: 'discard', at: ['.pv-me .pv-hand', '.pv-turnbar .pv-whose'], remind: false, title: t('Too many cards'),
+      text: coverDiscard(lm) ? tn(n, 'You may keep {limit} cards at the end of your turn. Put {n} card from your hand on top of one of the face-up cards: drag it there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile, so give away what helps others least.', 'You may keep {limit} cards at the end of your turn. Put {n} cards from your hand on top of the face-up cards: drag each one there, or tap it and then tap a face-up card. Whoever takes that card takes the whole pile, so give away what helps others least.', { limit })
         : tn(n, 'You may keep {limit} cards: discard {n}.', 'You may keep {limit} cards: discard {n}.', { limit }) });
     return tips;
   }
   if (lm.placing || lm.retiring) return tips;
-  const first = lm.actionsLeft === lm.actionsPerTurn;
-  if (first) tips.push({ id: 'turn', at: '.pv-turnbar', title: tn(lm.actionsPerTurn, 'Your turn: {n} action', 'Your turn: {n} actions'),
-    text: t('For each action, take a card into your hand or your {night}, or play a card from your hand into your {day} or {night}. Your turn ends after your last action.', names),
-    short: tn(lm.actionsPerTurn, '{n} action: take a card, or play one', '{n} actions: take a card, or play one') });
+  const first = left === lm.actionsPerTurn;
+  // Stealing: one of your cards completes a set with another player's lone cards.
   const steal = lm.options.find((o) => o.kind === 'give' && o.taking?.length);
-  if (steal) tips.push({ id: 'steal', at: `.pv-opp-zone[data-zone="${steal.to}"]`, title: t('You can steal a set'),
-    text: t("Your {card} completes {set} with {who}'s lone cards. Drag it into their {day} (or tap it, then tap their {day}) and the whole set is yours.", { ...names, card: cname(steal.card), set: steal.combo || '', who: player(st, steal.victim)?.name }),
+  const lure = steal && (app.querySelector(`.pv-opp-zone[data-zone="${steal.to}"] .pv-tg.loose`) ? `.pv-opp-zone[data-zone="${steal.to}"] .pv-tg.loose` : `.pv-opp-zone[data-zone="${steal.to}"]`);
+  if (steal) tips.push({ id: 'steal', at: [lure, `.pv-hand [data-card="${steal.card}"]`], title: t('You can steal a set'),
+    text: `${t("Your {card} completes {set} with {who}'s lone cards. Drag it into their {day} (or tap it, then tap their {day}) and the whole set is yours, in your {night}.", { ...names, card: cname(steal.card), set: steal.combo || '', who: player(st, steal.victim)?.name })} ${t('Stealing is rare when players are careful, but sometimes a player takes the risk to get a big set down quickly.')}`,
     short: t('You can steal: your {card} completes a set for {who}', { card: cname(steal.card), who: player(st, steal.victim)?.name }) });
-  if (market.some((u) => st.cards[u].faceUp === false)) tips.push({ id: 'facedown', at: `.pv-role-market`, title: t('Face-down cards'),
+  // Adding to a set in your Day (sets re-form by themselves).
+  const add = left ? addOptions(game, st, HUMAN, lm)[0] : null;
+  if (add) tips.push({ id: 'addset', at: [`.pv-hand [data-card="${add.card}"]`, myDay], title: t('Add to a set'),
+    text: t('Play your {card} into your {day} and your {was} becomes {now}: worth {after} instead of {before} (×{dm} in your {day}). Sets re-form by themselves as you add cards.', { ...names, card: cname(add.card), was: add.was, now: add.now, after: add.after, before: add.before }),
+    short: t('Add your {card} to make {now}', { card: cname(add.card), now: add.now }) });
+  // A set in your hand: put it down now, start on it, or wait.
+  const sets = left ? handSets(game, st, HUMAN).sort((x, y) => y.points - x.points) : [];
+  const set = sets[0];
+  if (set && set.cards.length <= left) {
+    tips.push({ id: 'haveset', at: ['.pv-me .pv-hand', myDay], covers: ['anycard'], title: t('You have a set: {set}', { set: set.label }),
+      text: `${t('Your {cards} make {set}. Play them into your {day}, where the set scores ×{dm}: drag each one there (or tap it, then tap your {day}). A set finished within one turn can\'t be stolen.', { ...names, cards: cardsOf(set), set: set.label })} ${t('Any card can go in your {day} or your {night}: {night} sets are face down, secret and safe, but score only ×{nm}.', names)}`,
+      short: t('Play your {set} into your {day}: ×{dm}', { ...names, set: set.label }) });
+  } else if (set) {
+    const part = set.cards.length > left ? smallerSet(game, st, HUMAN, set.cards, left) : null;
+    const k = set.cards.length;
+    if (part && left === lm.actionsPerTurn) {
+      tips.push({ id: 'setpart', at: ['.pv-me .pv-hand', myDay], covers: ['anycard'], title: t('You have a set: {set}', { set: set.label }),
+        text: `${tn(k, 'Your {cards} make {set}, but that takes {n} actions to put down and you have {left}. Start with {part} in your {day} this turn: next turn add the rest and it becomes {set}.', 'Your {cards} make {set}, but that takes {n} actions to put down and you have {left}. Start with {part} in your {day} this turn: next turn add the rest and it becomes {set}.', { ...names, cards: cardsOf(set), set: set.label, left, part: setText(part) })} ${t('Any card can go in your {day} or your {night}: {night} sets are face down, secret and safe, but score only ×{nm}.', names)}`,
+        short: t('Start with {part} this turn', { part: part.label }) });
+    } else if (k <= lm.actionsPerTurn) {
+      tips.push({ id: 'setwait', at: '.pv-me .pv-hand', title: t('You have a set: {set}', { set: set.label }),
+        text: tn(left, 'Your {cards} make {set}. But putting it down safely in your {day}, where it scores double, takes {k} actions, and you only have {n} left. So it is best to take another card for now, and put the set down next turn.', 'Your {cards} make {set}. But putting it down safely in your {day}, where it scores double, takes {k} actions, and you only have {n} left. So it is best to take another card for now, and put the set down next turn.', { ...names, cards: cardsOf(set), set: set.label, k }),
+        short: t('Put {set} down next turn, in one go', { set: set.label }) });
+    } else {
+      tips.push({ id: 'setbig', at: '.pv-me .pv-hand', title: t('A big set: {set}', { set: set.label }),
+        text: tn(k, 'Your {cards} make {set}, but it takes {n} actions to put down: more than one turn. Build it up in your {night}, where no one can take it, or keep it in your hand until the last cards can go down together.', 'Your {cards} make {set}, but it takes {n} actions to put down: more than one turn. Build it up in your {night}, where no one can take it, or keep it in your hand until the last cards can go down together.', { ...names, cards: cardsOf(set), set: set.label }),
+        short: t('{set} takes more than one turn: build it in your {night}', { ...names, set: set.label }) });
+    }
+  }
+  // No set yet: take cards.
+  const takes = lm.options.some((o) => o.kind === 'take');
+  const blind = market.some((u) => st.cards[u].faceUp === false);
+  if (first && !sets.length && takes) tips.push({ id: 'start', at: '.pv-role-market', covers: blind ? ['facedown'] : [], title: tn(lm.actionsPerTurn, 'Your turn: {n} action', 'Your turn: {n} actions'),
+    text: `${t('You don\'t have cards that make a set yet, so it is best to start by taking cards. You can take any of the cards in the middle: each one you take is replaced from the deck, face up. Drag a card into your hand, or tap it and then tap your hand.')}${blind ? ` ${t('Face-down cards are taken blind: they might be just what you need.')}` : ''}`,
+    short: tn(lm.actionsPerTurn, 'No set yet: take cards ({n} action)', 'No set yet: take cards ({n} actions)') });
+  if (blind) tips.push({ id: 'facedown', at: `.pv-role-market`, title: t('Face-down cards'),
     text: t('Some of the cards to take are face down. Take one you can see, or take a face-down card blind: it might be just what you need.'),
     short: t('A face-down card can be taken blind') });
   const pile = S.marketDiscard === 'all' && market.find((u) => underOf(u).length);
   if (pile) tips.push({ id: 'pile', at: `.pv-role-market [data-card="${pile}"]`, title: t('A covered card'),
     text: t('Cards have been put on top of this one. Take the top card and you take the whole pile, for one action: each card into your hand or your {night}.', names),
     short: t('Take the top card and you get the whole pile') });
-  if (limit && hand.length >= limit && lm.actionsLeft && lm.options.some((o) => overLimit(o))) tips.push({ id: 'limit', at: '.pv-me .pv-hand', remind: false,
+  // (When taking is what comes next: not with a set in your hand to play.)
+  if (limit && hand.length >= limit && left && !sets.length && lm.options.some((o) => overLimit(o))) tips.push({ id: 'limit', at: '.pv-me .pv-hand', remind: false,
     title: tn(limit, 'Hand limit: {n} card', 'Hand limit: {n} cards'),
     text: t('You may hold {n} cards at the end of your turn. You can still take more, but then you must put the extras on top of the face-up cards, where the other players can take them.', { n: limit }) });
-  const both = hand.find((u) => [day, night].every((z) => lm.options.some((o) => o.kind === 'play' && o.card === u && o.to === `${HUMAN}.${z}`)));
-  if (both && (!first || sel)) tips.push({ id: 'anycard', at: '.pv-me .pv-my-zone', title: t('Any card can go in {day} or {night}', names),
-    text: t('{day} sets are face up and score ×{dm}, but a lone card there can be stolen. {night} sets are face down: secret and safe, but only ×{nm}. Drag a card from your hand into either one (or tap it, then tap where it goes).', names),
-    short: t('Any card can go in {day} or {night}', names) });
   if (app.querySelector('.pv-me .pv-tg.loose.risk')) tips.push({ id: 'lone', at: '.pv-me .pv-tg.loose.risk', title: t('Lone cards can be stolen'),
     text: t('A card in your {day} that is not in a set yet can be stolen: on their turn another player can add a card that completes a set with it, and take the whole set. Finish sets within one turn, or keep cards in your hand or {night}.', names),
     short: t('Lone cards in your {day} can be stolen', names) });
+  const both = hand.find((u) => [day, night].every((z) => lm.options.some((o) => o.kind === 'play' && o.card === u && o.to === `${HUMAN}.${z}`)));
+  if (both && sel) tips.push({ id: 'anycard', at: '.pv-me .pv-my-zone', title: t('Any card can go in {day} or {night}', names),
+    text: t('{day} sets are face up and score ×{dm}, but a lone card there can be stolen. {night} sets are face down: secret and safe, but only ×{nm}. Drag a card from your hand into either one (or tap it, then tap where it goes).', names),
+    short: t('Any card can go in {day} or {night}', names) });
   if (lm.canStack && app.querySelector('.pv-me .pv-stack-btn')) tips.push({ id: 'stack', at: '.pv-me .pv-stack-btn', title: t('Lock a set'),
     text: t('Tap 🔒 Stack to lock a finished set: it is safe, and always scores as that set. It is free: it does not use an action.'),
     short: t('Tap 🔒 Stack to lock a set (free)') });
@@ -1792,8 +1866,13 @@ function checkTips() {
   clearTimeout(tipTimer);
   // (After the table settles, and never over a dialog or the tour.)
   tipTimer = setTimeout(() => {
-    if (!st || drag || document.querySelector('.modal-overlay, .pv-tour')) return;
+    // (Never in the middle of a move: a card picked up waits for where it goes.)
+    if (!st || drag || sel || selMarket || document.querySelector('.modal-overlay, .pv-tour')) return;
+    // (Not while another player's move is still showing: when it goes, the table redraws and this runs again.)
+    if (Object.values(oppFlash).some((f) => f.until > Date.now()) || document.querySelector('.pv-move')) { tipTimer = setTimeout(checkTips, 900); return; }
+    // Paused explanations while learning (the guided game, or your first game); short reminders after that.
     showTips(gameTips(), `${st.turn?.number}.${st.turn?.active}`, {
+      learning: !!st.guide || (usesUnlocks(base) ? readProgress(base.id).counted.length === 0 : true),
       onShow: (tip, how) => tele('tip', { id: tip.id, how }),
       onOff: () => { tele('tipsOff', { from: 'tip' }); toast(t('Tips are off. Turn them back on in the menu.'), 'info', 4000); },
     });
@@ -1814,8 +1893,7 @@ function drawTakeArrows() {
     const from = sel ? app.querySelector(`.pv-hand [data-card="${sel}"]`) : app.querySelector('.pv-me .pv-hand');
     const onto = [...new Set(lm.options.filter((o) => o.kind === 'discard' && o.onto && (!sel || o.card === sel)).map((o) => o.onto))];
     const items = onto.map((u) => ({ el: app.querySelector(`.pv-role-market [data-card="${u}"]`) })).filter((x) => x.el);
-    const extra = st.zones[`${HUMAN}.hand`].cards.length - (Number(lm.handLimit) || 0);
-    drawArrows(from, items, sel ? t('Put it on top of a face-up card') : tn(extra, 'Too many cards: put {n} on top of a face-up card', 'Too many cards: put {n} on top of the face-up cards'), { tone: 'stop' });
+    drawArrows(from, items, null, { tone: 'stop', via: app.querySelector('.pv-turnbar .pv-whose.stop') });
     return;
   }
   const P = placing();
@@ -1823,7 +1901,7 @@ function drawTakeArrows() {
   if (!u) return;
   const from = app.querySelector(`.pv-role-market [data-card="${u}"]`);
   const items = arrowItems(takeOptions(u).map((o) => ({ el: app.querySelector(`[data-zone="${o.to}"]`), option: o })));
-  drawArrows(from, items, arrowNote(u, P?.cards.includes(u) ? 'place' : 'market', items));
+  drawArrows(from, items, arrowNote(u, P?.cards.includes(u) ? 'place' : 'tap', items));
 }
 window.addEventListener('resize', () => drawTakeArrows());
 
@@ -2224,10 +2302,14 @@ function coachFor(context, lm, tip) {
     return { at: `.pv-hand [data-card="${sel}"]`, card: d, text: unnamed(context), buttons: [{ label: t('Put it back'), onclick: () => { sel = null; render(); } }, more(d)] };
   }
   if (selMarket && myTurn()) {
+    // The arrows say where it can go (and the note on them what to do), so
+    // this is only the card itself: none on a phone, where it would cover the
+    // hand the arrows point to.
+    if (window.innerWidth < 700) return null;
     const seen = isVisibleTo(game, st, selMarket, HUMAN);
     const d = seen ? cardDef(game, st, selMarket) : null;
     // (Above the piles: the arrows to where it can go run down from them.)
-    return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : t('A face-down card'), text: unnamed(context), buttons: [{ label: t('Leave it'), onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
+    return { at: `.pv-table [data-card="${selMarket}"]`, card: d, title: d ? null : t('A face-down card'), text: d ? null : t('Tap it again to leave it.'), buttons: [{ label: t('Leave it'), onclick: () => { selMarket = null; render(); } }, d ? more(d) : null] };
   }
   // (Cards to place have arrows instead, from the next one to where it can go: see drawTakeArrows.)
   if (myTurn() && lm?.options && lm.retiring && context) return { at: '.pv-turnbar', title: t('Move a set'), text: context };
@@ -2728,7 +2810,7 @@ function myArea() {
         myTurn() && lm?.lastTurnRisk && !lm.discarding ? lastTurnWarning(lm.lastTurnRisk) : null),
       h('div', { class: 'pv-me-info' },
         h('div', { class: 'pv-me-name' }, myFace(), h('b', {}, p.name), spiritChip(HUMAN, { icon: false })),
-        myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), coverDiscard(lm) ? null : discardHelp(cards.length - lm.handLimit, lm)) : null,
+        myTurn() && lm?.discarding && !coverDiscard(lm) ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
         actions.filter((b) => !b.classList.contains('pv-end-btn')).length ? h('div', { class: 'pv-actions' }, actions.filter((b) => !b.classList.contains('pv-end-btn'))) : null),
       handEl);
   }
@@ -2742,7 +2824,7 @@ function myArea() {
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, tn(st.zones[z].cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: zoneDef(game, st.zones[z].defId).name })))),
     sets ? mySets() : null,
     h('div', { class: 'pv-me-info' },
-      sets && myTurn() && lm?.discarding ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), coverDiscard(lm) ? null : discardHelp(cards.length - lm.handLimit, lm)) : null,
+      sets && myTurn() && lm?.discarding && !coverDiscard(lm) ? h('div', { class: 'pv-alert' }, h('b', {}, `✋ ${tn(lm.handLimit, 'Too many cards: you may keep {n}.', 'Too many cards: you may keep {n}.')}`), discardHelp(cards.length - lm.handLimit, lm)) : null,
       sel && st.cards[sel] ? pickedInfo(cardDef(game, st, sel)) : null,
       tip ? h('p', { class: 'pv-tip' }, tip) : null,
       actions.length ? h('div', { class: 'pv-actions' }, actions) : null),
@@ -2838,6 +2920,13 @@ function lastTurnNote(level, moon, title, detail) {
     h('span', { class: 'pv-last-text' }, h('b', {}, title), h('span', {}, detail)));
 }
 
+// What to do with too many cards, in a few words (in the turn lozenge).
+function discardNote() {
+  if (sel) return t('Put it on top of a face-up card');
+  const extra = (st.zones[`${HUMAN}.hand`]?.cards.length || 0) - (Number(legalMoves(game, st, HUMAN).handLimit) || 0);
+  return tn(extra, 'Too many cards: put {n} on top of a face-up card', 'Too many cards: put {n} on top of the face-up cards');
+}
+
 // Below the hand: whose turn it is; on your turn, the actions left, what you
 // can do ("Available actions?") and ending the turn early.
 function turnBar(lm, tip) {
@@ -2846,12 +2935,14 @@ function turnBar(lm, tip) {
   const mine = myTurn() && lm?.options;
   const step = mine ? (lm.retiring ? t('Move a set') : lm.discarding ? t('Discard') : t('Action {n}/{of}', { n: lm.actionsPerTurn - lm.actionsLeft, of: lm.actionsPerTurn })) : '';
   const last = playing && lastTurnFor(game, st);
-  const whose = !playing ? (st.status === 'playing' ? '' : t('Game over'))
+  // Too many cards: the lozenge says what to do, and the arrows from your hand to the face-up cards run through it.
+  const cover = mine && coverDiscard(lm);
+  const whose = cover ? `✋ ${discardNote()}` : !playing ? (st.status === 'playing' ? '' : t('Game over'))
     : a.id === HUMAN ? `${last ? t('Your last turn') : t(theme.yourTurn)}${step ? ` · ${step}` : ''}` : `${last ? t("{who}'s last turn", { who: a.name }) : t("{who}'s turn", { who: a.name })}${thinking === a.id ? ` · ${t('thinking…')}` : ''}`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
   // On your turn the lozenge ends in a "?" that opens what you can do.
   return h('div', { class: `pv-turnbar ${mine ? 'mine' : ''}` },
-    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${last ? 'last' : ''} ${help ? 'pv-help-wrap has-help' : ''}` }, whose,
+    whose ? h('span', { class: `pv-whose ${mine ? 'me' : ''} ${cover ? 'stop' : ''} ${last ? 'last' : ''} ${help ? 'pv-help-wrap has-help' : ''}`, role: cover ? 'status' : null }, whose,
       help ? h('button', {
         class: `pv-whose-help ${helpOpen ? 'open' : ''}`, title: t('What can I do?'), 'aria-label': t('Available actions'), 'aria-expanded': String(helpOpen),
         onclick: () => { helpOpen = !helpOpen; render(); },
@@ -3373,7 +3464,8 @@ function dragArrows() {
   if (!drag || drag.arrows || drag.from === 'day') return;
   clearTimeout(drag.arrowTimer);
   const items = arrowItems(drag.targets);
-  drag.arrows = drawArrows(drag.el, items, arrowNote(drag.u, drag.from, items), { tone: coverDiscard(legalMoves(game, st, HUMAN)) ? 'stop' : '' });
+  const via = coverDiscard(legalMoves(game, st, HUMAN)) && app.querySelector('.pv-turnbar .pv-whose.stop');
+  drag.arrows = drawArrows(drag.el, items, via ? null : arrowNote(drag.u, drag.from, items), { tone: via ? 'stop' : '', via });
 }
 
 // (Its size is measured only when its text changes, and it moves by transform,

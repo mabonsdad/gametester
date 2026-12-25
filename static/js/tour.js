@@ -281,7 +281,8 @@ function runScene(host, make, speed = 1) {
 // high score table. opts.inGame: opened during a game (words for the table
 // rather than the next screen).
 // brief: the first-time tour, without what the game explains as it comes up
-// (how the face-up cards start, the hand limit: see the tips in player.js).
+// (how the face-up cards start, what you can do on your turn, the hand limit:
+// see the tips in player.js).
 export function setsTourPages(project, { highScores = false, inGame = false, brief = false } = {}) {
   const S = setsCfg(project);
   const th = themeOf(project);
@@ -1036,7 +1037,8 @@ export function setsTourPages(project, { highScores = false, inGame = false, bri
 
   // (The spirits have no page here: they are earned by winning, and each new
   // one is announced with spiritUnlockPage.)
-  return pages;
+  // (The first game shows how a turn goes, as it happens: the tips in player.js.)
+  return brief ? pages.filter((x) => x.id !== 'actions') : pages;
 }
 
 // The page that announces newly earned spirits: their cards in a carousel,
