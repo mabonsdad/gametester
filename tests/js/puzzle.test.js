@@ -14,7 +14,7 @@ const { greedProject: greedSample, updateFromGreed, isGreed } = await import('..
 // of new kinds coming in one at a time uses greedSample() as it is.)
 const greedProject = () => { const g = greedSample(); g.puzzle.newKinds = { after: 0 }; return g; };
 const { levelPoints, scoreVars, checkFormula } = await import('../../static/js/puzzle/scoring.js');
-const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec } = await import('../../static/js/puzzle/run.js');
+const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec, canRetry, retryLevel } = await import('../../static/js/puzzle/run.js');
 const { runEntry, keepScores, scoreTables, placings } = await import('../../static/js/puzzle/scores.js');
 const { analyseLevel, analyseLevels, playtestInsights } = await import('../../static/js/puzzle/analysis.js');
 const { makeRng, seedFrom } = await import('../../static/js/puzzle/rng.js');
@@ -1485,7 +1485,7 @@ test('SlipPEAry refills: new tiles slide in from the top, sprouts as often as th
   assert.ok(slipped(lv2.board, lv2.best.rects[0]).board.cells.some((c) => c.tile === EMPTY));
 });
 
-test('bonus lives: each 5-star level earns a third of a life; three give one back (not in practice)', () => {
+test('bonus lives: 5-star levels in a row each earn a third of a life; three give one back (not in practice)', () => {
   const g = greedSample();
   assert.equal(normalizePuzzle(g.puzzle).extraLife.every, 3);
   const run = createRun(g, { seed: 2, name: 'Pip' });
@@ -1537,4 +1537,70 @@ test('an older saved Greed brought up to date: rules text, times, kinds of level
   assert.equal(normalizePuzzle(p.puzzle).variants.find((v) => v.id === 'torpeado').timeLimitMs, 10000);
   assert.deepEqual(updateFromGreed(p), [], 'then up to date');
   assert.equal(isGreed(blankPuzzleProject()), false);
+});
+
+test('bonus lives come from 5-star levels in a row; a level with fewer stars starts the count again', () => {
+  const g = greedSample();
+  const run = createRun(g, { seed: 2, name: 'Pip' });
+  const a = playBest(g, run);
+  assert.equal(a.lifeParts, 1);
+  const b = playShort(g, run);
+  assert.ok(b.passed && b.stars < 5, `stars ${b.stars}`);
+  assert.equal(b.lifePartsLost, 1);
+  assert.equal(run.lifeParts, 0);
+  assert.equal(playBest(g, run).lifeParts, 1, 'a new run of 5 stars');
+});
+
+// Cleared, but one row short of the solver's best rectangle.
+function playShort(project, run) {
+  const lv = prepareLevel(project, run);
+  const r = startRound(project, lv);
+  const b = lv.best;
+  assert.ok(b.y1 > b.y0, 'a best rectangle more than one row high');
+  r.down({ x: b.x0 + 0.5, y: b.y0 + 0.5 });
+  r.move({ x: b.x1 + 0.999, y: b.y1 - 0.001 });
+  r.up();
+  return finishLevel(project, run, lv, r, { usedMs: 1500, reactionMs: 300 });
+}
+
+test('a level cleared below 5 stars can be played again: a new plate, the new score counts, streaks start again', () => {
+  const g = greedSample();
+  const run = createRun(g, { seed: 2, name: 'Pip' });
+  playBest(g, run);
+  const first = playShort(g, run);
+  assert.ok(first.passed && first.stars < 5);
+  assert.equal(canRetry(run), true);
+  const total = run.total;
+  run.streak = 2;
+  assert.equal(retryLevel(g, run), true);
+  assert.equal(run.total, first.totalBefore);
+  assert.ok(run.total < total);
+  assert.equal(run.level, first.n);
+  assert.equal(run.streak, 0);
+  assert.equal(run.lifeParts, 0);
+  assert.equal(first.retried, true);
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.retry, true);
+  assert.notEqual(lv.seed, first.seed, 'a new plate');
+  const again = playBest(g, run);
+  assert.equal(again.n, first.n);
+  assert.equal(again.retry, true);
+  assert.equal(again.stars, 5);
+  assert.equal(again.lifeParts, 1, 'starts a new run towards a bonus life, not carrying on the one before');
+  assert.equal(again.streak, 1);
+  assert.equal(run.total, first.totalBefore + again.points + (again.bonus?.total || 0));
+  assert.equal(run.level, first.n + 1);
+  assert.equal(run.retry, undefined);
+  assert.equal(canRetry(run), false, 'not at 5 stars');
+  assert.equal(run.rating.stars, 5, 'the retried try is left out of the game rating');
+  // Not in practice, nor for a lost level.
+  const pr = createRun(g, { seed: 2, practice: { variant: 'spead', rounds: 3 } });
+  playShort(g, pr);
+  assert.equal(canRetry(pr), false);
+  const lvl = prepareLevel(g, run);
+  const rd = startRound(g, lvl);
+  rd.timeout();
+  finishLevel(g, run, lvl, rd, { usedMs: lvl.timeLimitMs });
+  assert.equal(canRetry(run), false);
+  assert.equal(retryLevel(g, run), false);
 });

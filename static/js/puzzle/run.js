@@ -28,7 +28,14 @@
 //
 // Stars (rating.js): each cleared level gets 1-5 for how close it came to
 // the best, and the game (run.rating) 1-5 for the mean over every try. Each
-// 5-star level earns a third of a bonus life (puzzle.extraLife.every: 3).
+// 5-star level in a row earns a third of a bonus life (puzzle.extraLife.every:
+// 3); a level with fewer stars, or a lost one, starts the count again.
+//
+// A level cleared with fewer than 5 stars can be played again for more
+// (retryLevel), on a new board: its first score is taken off and the new
+// one counts instead (falling short costs a life, as any level). Both
+// streaks start again from that level, so a retry can begin a new run of 5
+// stars but never carries on the one before.
 //
 // Bonuses (puzzle.bonus): taking the most there was to take on a level
 // scores bonus.best, and every streakEvery such levels in a row scores
@@ -94,6 +101,7 @@ export function prepareLevel(project, run, n = run.level, { upright = false } = 
   const board = createBoard(VP, spec, seed);
   return {
     n, spec, seed, board, attempt, puzzle: VP,
+    retry: run.retry === n || undefined,
     ...solveLevel(VP, board, spec),
     timeLimitMs: timeLimitOf(P, spec),
     countdownMs: P.timing.countdownMs,
@@ -216,6 +224,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
   const rec = {
     n: lv.n,
     attempt: lv.attempt || 0,
+    retry: lv.retry || undefined,
     target: lv.target || 0,
     variant: lv.spec.variant || undefined,
     cols: lv.board.cols,
@@ -273,6 +282,7 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
     if (run.levels.length >= run.practice.rounds || !levelSpec(P, run.level)) { run.status = 'complete'; run.end = 'practice'; }
   } else if (passed) {
     run.total += points + bonus.total;
+    run.retry = undefined;
     for (const m of P.highScores.milestones) {
       if (before < m && run.total >= m && run.reach[m] == null) run.reach[m] = run.playMs;
     }
@@ -293,17 +303,47 @@ export function finishLevel(project, run, lv, round, { usedMs = 0, reactionMs = 
   rec.kind = lv.kind || 'sweep';
   rec.grade = Math.round(levelGrade(rec, rec.kind) * 10) / 10;
   if (passed) rec.stars = starsFor(rec.grade);
-  run.rating = gameRating(run.levels);
+  run.rating = gameRating(run.levels.filter((l) => !l.retried));
   // A part of a bonus life for 5 stars (puzzle.extraLife: a whole one every
   // `every` such levels). Not in practice.
   const every = P.extraLife?.every || 0;
-  if (every && rec.stars === 5 && !run.practice) {
-    run.lifeParts = (run.lifeParts || 0) + 1;
-    if (run.lifeParts >= every) { run.lifeParts = 0; run.lives += 1; rec.extraLife = true; }
-    rec.lifeParts = run.lifeParts;
-    rec.livesLeft = run.lives;
+  if (every && !run.practice) {
+    if (rec.stars === 5) {
+      run.lifeParts = (run.lifeParts || 0) + 1;
+      if (run.lifeParts >= every) { run.lifeParts = 0; run.lives += 1; rec.extraLife = true; }
+      rec.lifeParts = run.lifeParts;
+      rec.livesLeft = run.lives;
+    } else {
+      if (run.lifeParts) rec.lifePartsLost = run.lifeParts;
+      run.lifeParts = 0;
+    }
   }
   return rec;
+}
+
+// Can the level just cleared be played again for more stars? (Not in
+// practice, not after the last level, and only below 5 stars.)
+export function canRetry(run, rec = run.levels[run.levels.length - 1]) {
+  return !!rec && rec === run.levels[run.levels.length - 1] && !run.practice && run.status === 'playing'
+    && rec.passed && rec.stars < 5 && run.level === rec.n + 1;
+}
+
+// Play the level just cleared again, on a new board: its score comes off
+// (the new try's counts instead) and both streaks start again.
+export function retryLevel(project, run) {
+  const rec = run.levels[run.levels.length - 1];
+  if (!canRetry(run, rec)) return false;
+  rec.retried = true;
+  run.total = rec.totalBefore;
+  for (const m of Object.keys(run.reach || {})) if (run.total < Number(m)) delete run.reach[m];
+  run.level = rec.n;
+  run.retry = rec.n;
+  run.tries = { ...(run.tries || {}), [rec.n]: (run.tries?.[rec.n] || 0) + 1 };
+  run.retries = (run.retries || 0) + 1;
+  run.streak = 0;
+  run.lifeParts = 0;
+  run.rating = gameRating(run.levels.filter((l) => !l.retried));
+  return true;
 }
 
 const round1 = (x) => Math.round(x * 10) / 10;

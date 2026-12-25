@@ -182,6 +182,12 @@ come:
   most of the third.
 * **TorPEAdo**: on level 5, then every 4-7 levels. Blow up one sprout, then
   one rectangle in 10 s, at least 85% of the solver's best (95% by level 40).
+  The tapped sprout is hit by a cartoon torpedo (`boom.js`): it zooms in from
+  the nearer side of the plate trailing bubbles, and then come a flash, a
+  jagged yellow and orange burst, smoke, bits of sprout, a jolt of the board
+  and "BOOM!". The sprout goes and its crater appears as the torpedo hits;
+  the player can draw straight away. With reduced motion there is just the
+  burst, briefly. The briefing's demo has the torpedo and burst too.
 * **DisaPEAr**: on level 7, then every 5-8 levels. All sprouts but 3 peas (one
   more every 6 levels, up to 10), shown for 5 s; then tap every pea in 10 s.
 * **PEAthfinder**: on level 4, then every 3-5 levels. A plate 70% the size
@@ -333,11 +339,23 @@ when it starts.
   seed for each try). The game ends when the last life goes; the player
   keeps the score.
 * **Bonus lives** (`puzzle.extraLife.every`, default 3; 0 = none): each
-  level with 5 stars earns that share of a life, shown in the bar as a heart
-  filling up from the bottom, so every 3 PERFECT levels give a life back.
+  level with 5 stars in a row earns that share of a life, shown in the bar as
+  a heart filling up from the bottom, so 3 such levels in a row give a life
+  back. A level with fewer stars, or a lost one, starts the count again
+  ("Fewer than 5 stars: the run towards a bonus life starts again").
   The tally says "1 of 3 towards a bonus life" or "A bonus life!". Lives
   can go past the starting number; past 5 the bar shows "♥ ×6". Practice
   earns none.
+* **Another go for 5 stars** (`canRetry`, `retryLevel` in run.js): a level
+  cleared with fewer than 5 stars has "Try again for 5 stars ↻" beside
+  "Next level". The same level is played on a new plate (a new try's seed).
+  The first try's score comes off the total (`rec.retried`; milestones it
+  reached are taken back), and the new try's score counts instead. Falling
+  short costs a life, as on any level. The bonus streak and the run towards
+  a bonus life both start again, so a 5-star retry can begin a new run but
+  never carries on the one before. Retried tries are left out of the game's
+  star rating and the levels-cleared count. Not in practice, and not after
+  the last level.
 
 **Saved projects keep their own settings**, so a Greed project made before
 a change to the sample doesn't get it. The editor's Game panel says what

@@ -9,7 +9,8 @@
 //   view.rects(list)                   rectangles already fixed (several a level)
 //   view.band(band) view.hits(cells) view.pieces(taken, touched)
 //   view.mark(rect, cls)  view.clear()
-//   view.blasts(cells)                 tiles blown up (TorPEAdo): a crater each
+//   view.blasts(cells, { word })       tiles blown up (TorPEAdo): a crater each,
+//                                      after a torpedo and a cartoon explosion
 //   view.cover(on) view.reveal(cells)  every tile hidden under a '?' (DisaPEAr),
 //                                      and the ones found shown again
 //   view.ends(start, end, { open })    a path's start ring and end flag
@@ -22,6 +23,7 @@
 //
 // A board with `rotate` (degrees) is drawn turned; toCell turns the
 // pointer back, so the mechanic always works in plain cell units.
+import { explode } from './boom.js';
 import { iconFor, s } from './icons.js';
 import { makeRng, seedFrom } from './rng.js';
 
@@ -193,8 +195,9 @@ export function boardView(board, puzzle, { className = '', mood = '', early = fa
         }
       }
     },
-    // Blown up: the tile goes, a crater stays (with a burst the first time).
-    blasts(list = [], { burst = true } = {}) {
+    // Blown up: the tile goes, a crater stays. The first time, a torpedo
+    // comes in and it explodes (boom.js), the tile going as it hits.
+    blasts(list = [], { burst = true, word = '' } = {}) {
       for (const i of list) {
         const c = board.cells[i];
         const p = c?.piece != null ? board.pieces[c.piece] : null;
@@ -202,18 +205,14 @@ export function boardView(board, puzzle, { className = '', mood = '', early = fa
         if (!c || blown.has(key)) continue;
         blown.add(key);
         const icon = iconOf(i);
-        if (icon) icon.setAttribute('opacity', '0');
         const x = p ? p.x + p.w / 2 : c.x + 0.5;
         const y = p ? p.y + p.h / 2 : c.y + 0.5;
         const r = p ? Math.min(p.w, p.h) * 0.36 : 0.34;
-        blastG.append(s('circle', { class: 'pz-crater', cx: x, cy: y, r, fill: '#7a5a34', opacity: 0.5 }),
-          s('circle', { class: 'pz-crater', cx: x - r * 0.25, cy: y - r * 0.2, r: r * 0.45, fill: '#5a4022', opacity: 0.5 }));
-        if (!burst) continue;
-        const b = s('circle', { class: 'pz-burst', cx: x, cy: y, r: 0.1, fill: '#ffb238', opacity: 0.9 });
-        b.append(s('animate', { attributeName: 'r', from: 0.1, to: r * 3.2, dur: '0.45s', fill: 'freeze' }),
-          s('animate', { attributeName: 'opacity', from: 0.9, to: 0, dur: '0.45s', fill: 'freeze' }));
-        over.append(b);
-        setTimeout(() => b.remove(), 600);
+        const crater = [s('circle', { class: 'pz-crater', cx: x, cy: y, r, fill: '#7a5a34', opacity: 0.5 }),
+          s('circle', { class: 'pz-crater', cx: x - r * 0.25, cy: y - r * 0.2, r: r * 0.45, fill: '#5a4022', opacity: 0.5 })];
+        const hit = () => { if (icon) icon.setAttribute('opacity', '0'); blastG.append(...crater); };
+        if (!burst) { hit(); continue; }
+        explode(over, { x, y, r, cols: board.cols, rows: board.rows, svg, word, onImpact: hit });
       }
     },
     // Every tile under a '?' (or shown again).

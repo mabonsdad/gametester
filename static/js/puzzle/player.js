@@ -33,7 +33,7 @@ import { LANGUAGES, detectLocale, localizeProject, locale, ordinal, setLocale, t
 import { confetti } from '../confetti.js';
 import { findCount, firstLevelOf, gameSeed, normalizePuzzleProject } from './model.js';
 import { demoKind, variantDemo } from './demo.js';
-import { bestMarks, createRun, finishLevel, levelsCleared, prepareLevel, startRound } from './run.js';
+import { bestMarks, canRetry, createRun, finishLevel, levelsCleared, prepareLevel, retryLevel, startRound } from './run.js';
 import { boardView } from './render.js';
 import { stampOf } from './rating.js';
 import { iconFor, mascotFor, preloadArt, s } from './icons.js';
@@ -518,7 +518,8 @@ function briefing(lv) {
       ? t('{pct}% of the most {n} rectangles could take on this plate.', { pct, n: lv.rects })
       : t('{pct}% of the biggest rectangle on this plate.', { pct })));
   }
-  if (lv.attempt) lines.push(h('p', {}, t('Try {n}, on a new plate.', { n: lv.attempt + 1 })));
+  if (lv.retry) lines.push(h('p', {}, t('Another go for 5 stars, on a new plate. This score replaces your first one.')));
+  else if (lv.attempt) lines.push(h('p', {}, t('Try {n}, on a new plate.', { n: lv.attempt + 1 })));
   if (P().lives > 1 && !run.practice) lines.push(h('p', { class: 'pz-brief-lives' }, '♥'.repeat(run.lives), ' ', tn(run.lives, '{n} life left', '{n} lives left')));
   if (run.practice) return { title: t('Practice: round {n} of {of}', { n: run.levels.length + 1, of: run.practice.rounds }), subtitle: lv.spec.name || '', lines };
   return { title: t('Level {n}', { n: lv.n }), subtitle: lv.spec.name || '', lines };
@@ -597,7 +598,7 @@ function draw() {
     hud.meter.set((100 * round.selected) / meterMax(lv), { state, mark: markOf(lv) });
     return;
   }
-  if (round.blasts?.length) view.blasts(round.blasts);
+  if (round.blasts?.length) view.blasts(round.blasts, { word: t('BOOM!') });
   // SlipPEAry: the squares just taken cleared, the tiles above sliding down.
   if (lv.kind === 'slip') {
     const seen = playing.falls || 0;
@@ -644,6 +645,7 @@ async function endLevel() {
     if (st) { stamp(st); confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] }); }
     await new Promise((r) => setTimeout(r, st ? 1300 : missed ? 900 : 350));
     const B = rec.bonus;
+    const retryable = canRetry(run, rec);
     const tl = tally(stage, {
       title: run.practice ? t('Round {n} cleared!', { n: rec.round }) : t('Level {n} cleared!', { n: rec.n }),
       // (A happy pea gives a good result, a sad sprout a poor one.)
@@ -670,7 +672,10 @@ async function endLevel() {
         rec.stars ? starRow(rec.stars, { small: true }) : null,
         // (5 stars: a part of a bonus life, or a whole one.)
         rec.extraLife ? h('p', { class: 'pz-milestone pz-bonus-life' }, '♥ ', t('A bonus life!'))
-          : rec.lifeParts ? h('p', { class: 'pz-bonus-part' }, '♥ ', t('{n} of {of} towards a bonus life', { n: rec.lifeParts, of: P().extraLife.every })) : null,
+          : rec.lifeParts ? h('p', { class: 'pz-bonus-part' }, '♥ ', t('{n} of {of} towards a bonus life', { n: rec.lifeParts, of: P().extraLife.every }))
+          : rec.lifePartsLost ? h('p', { class: 'pz-muted' }, t('Fewer than 5 stars: the run towards a bonus life starts again.')) : null,
+        // (Fewer than 5 stars: another go, for more.)
+        retryable ? h('p', { class: 'pz-muted' }, t('Another go is on a new plate and replaces this score. Missing the target costs a life.')) : null,
         rec.target && !['memory', 'exact'].includes(me.lv.kind) ? h('p', { class: 'pz-muted' }, t('Target {n}: made it!', { n: rec.target })) : null,
         me.lv.kind === 'path' ? h('p', { class: 'pz-muted' }, rec.selected >= rec.best
           ? t('Perfect: the longest path there was!')
@@ -683,11 +688,17 @@ async function endLevel() {
           : (rec.rects ? t('The most {k} rectangles could take: {n} squares (dashed).', { n: rec.best, k: rec.rects.length }) : t('The biggest possible: {n} squares (dashed).', { n: rec.best }))) : null,
         reached.map((m) => h('p', { class: 'pz-milestone' }, t('{n} points reached in {time}!', { n: m, time: fmtDuration(run.reach[m]) })))),
       button: run.status === 'complete' ? t('Finish') : run.practice ? t('Next round ▶') : t('Next level ▶'),
+      buttons: retryable ? [{ label: t('Next level ▶'), value: 'next', kind: 'primary' }, { label: t('Try again for 5 stars ↻'), value: 'retry' }] : null,
     });
     if (reached.length || (rec.selected >= rec.best && !st)) confetti({ colours: [P().look.accent, ...targets().map((x) => x.color)] });
-    await tl.done;
+    const choice = await tl.done;
     if (playing !== me) return;
     if (run.status === 'complete') return endRun();
+    if (choice === 'retry' && retryLevel(project, run)) {
+      save();
+      hud.total.set(run.total);
+      showLives();
+    }
     playLevel();
   } else {
     stage.classList.add(`pz-lost-${rec.reason}`);
@@ -791,13 +802,13 @@ async function endRun(rec = null) {
     tone: done ? 'good' : 'bad',
     mascot: mascotFor(P(), done || run.rating?.stars >= 4 ? 'happy' : run.rating?.stars <= 2 ? 'crying' : ''),
     rows: [
-      { label: t('Levels cleared'), value: run.levels.filter((l) => l.passed).length },
+      { label: t('Levels cleared'), value: run.levels.filter((l) => l.passed && !l.retried).length },
       { label: t('Play time'), value: Math.round(run.playMs / 100), format: (x) => fmtDuration(x * 100) },
     ],
     total: { label: t('Final score'), from: 0, to: run.total },
     extra: h('div', { class: 'pz-tally-extra' },
       run.rating ? h('div', { class: 'pz-rating' }, h('p', { class: 'pz-muted' }, t('Your rating for this game')), starRow(run.rating.stars),
-        h('p', { class: 'pz-muted small' }, t('{pct}% of the best there was, over {n} tries.', { pct: Math.round(run.rating.grade), n: run.levels.length }))) : null,
+        h('p', { class: 'pz-muted small' }, t('{pct}% of the best there was, over {n} tries.', { pct: Math.round(run.rating.grade), n: run.levels.filter((l) => !l.retried).length }))) : null,
       best ? h('p', { class: 'pz-milestone' }, t('A new best!')) : null,
       place?.score ? h('p', { class: 'pz-muted' }, t('{place} on the high scores.', { place: ordinal(place.score) })) : null,
       run.test ? h('p', { class: 'pz-muted' }, t('Test run: not on the high scores.')) : null,
