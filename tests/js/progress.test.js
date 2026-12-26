@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 globalThis.location = { hash: '' };
-const { openSpirits, recordResult, pendingNews, markNewsShown, lockNote, readProgress, heldBack, nextUnlock, withoutCards, totalWins } = await import('../../static/js/progress.js');
+const { openSpirits, recordResult, pendingNews, markNewsShown, lockNote, readProgress, heldBack, nextUnlock, withoutCards, totalWins, UNLOCKS } = await import('../../static/js/progress.js');
 const { werewolfProject, normalizeProject } = await import('../../static/js/model.js');
 const { createGame } = await import('../../static/js/engine.js');
 const ww = normalizeProject(werewolfProject());
@@ -20,15 +20,15 @@ const ids = (steps) => steps.map((x) => x.id);
 test('unlocks: the first deck has no Defender, Cannibal, Sister or Hunter, and no spirits', () => {
   store.clear();
   assert.equal(openSpirits('g', ww).size, 0);
-  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'defender', 'hunter', 'piper', 'sister', 'tanner', 'wolfhound']);
+  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'defender', 'hunter', 'piper', 'robber', 'sheriff', 'sister', 'tanner', 'wolfhound']);
   assert.equal(nextUnlock('g', ww), 'the Defender joins the deck after 2 wins');
   const deck = withoutCards(ww, heldBack('g', ww));
-  assert.deepEqual(deck.leftOut.sort(), ['cannibal', 'defender', 'hunter', 'piper', 'sister', 'tanner', 'wolfhound']);
+  assert.deepEqual(deck.leftOut.sort(), ['cannibal', 'defender', 'hunter', 'piper', 'robber', 'sheriff', 'sister', 'tanner', 'wolfhound']);
   assert.equal(ww.cards.find((c) => c.id === 'sister').count, 6, 'the project itself is unchanged');
   const st = createGame(deck, { players: [{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }], seed: 3 });
   const all = Object.values(st.zones).flatMap((z) => z.cards || []).map((c) => c.defId || c.def || c.id);
   assert.ok(all.length > 50);
-  assert.ok(!all.some((d) => ['defender', 'cannibal', 'sister', 'hunter', 'wolfhound', 'piper', 'tanner'].includes(d)), 'none of them dealt');
+  assert.ok(!all.some((d) => ['defender', 'cannibal', 'sister', 'hunter', 'wolfhound', 'piper', 'tanner', 'robber', 'sheriff'].includes(d)), 'none of them dealt');
 });
 
 test('unlocks: wins add the cards and the first spirits, one step at a time', () => {
@@ -38,7 +38,7 @@ test('unlocks: wins add the cards and the first spirits, one step at a time', ()
   recordResult('g', ww, { won: false, gameKey: 'b' });
   assert.equal(totalWins(readProgress('g')), 1, 'a loss does not count');
   assert.deepEqual(ids(win('none', 'c')), ['defender']);
-  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'hunter', 'piper', 'sister', 'tanner', 'wolfhound']);
+  assert.deepEqual(heldBack('g', ww).sort(), ['cannibal', 'hunter', 'piper', 'robber', 'sheriff', 'sister', 'tanner', 'wolfhound']);
   markNewsShown('g', 'defender');
   assert.deepEqual(pendingNews('g', ww), []);
   win(undefined, 'd');
@@ -55,7 +55,7 @@ test('unlocks: wins add the cards and the first spirits, one step at a time', ()
   win('moon', 'j');
   assert.deepEqual(ids(win('fortune', 'k')), ['hunter']);
   markNewsShown('g', 'hunter');
-  assert.deepEqual(heldBack('g', ww).sort(), ['piper', 'tanner', 'wolfhound'], 'the expansion cards come later');
+  assert.deepEqual(heldBack('g', ww).sort(), ['piper', 'robber', 'sheriff', 'tanner', 'wolfhound'], 'the expansion cards come later');
 });
 
 test('unlocks: the Wolfhound at 12 wins; Courage, Trust and Power at 14, however they were won', () => {
@@ -76,12 +76,25 @@ test('unlocks: the Piper after 18 wins; Sun, Shield and the Tanner whenever ever
   win('hunger', 'p'); win('panic', 'q'); win('courage', 'r');
   assert.deepEqual(ids(win('trust', 's')), ['piper'], '18 wins, but not yet as Power');
   markNewsShown('g', 'piper');
-  assert.deepEqual(heldBack('g', ww), ['tanner'], 'the Tanner comes with the last spirits');
-  assert.match(nextUnlock('g', ww), /Sun and Shield Spirits once you have won as each of the other spirits/);
+  assert.deepEqual(heldBack('g', ww), ['robber', 'sheriff', 'tanner'], 'the Tanner comes with the last spirits');
+  assert.equal(nextUnlock('g', ww), 'the Robber joins the deck after 22 wins');
   assert.deepEqual(ids(win('power', 't')), ['spirits3', 'tanner']);
-  assert.deepEqual(heldBack('g', ww), []);
+  assert.deepEqual(heldBack('g', ww), ['robber', 'sheriff']);
   assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length);
+  for (const s of ['tanner', 'spirits3']) markNewsShown('g', s);
+});
+
+test('unlocks: the Robber 4 wins after the Piper, the Sheriff 2 after that', () => {
+  win('moon', 'u'); win('moon', 'v');
+  assert.deepEqual(ids(win('moon', 'w')), ['robber'], '22 wins');
+  markNewsShown('g', 'robber');
+  assert.equal(nextUnlock('g', ww), 'the Sheriff joins the deck after 24 wins');
+  win('moon', 'x');
+  assert.deepEqual(ids(win('moon', 'y')), ['sheriff'], '24 wins');
+  assert.deepEqual(heldBack('g', ww), []);
   assert.equal(nextUnlock('g', ww), '');
+  // Each new character has its story, its power and a tip.
+  for (const s of UNLOCKS.steps.filter((x) => x.cards)) assert.ok(s.story && s.power && s.tip, s.id);
 });
 
 test('unlocks: the last spirits can come before the Piper', () => {
@@ -90,13 +103,13 @@ test('unlocks: the last spirits can come before the Piper', () => {
   for (const sp of ['courage', 'trust', 'power']) win(sp, `z${sp}`);
   assert.equal(totalWins(readProgress('g')), 17);
   assert.equal(openSpirits('g', ww).size, ww.automation.sets.powers.list.length, 'every spirit at 17 wins');
-  assert.deepEqual(heldBack('g', ww), ['piper'], 'the Piper still waits for 18');
+  assert.deepEqual(heldBack('g', ww), ['piper', 'robber', 'sheriff'], 'the Piper still waits for 18');
 });
 
 test('unlocks: a project without the expansion cards and spirits skips those steps', () => {
   store.clear();
   const old = normalizeProject(werewolfProject());
-  old.cards = old.cards.filter((c) => !['wolfhound', 'piper', 'tanner'].includes(c.id));
+  old.cards = old.cards.filter((c) => !['wolfhound', 'piper', 'tanner', 'robber', 'sheriff'].includes(c.id));
   old.automation.sets.powers.list = old.automation.sets.powers.list.filter((x) => !['sun', 'guardian'].includes(x.id));
   for (const k of 'abcdefghijklmnop') recordResult('g', old, { won: true, spirit: ['moon', 'fortune', 'hunger', 'panic'][k.charCodeAt(0) % 4], gameKey: k });
   assert.equal(openSpirits('g', old).size, old.automation.sets.powers.list.length);

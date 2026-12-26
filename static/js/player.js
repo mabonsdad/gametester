@@ -27,7 +27,7 @@ import { confetti } from './confetti.js';
 import { closeTips, setTipsOn, showTips, spotlightOpen, tipsOn } from './tips.js';
 import { addOptions, canGuide, handSets, rigDeal, rigTake, smallerSet, stealSetup } from './guide.js';
 import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
-import { SPIRIT_WINS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
+import { SPIRIT_WINS, UNLOCKS, heldBack, lockNote, markNewsShown, nextUnlock, openSpirits, pendingNews, readProgress, recordResult, totalWins, usesUnlocks, withoutCards } from './progress.js';
 
 const app = document.getElementById('app');
 let HUMAN = 'p1'; // the seat the person plays (set when a game starts)
@@ -346,7 +346,9 @@ function announceUnlocks(steps) {
       return step.cards.map((id) => deck.cards.find((c) => c.id === id)).filter(Boolean).map((card) => cardUnlockPage(deck, card, {
         title: t('New card: the {card}', { card: card.name }),
         intro: step.winAsEach ? t('And the {card} joins the deck.', { card: card.name }) : tn(step.wins, '{n} win! The {card} joins the deck.', '{n} wins! The {card} joins the deck.', { card: card.name }),
-        story: t(step.story),
+        story: step.story ? t(step.story) : '',
+        power: step.power ? t(step.power) : '',
+        tip: step.tip ? t(step.tip) : '',
       }));
     }
     const news = step.spirits.map((id) => spirits.find((x) => x.id === id)).filter(Boolean);
@@ -1189,8 +1191,9 @@ function catchUp(from, quiet = false) {
     if (locale() === 'en' && e.actor === HUMAN && /^You\b/.test(text)) text = text.replace(/\btheir\b/g, 'your');
     const kind = ['trick', 'hand', 'endGame', 'trump', 'score', 'steal'].includes(e.type) ? 'big' : ['penalty', 'announce', 'final'].includes(e.type) ? 'alert' : e.actor === HUMAN ? 'me' : 'play';
     pushFeed({ text, kind, actor: e.actor });
-    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'placeUnder', 'steal', 'give', 'discard', 'stack', 'retire'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
+    if (player(st, e.actor) && ['play', 'draw', 'pass', 'announce', 'move', 'endTurn', 'swap', 'take', 'placeUnder', 'steal', 'give', 'discard', 'stack', 'retire', 'raid'].includes(e.type)) bubbles[e.actor] = text.replace(new RegExp(`^${escapeRe(player(st, e.actor).name)}:?\\s*`), '').replace(/; [^;.]+ replaces it\./, '.');
     if (!quiet && e.type === 'stack' && e.actor === HUMAN) toast(`🔒 ${t('{set} stacked - nobody can take it now.', { set: t(e.data.combo) })}`, 'info', 2500);
+    else if (!quiet && e.type === 'steal' && e.data?.raid && (e.actor === HUMAN || e.data.victim === HUMAN)) toast(`${e.actor === HUMAN ? '🎉' : '😱'} ${logLine(e)}`, e.actor === HUMAN ? 'win' : 'warn', 4500);
     else if (!quiet && e.type === 'steal' && e.actor === HUMAN) toast(`🎉 ${t("You completed {who}'s {set} and took it!", { who: player(st, e.data.victim).name, set: t(e.data.combo) })}${e.data.gain ? ` +${e.data.gain}` : ''}`, 'win', 3500);
     else if (!quiet && e.type === 'steal' && e.data?.victim === HUMAN) toast(`😱 ${t('{who} completed your {set} and took it!', { who: player(st, e.actor).name, set: t(e.data.combo) })}`, 'warn', 4000);
     else if (!quiet && e.type === 'play' && e.actor === HUMAN && e.data?.gain > 0) toast(e.data.combo ? `🎉 ${t('{set} complete!', { set: t(e.data.combo) })} +${e.data.gain}` : `🎉 ${t('Your sets improved:')} +${e.data.gain}`, 'win', 3000);
@@ -1797,6 +1800,20 @@ function gameTips() {
   }
   if (lm.placing || lm.retiring) return tips;
   const first = left === lm.actionsPerTurn;
+  // A character earned along the way, the first time it is in your hand: its
+  // story, its power, then a tip (as on the page that announced it).
+  for (const u of hand) {
+    const step = UNLOCKS.steps.find((x) => x.power && (x.cards || []).includes(st.cards[u].defId));
+    if (!step || tips.some((x) => x.id === `card-${step.id}`)) continue;
+    tips.push({ id: `card-${step.id}`, always: true, at: [`.pv-hand [data-card="${u}"]`], title: cname(u),
+      text: [t(step.story), t(step.power), step.tip ? `${t('Tip')}: ${t(step.tip)}` : ''].filter(Boolean).join(' '),
+      short: `${cname(u)}: ${t(step.power).split(/(?<=\.)\s/)[0]}` });
+  }
+  // A raider (the Piper) that can take a set everyone can see.
+  const raid = lm.options.filter((o) => o.kind === 'raid' && o.gain > 0).sort((x, y) => y.gain - x.gain)[0];
+  if (raid) tips.push({ id: 'raid', at: [`.pv-opp-zone[data-zone="${raid.to}"]`, `.pv-hand [data-card="${raid.card}"]`], title: t('{card} can take a set', { card: cname(raid.card) }),
+    text: t("Drag your {card} into {who}'s {day} (or tap it, then tap their {day}) to lead away their {set} into your {night}: +{gain}. If they have a Defender, they can give that up instead.", { ...names, card: cname(raid.card), who: player(st, raid.victim)?.name, set: raid.combo || '', gain: raid.gain }),
+    short: t("Your {card} can lead away {who}'s {set}", { card: cname(raid.card), who: player(st, raid.victim)?.name, set: raid.combo || '' }) });
   // Stealing: one of your cards completes a set with another player's lone cards.
   const steal = lm.options.find((o) => o.kind === 'give' && o.taking?.length);
   const lure = steal && (app.querySelector(`.pv-opp-zone[data-zone="${steal.to}"] .pv-tg.loose`) ? `.pv-opp-zone[data-zone="${steal.to}"] .pv-tg.loose` : `.pv-opp-zone[data-zone="${steal.to}"]`);
@@ -2545,15 +2562,18 @@ function stealButtons(p) {
 
 const oppOpen = new Set(); // other players' zones unfolded on a phone (see oppSets)
 function oppSets(p) {
-  const opts = selOptions().filter((o) => o.kind === 'give' && o.victim === p.id);
+  // (A raid into a zone everyone can see: the set worth most.)
+  const opts = selOptions().filter((o) => (o.kind === 'give' || o.kind === 'raid') && o.victim === p.id).sort((a, b) => (b.gain || 0) - (a.gain || 0));
   return h('div', { class: 'pv-opp-sets' }, setsCfg(game).zones.filter((z) => st.zones[`${p.id}.${z.zone}`]).map((z) => {
     const zid = `${p.id}.${z.zone}`;
     const name = zoneDef(game, z.zone).name;
-    if (z.secret && !st.revealed) {
-      const n = st.zones[zid].cards.length;
-      return h('div', { class: `pv-opp-zone pv-zone-def-${z.zone}` }, h('span', { class: 'pv-zone-label' }, tn(n, '{zone}: {n} card face down', '{zone}: {n} cards face down', { zone: name })));
-    }
     const o = opts.find((x) => x.to === zid);
+    if (z.secret && !st.revealed) {
+      // Face down: only a raider (the Piper, the Robber) can go in.
+      const n = st.zones[zid].cards.length;
+      return h('div', { class: `pv-opp-zone pv-zone-def-${z.zone} ${o ? 'pv-target' : ''}`, dataset: { zone: zid }, title: o ? optLabel(o) : '', onclick: o ? () => act(o.action) : null },
+        h('span', { class: 'pv-zone-label' }, tn(n, '{zone}: {n} card face down', '{zone}: {n} cards face down', { zone: name }), o ? h('b', { class: 'pv-target-hint' }, ` ← ${optLabel(o)}`) : null));
+    }
     // Phones: their finished sets fold away (tap to see them), so there is
     // room; lone cards, the ones that can be stolen, always show.
     const nSets = zoneTricks(game, st, zid).tricks.length;
@@ -3136,12 +3156,13 @@ function dragOptions(u, from) {
     ? lm.options.filter((o) => o.kind === 'take' && o.with === u && !o.under).map(takeLater)
     : from === 'place' ? lm.options.filter((o) => o.kind === 'place' && o.card === u)
     : from === 'day' ? lm.options.filter((o) => o.card === u && o.kind === 'give')
-      : lm.options.filter((o) => o.card === u && ['play', 'give', 'swap'].includes(o.kind));
+      : lm.options.filter((o) => o.card === u && ['play', 'give', 'swap', 'raid'].includes(o.kind));
   const byPlace = new Map();
   for (const o of opts) {
     const place = o.kind === 'swap' ? `card:${o.with}` : `zone:${o.to}`;
     const had = byPlace.get(place);
-    if (!had || (o.stack && !had.stack)) byPlace.set(place, o); // stacking keeps a finished set safe
+    // Stacking keeps a finished set safe; a raid takes the set worth most.
+    if (!had || (o.stack && !had.stack) || (o.kind === 'raid' && had.kind === 'raid' && o.gain > had.gain)) byPlace.set(place, o);
   }
   return [...byPlace.entries()].map(([place, option]) => ({ place, option }));
 }

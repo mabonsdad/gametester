@@ -46,7 +46,9 @@ export function showTips(tips, key, { learning = true, onShow = () => {}, onOff 
   if (!tipsOn() || spotlightOpen()) return null;
   const shown = tips.map((tip) => ({ tip, el: find(tip.at) })).filter((x) => x.el.length);
   // Something new comes first; only then a reminder of something already seen.
-  const fresh = learning && shown.find((x) => tipCount(x.tip.id) === 0);
+  // (A tip marked `always`, e.g. a character just earned, pauses the first
+  // time even after the first games.)
+  const fresh = shown.find((x) => (learning || x.tip.always) && tipCount(x.tip.id) === 0);
   if (fresh) {
     bump(fresh.tip.id);
     for (const id of fresh.tip.covers || []) { if (!tipCount(id)) bump(id); remindedNow.add(`${id}:${key}`); }

@@ -15,6 +15,9 @@
 //   instead of being extra cards.
 // --power id.key=JSON;id.key=JSON: change a spirit (e.g. panic.start=["defender"]).
 // --only moon,trust,fortune,hunger: use only these spirits.
+// --focus moon (or none): one seat, a different one each game in turn, is
+//   always this spirit (none: no spirit); the others get random spirits. The
+//   table then also shows that seat's win rate.
 //
 // --spoilers k: the first k seats are spoiler bots (the rest quick bots);
 // --styles a,b,c,d: each seat's bot style (standard, spoiler, bold,
@@ -39,6 +42,7 @@ const nPlayers = Number(flag('--players')) || 4;
 const removeArg = flag('--remove');
 const startFrom = flag('--start');
 const only = (flag('--only') || '').split(',').filter(Boolean);
+const focus = flag('--focus');
 const powerEdits = (flag('--power') || '').split(';').filter(Boolean).map((kv) => { const i = kv.indexOf('='); return [kv.slice(0, i), JSON.parse(kv.slice(i + 1))]; });
 const extra = Object.fromEntries((flag('--add') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
 const variants = Object.fromEntries((flag('--variants') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
@@ -78,7 +82,10 @@ if (mergeAt >= 0) {
     keys.slice(0, -1).reduce((o, k) => (o[k] ??= {}), pw)[keys.at(-1)] = value;
   }
   const players = ['A', 'B', 'C', 'D'].slice(0, nPlayers).map((name) => ({ name, controller: 'ai-random' }));
+  if (focus && focus !== 'none' && !p.automation.sets.powers.list.some((x) => x.id === focus)) throw new Error(`no spirit "${focus}"`);
   for (let seed = seed0; seed < seed0 + n; seed++) {
+    const focusSeat = focus ? `p${((seed - seed0) % nPlayers) + 1}` : null;
+    if (focus) p.automation.sets.powers.fixed = { [focusSeat]: focus };
     const st = createGame(p, { players, seed });
     let guard = 0;
     const exposed = {};
@@ -97,9 +104,15 @@ if (mergeAt >= 0) {
     const piles = st.log.filter((e) => e.type === 'take' && (e.data?.revealed || e.data?.under)).length;
     // Per player: steals made and suffered, and lone cards left in their Day (summed over their turns).
     const mine = (x, type, f = () => true) => st.log.filter((e) => e.type === type && f(e, x)).length;
-    games.push({ seed, steals: count('steal'), discards: count('discard'), piles, turns: st.turn.number, players: st.players.map((x) => {
+    // Raids (the Piper, the Robber): how many, how many met a Defender, how many found nothing.
+    const raids = {};
+    for (const e of st.log.filter((x) => x.data?.raid || x.type === 'raid')) {
+      const k = e.type === 'raid' ? `${st.cards[e.data.card]?.defId} missed` : e.data.ward ? `${e.data.raid} warded` : e.data.raid;
+      raids[k] = (raids[k] || 0) + 1;
+    }
+    games.push({ seed, raids, steals: count('steal'), discards: count('discard'), piles, turns: st.turn.number, players: st.players.map((x) => {
       const b = setsBreakdown(p, st, x.id);
-      return { seat: x.id, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total,
+      return { seat: x.id, focus: x.id === focusSeat, spirit: st.powers?.[x.id] || 'none', bot: styleOf(x.id), score: b.total,
         stole: mine(x, 'steal', (e) => e.actor === x.id), lost: mine(x, 'steal', (e) => e.data?.victim === x.id),
         lone: exposed[x.id] || 0, plain: setsBreakdown(p, plain, x.id).total, sets: b.zones.flatMap((z) => z.tricks.map((t) => t.label)),
         pts: b.zones.flatMap((z) => z.tricks.map((t) => [t.label, t.points * z.multiplier, z.defId])) };
@@ -120,6 +133,8 @@ const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
 const np = games[0]?.players.length || 4;
 console.log(`${games.length} games, ${np} players. A fair spirit or seat wins ${Math.round(100 / np)}%. "power" = points its power added to its final cards.`);
 const per = (k) => mean(games.filter((g) => k in g).map((g) => g[k]));
+const raidKinds = [...new Set(games.flatMap((g) => Object.keys(g.raids || {})))].sort();
+if (raidKinds.length) console.log(`Raids per game: ${raidKinds.map((k) => `${k} ${(games.reduce((a, g) => a + (g.raids?.[k] || 0), 0) / games.length).toFixed(2)}`).join(', ')}.`);
 if (games.some((g) => 'steals' in g)) console.log(`Per game: ${per('steals').toFixed(1)} steals, ${per('discards').toFixed(1)} discards${games.some((g) => g.piles) ? ` (${per('piles').toFixed(1)} covered cards taken)` : ''}, ${per('turns').toFixed(0)} turns.`);
 console.log('spirit       games  win%  score  power  most common sets (per game)');
 for (const [sp, rows] of Object.entries(by).sort((a, b) => mean(b[1].map((x) => x.win)) - mean(a[1].map((x) => x.win)))) {
@@ -128,6 +143,14 @@ for (const [sp, rows] of Object.entries(by).sort((a, b) => mean(b[1].map((x) => 
   const sets = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${(v / rows.length).toFixed(1)}`).join(', ');
   console.log(`${sp.padEnd(12)} ${String(rows.length).padStart(5)} ${(100 * mean(rows.map((x) => x.win))).toFixed(0).padStart(4)}% ${mean(rows.map((x) => x.score)).toFixed(1).padStart(6)} ${('+' + mean(rows.map((x) => x.score - x.plain)).toFixed(1)).padStart(6)}  ${sets}`);
 }
+
+// The focus seat (--focus): its spirit's win rate against random spirits.
+const foc = games.flatMap((g) => {
+  const top = Math.max(...g.players.map((x) => x.score));
+  const winners = g.players.filter((x) => x.score === top).length;
+  return g.players.filter((x) => x.focus).map((x) => ({ ...x, win: x.score === top ? 1 / winners : 0 }));
+});
+if (foc.length) console.log(`\nfocus seat (${foc[0].spirit}): ${foc.length} games, win ${(100 * mean(foc.map((x) => x.win))).toFixed(0)}%, score ${mean(foc.map((x) => x.score)).toFixed(1)}, steals made ${mean(foc.map((x) => x.stole)).toFixed(2)}, suffered ${mean(foc.map((x) => x.lost)).toFixed(2)}`);
 
 // By kind of bot, when some seats were spoiler bots.
 const byBot = {};

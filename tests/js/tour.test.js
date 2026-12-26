@@ -119,7 +119,11 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   const hound = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'wolfhound'), { title: 'x', intro: 'y' }));
   assert.match(hound, /Wolfhound: worth 3/);
   const piper = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'piper'), { title: 'x', intro: 'y' }));
-  assert.match(piper, /Charmed: The Piper \+ 8 different cards/);
+  assert.match(piper, /The Piper: worth 0/);
+  // With a power and a tip (progress.js): the story, then the power, then the tip; not every set.
+  const told = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'robber'), { title: 'x', intro: 'y', story: 'A fiend.', power: 'Robbed: takes a card.', tip: 'Rob the biggest Night.' }));
+  assert.match(told, /^x y A fiend\. Robber: Robbed: takes a card\. Tip: Rob the biggest Night\. It is in every game/);
+  assert.doesNotMatch(told, /Vision/);
   const tanner = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'tanner'), { title: 'x', intro: 'y' }));
   assert.match(tanner, /Tanner: costs 4 if it ends the game in no set \(8 alone in your Day sets\)/);
   assert.match(tanner, /Executed: 4 × Villager \+ Tanner/);
@@ -134,7 +138,7 @@ test('card facts: its own set first, different cards spelled out, no points wher
   assert.equal(wolf.sets[0].cb.label, 'Dinner', 'the set it leads comes first');
   assert.equal(wolf.ex.cb.label, 'Dinner');
   const vision = wolf.sets.find((x) => x.cb.label === 'Vision');
-  assert.match(vision.parts.join(' + '), /^Seer \+ Werewolf \+ 2 other different: Witch, Vampire, Alpha Wolf, Wolfhound or the Piper$/);
+  assert.match(vision.parts.join(' + '), /^Seer \+ Werewolf \+ 2 other different: Witch, Vampire, Alpha Wolf, Wolfhound, the Piper or Robber$/);
   assert.equal(new Set(vision.ids).size, vision.ids.length, 'the example uses different cards');
   assert.ok(vision.varies);
   assert.match(facts('cupid').sets[0].parts.join(' + '), /^Cupid \+ 2 different cards, not the Piper or Tanner$/);

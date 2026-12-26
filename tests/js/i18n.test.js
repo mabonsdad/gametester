@@ -108,7 +108,8 @@ test('localizeProject translates the game\'s words and never changes the project
 test('translated card art: every copy exists, and art for cards still to be earned is translated too', () => after(() => {
   for (const { code } of i18n.LANGUAGES.filter((l) => l.code !== 'en')) {
     i18n.setLocale(code);
-    for (const path of new Set(werewolfProject().cards.map((c) => c.image).concat(werewolfProject().automation.sets.powers.list.map((s) => s.image)))) {
+    // (The Robber and the Sheriff have no art yet.)
+    for (const path of new Set(werewolfProject().cards.map((c) => c.image).concat(werewolfProject().automation.sets.powers.list.map((s) => s.image)).filter(Boolean))) {
       const local = i18n.localArt(path);
       assert.ok(existsSync(join(ROOT, 'static', local)), `${code}: ${local}`);
     }
@@ -122,10 +123,13 @@ test('translated card art: every copy exists, and art for cards still to be earn
   assert.equal(early.automation.sets.powers.list.find((s) => s.id === 'moon').image, 'img/weirdwolves/spirits/wolf-early.cy.webp');
   assert.equal(withoutCards(p, ['hunter']).cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender-sister.cy.webp');
   assert.equal(withoutCards(p, ['tanner']).cards.find((c) => c.id === 'defender').image, 'img/weirdwolves/defender.cy.webp');
+  // The Trust Spirit's card names the Sheriff: before the Sheriff, the one that does not.
+  assert.equal(withoutCards(p, ['sheriff']).automation.sets.powers.list.find((s) => s.id === 'trust').image, 'img/weirdwolves/spirits/trust-early.cy.webp');
+  assert.equal(p.automation.sets.powers.list.find((s) => s.id === 'trust').image, 'img/weirdwolves/spirits/trust.cy.webp');
   i18n.setLocale('en');
   const en = withoutCards(normalizeProject(werewolfProject()), ['wolfhound']);
   assert.equal(en.automation.sets.powers.list.find((s) => s.id === 'moon').image, 'img/weirdwolves/spirits/wolf-early.webp');
-  for (const im of ['defender-early', 'defender-sister', 'spirits/wolf-early']) {
+  for (const im of ['defender-early', 'defender-sister', 'spirits/wolf-early', 'spirits/trust-early']) {
     assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.webp`)), im);
     assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.cy.webp`)), `${im} (Welsh)`);
   }
