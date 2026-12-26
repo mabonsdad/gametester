@@ -18,6 +18,7 @@ import { scoreTables } from '../puzzle/scores.js';
 import { scoreTabs } from '../widgets/scoretable.js';
 import { fmtDuration } from '../widgets/loop.js';
 import { randomSeed } from '../puzzle/rng.js';
+import { isGreed, updateFromGreed } from '../puzzle/samples.js';
 import { sharePanel } from './share.js';
 
 const pct = (x) => `${Math.round(x)}%`;
@@ -72,11 +73,27 @@ export async function renderPuzzleEditor(root, ctx) {
     const R = project.rules;
     return h('section', { class: 'panel' },
       h('h2', {}, 'Game'),
+      isGreed(project) ? greedUpdateRow() : null,
       h('div', { class: 'grid-2' }, field('Name', text(project, 'name')), field('Description', text(project, 'description'))),
       field('Intro (shown first)', area(R, 'intro')),
       field('How to play', area(R, 'overview', 3)),
       h('div', { class: 'grid-2' }, field('Aim', area(R, 'objective')), field('Scoring', area(R, 'scoring'))),
       field('The end', area(R, 'endGame')));
+  }
+
+  // A saved Greed project keeps its own settings: this brings in the
+  // sample's latest rules text, times and kinds of level.
+  function greedUpdateRow() {
+    const pending = updateFromGreed(JSON.parse(JSON.stringify(project)));
+    const go = async () => {
+      if (!(await confirmDialog('Update to the latest Greed?', `This changes: ${pending.join('; ')}. Tiles, levels, look, scoring and high scores stay as they are.`, 'Update'))) return;
+      updateFromGreed(project);
+      rebuild();
+      toast('Greed updated');
+    };
+    return h('div', { class: 'row gap wrap' }, pending.length
+      ? [h('button', { class: 'btn primary small', onclick: go }, 'Update to the latest Greed…'), h('span', { class: 'muted small' }, `${pending.length} change${pending.length > 1 ? 's' : ''}: ${pending.join('; ')}`)]
+      : h('span', { class: 'muted small' }, 'Up to date with the latest Greed sample.'));
   }
 
   function mechanicPanel() {
@@ -275,6 +292,7 @@ export async function renderPuzzleEditor(root, ctx) {
         rect && (v.rects || 1) === 1 ? check('Exact number', v.exact, (on) => { v.exact = on ? { min: 0.3, max: 0.7 } : null; if (on) v.options = { ...(v.options || {}), lockOnShrink: false }; }, 'ExactliPEA: one rectangle of exactly a number the solver picks') : null,
         v.exact ? h('span', { class: 'nowrap small' }, 'between ', number(v.exact, 'min', { min: 0, max: 1, step: 0.05, cls: 'tiny' }), ' and ', number(v.exact, 'max', { min: 0, max: 1, step: 0.05, cls: 'tiny' }), ' of the biggest') : null,
         rect && (v.rects || 1) > 1 ? check('Slides down after each', v.gravity, (on) => { v.gravity = on; }, 'SlipPEAry: after each rectangle its squares clear and the tiles above slide down (no big tiles, never turned)') : null,
+        rect && v.gravity ? check('New tiles slide in', v.refill, (on) => { v.refill = on; }, 'New tiles slide in from the top to fill the gap, as many forbidden ones as the plate has; otherwise the top is left empty') : null,
         rect ? check('Pulling back takes fewer', v.options?.lockOnShrink === false, (on) => { v.options = { ...(v.options || {}), lockOnShrink: !on }; }, 'Off: the rectangle is fixed when it would shrink (the puzzle\'s setting)') : null,
         h('label', { class: 'small' }, 'Tile values ', tileMapInput(v, 'values', 'What tiles are worth on these levels, e.g. pea: 0, carrot: 1 (CarROTation)')),
         h('label', { class: 'small' }, 'Extra tiles ', tileMapInput(v, 'counts', 'Tiles added to these levels\' plates, e.g. carrot: 6')),
@@ -346,6 +364,7 @@ export async function renderPuzzleEditor(root, ctx) {
         field('Streak points per level', number(pz.bonus, 'streakBonus', { min: 0, step: 1 }), 'At every N in a row: this × the streak (3 in a row: 30, 6 in a row: 60...).')),
       h('div', { class: 'grid-2' },
         field('Lives', number(pz, 'lives', { min: 1, max: 9, step: 1 }), 'A lost level costs a life and is played again on a new board; 1 = the first lost level ends the game.'),
+        field('Bonus life every N levels with 5 stars', number(pz.extraLife, 'every', { min: 0, max: 20, step: 1 }), 'Each 5-star level earns 1/N of a life, shown as a heart filling up (0 = none; not in practice).'),
         field('Level target (share of the best)', number(pz.target, 'share', { min: 0, max: 1, step: 0.05 }), 'Each level must take at least this share of the biggest rectangle the solver finds on its board (0.67 = two thirds; 0 = no target). Shown before the level starts.')),
       field('Each finished game starts this many levels later', number(pz.progression, 'perGame', { min: 0, max: 50, step: 1 }), 'Per player name, in their browser (0 = always from level 1). Players can go back to level 1 from the start screen.'),
       field('"Quickest to" milestones', h('input', { type: 'text', value: pz.highScores.milestones.join(', '), oninput: (e) => { pz.highScores.milestones = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n > 0); changed(); } }),
@@ -590,12 +609,12 @@ export async function renderPuzzleTests(root, ctx) {
 
 // Greed's rule variants, to add to a project (see samples.js).
 const VARIANT_PRESETS = [
-  { id: 'strategpea', name: 'StrategPEA', hint: '3 rectangles, 30 s', every: [4, 6], from: 3, rects: 3, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
-  { id: 'torpeado', name: 'TorPEAdo', hint: 'blow up a sprout, 12 s', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 12000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
+  { id: 'strategpea', name: 'StrategPEA', hint: '3 rectangles, 28 s', every: [4, 6], from: 3, rects: 3, timeLimitMs: 28000, target: { share: 0.6, shareTo: 0.9, rampTo: 40 } },
+  { id: 'torpeado', name: 'TorPEAdo', hint: 'blow up a sprout, 10 s', every: [4, 7], from: 5, blasts: 1, timeLimitMs: 10000, target: { share: 0.85, shareTo: 0.95, rampTo: 40 } },
   { id: 'disapear', name: 'DisaPEAr', hint: 'remember the peas, 10 s', every: [5, 8], from: 7, mechanic: 'memoryTap', timeLimitMs: 10000, revealMs: 5000, find: { count: 3, addEvery: 6, max: 10 } },
   { id: 'peathfinder', name: 'PEAthfinder', hint: 'a path from start to flag, 25 s', every: [3, 5], from: 4, mechanic: 'pathDraw', size: 0.7, timeLimitMs: 25000, target: { share: 0.5, shareTo: 0.65, rampTo: 40 },
     introduce: [{ tile: 'courgette', from: 4, min: 1, max: 2, growEvery: 20 }] },
-  { id: 'slippeary', name: 'SlipPEAry', hint: '3 rectangles, the plate slides down, 30 s', every: [4, 6], from: 10, rects: 3, gravity: true, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.85, rampTo: 50 } },
+  { id: 'slippeary', name: 'SlipPEAry', hint: '3 rectangles, the plate slides down, 30 s', every: [4, 6], from: 10, rects: 3, gravity: true, refill: true, timeLimitMs: 30000, target: { share: 0.6, shareTo: 0.85, rampTo: 50 } },
   { id: 'exactlipea', name: 'ExactliPEA', hint: 'exactly N, 15 s', every: [8, 12], from: 25, exact: { min: 0.3, max: 0.7 }, options: { lockOnShrink: false }, timeLimitMs: 15000 },
   { id: 'carrotation', name: 'CarROTation', hint: 'only carrots count, 10 s', every: [5, 8], from: 30, values: { pea: 0, bigpea: 0, carrot: 1 }, counts: { carrot: 8 }, timeLimitMs: 10000, target: { share: 0.5, shareTo: 0.75, rampTo: 60 } },
 ];

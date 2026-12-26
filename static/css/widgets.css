@@ -107,6 +107,13 @@
 .wg-hearts { display: flex; gap: 2px; color: #ff5a6e; letter-spacing: 0; }
 .wg-heart { font-style: normal; transition: color .3s, transform .3s; }
 .wg-heart-off { color: rgba(255, 255, 255, .2); transform: scale(.85); }
+/* A bonus life on its way: a heart filling up from the bottom. */
+.wg-heart-part { position: relative; color: rgba(255, 255, 255, .2); transform: scale(.85); }
+.wg-heart-fill { position: absolute; inset: 0; font-style: normal; color: #ff5a6e; transition: clip-path .5s ease-out; }
+.wg-heart-new { animation: wg-heart-pop .6s ease-out; }
+.wg-heart-count { font-style: normal; margin-left: 2px; color: var(--wg-ink); font-size: .8em; align-self: center; }
+@keyframes wg-heart-pop { 0% { transform: scale(0); } 60% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .wg-heart-new { animation: none; } }
 .wg-lives.wg-lost { animation: wg-shake .45s ease-in-out; }
 @keyframes wg-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
 @media (prefers-reduced-motion: reduce) { .wg-lives.wg-lost { animation: none; } }

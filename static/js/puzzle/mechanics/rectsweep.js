@@ -92,7 +92,7 @@ class SweepRound {
     this.blownPieces = new Set();
     this.gravity = !!this.opts.gravity;
     this.banked = 0; // (gravity) what the rectangles fixed so far took
-    this.falls = []; // (gravity) after each: { removed, moves } for drawing
+    this.falls = []; // (gravity) after each: { removed, moves, added } for drawing
   }
 
   // Blown up, or never forbidden.
@@ -288,9 +288,10 @@ class SweepRound {
   // The rectangle's squares cleared, the tiles above sliding down (the board
   // itself changes, so the page and the record see the new plate).
   slide(r) {
-    const { board, removed, moves } = slipped(this.board, r);
-    board.cells.forEach((c, i) => Object.assign(this.board.cells[i], { tile: c.tile, scale: c.scale, hue: c.hue, light: c.light }));
-    this.falls.push({ removed, moves });
+    const { board, removed, moves, added } = slipped(this.board, r);
+    board.cells.forEach((c, i) => Object.assign(this.board.cells[i], { tile: c.tile, scale: c.scale, hue: c.hue, light: c.light, fed: c.fed }));
+    if (board.fed) this.board.fed = board.fed;
+    this.falls.push({ removed, moves, added });
   }
 
   // Cells covered by the selection (for drawing).

@@ -3,18 +3,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage, rectValues, exactTarget, bestPath, pathEnds, pathValue, slipped, bestSlip, EMPTY } = await import('../../static/js/puzzle/board.js');
+const { createBoard, bestRect, bestRects, bestBlast, blasted, cellsIn, countFor, PLACEMENTS, SHAPES, boardTotals, coverage, rectValues, exactTarget, bestPath, pathEnds, pathValue, slipped, bestSlip, EMPTY, refillTile } = await import('../../static/js/puzzle/board.js');
 const { levelGrade, starsFor, gameRating, stampOf } = await import('../../static/js/puzzle/rating.js');
 const { pathDraw } = await import('../../static/js/puzzle/mechanics/pathdraw.js');
 const { rectSweep } = await import('../../static/js/puzzle/mechanics/rectsweep.js');
 const { mechanicOptions } = await import('../../static/js/puzzle/mechanics/index.js');
 const { normalizePuzzle, normalizePuzzleProject, levelSpec, gameSeed, levelSeed, isPuzzle, blankPuzzleProject, uprightSpec, introduced, variantOf, targetShare, timeLimitOf, findCount, scheduledVariant, firstLevelOf, variantPuzzle, normalizeVariant } = await import('../../static/js/puzzle/model.js');
-const { greedProject: greedSample } = await import('../../static/js/puzzle/samples.js');
+const { greedProject: greedSample, updateFromGreed, isGreed } = await import('../../static/js/puzzle/samples.js');
 // (Most tests here play each kind of level on its own first level; the test
 // of new kinds coming in one at a time uses greedSample() as it is.)
 const greedProject = () => { const g = greedSample(); g.puzzle.newKinds = { after: 0 }; return g; };
 const { levelPoints, scoreVars, checkFormula } = await import('../../static/js/puzzle/scoring.js');
-const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec } = await import('../../static/js/puzzle/run.js');
+const { createRun, prepareLevel, startRound, finishLevel, levelsCleared, bestMarks, variantSpec, canRetry, retryLevel } = await import('../../static/js/puzzle/run.js');
 const { runEntry, keepScores, scoreTables, placings } = await import('../../static/js/puzzle/scores.js');
 const { analyseLevel, analyseLevels, playtestInsights } = await import('../../static/js/puzzle/analysis.js');
 const { makeRng, seedFrom } = await import('../../static/js/puzzle/rng.js');
@@ -405,6 +405,7 @@ test('level analysis gives a falling difficulty curve for Greed', () => {
 test('playtest insights: a funnel of levels played, cleared and lost', () => {
   const g = greedProject();
   g.puzzle.lives = 1;
+  g.puzzle.extraLife = { every: 0 };
   const runs = [];
   for (let k = 0; k < 3; k++) {
     const run = createRun(g, { seed: k + 1, name: `P${k}` });
@@ -846,7 +847,7 @@ test('three rectangles: squares count once, a shrink keeps it and moves on, the 
   assert.equal(s.reason, 'short');
 });
 
-test('Greed: sPEAd levels, and StrategPEA from level 3 every 4-6 levels, with 30 s and a rising target', () => {
+test('Greed: sPEAd levels, and StrategPEA from level 3 every 4-6 levels, with 28 s and a rising target', () => {
   const g = greedProject();
   const P2 = g.puzzle;
   const strat = [];
@@ -857,8 +858,8 @@ test('Greed: sPEAd levels, and StrategPEA from level 3 every 4-6 levels, with 30
   for (let i = 1; i < strat.length; i++) assert.ok(strat[i] - strat[i - 1] >= 4 && strat[i] - strat[i - 1] <= 16, String(strat));
   assert.equal(levelSpec(P2, 1).variant, 'spead');
   assert.equal(variantOf(P2, levelSpec(P2, 1)).name, 'sPEAd');
-  assert.equal(timeLimitOf(P2, levelSpec(P2, 1)), 3000);
-  assert.equal(timeLimitOf(P2, levelSpec(P2, 3)), 30000);
+  assert.equal(timeLimitOf(P2, levelSpec(P2, 1)), 3500);
+  assert.equal(timeLimitOf(P2, levelSpec(P2, 3)), 28000);
   assert.equal(targetShare(P2, levelSpec(P2, 1)), 2 / 3);
   assert.ok(Math.abs(targetShare(P2, levelSpec(P2, 3)) - 0.6) < 1e-9);
   const late = strat.find((n) => n >= 40);
@@ -869,10 +870,10 @@ test('Greed: sPEAd levels, and StrategPEA from level 3 every 4-6 levels, with 30
   const run = createRun(g, { seed: 3, startLevel: 3 });
   const lv = prepareLevel(g, run);
   assert.equal(lv.rects, 3);
-  assert.equal(lv.timeLimitMs, 30000);
+  assert.equal(lv.timeLimitMs, 28000);
   assert.equal(lv.best.rects.length, 3);
   assert.equal(lv.target, Math.ceil(lv.best.count * 0.6 - 1e-9));
-  const rec = playBest(g, createRun(g, { seed: 3, startLevel: 3 }), 12000);
+  const rec = playBest(g, createRun(g, { seed: 3, startLevel: 3 }), 11200);
   assert.equal(rec.passed, true);
   assert.equal(rec.variant, 'strategpea');
   assert.equal(rec.rects.length, 3);
@@ -914,10 +915,10 @@ test('TorPEAdo: the first press on a sprout blows it up; the solver tries each s
   assert.equal(best.count, Math.max(...each, bestRect(b, P).count));
   assert.equal(best.count, 17, 'blow up (2, 2): rows 1-3, less the crater');
   assert.equal(best.blast, 14);
-  // Greed's TorPEAdo levels: 12 s, one blast, and the solver's answer plays.
+  // Greed's TorPEAdo levels: 10 s, one blast, and the solver's answer plays.
   const g = greedProject();
   assert.equal(levelSpec(g.puzzle, 5).variant, 'torpeado');
-  const rec = playBest(g, createRun(g, { seed: 8, startLevel: 5 }), 6000);
+  const rec = playBest(g, createRun(g, { seed: 8, startLevel: 5 }), 5000);
   assert.equal(rec.passed, true);
   assert.equal(rec.selected, rec.best);
   assert.ok(rec.best > bestRect(createBoard(g.puzzle, rec.spec, rec.seed), g.puzzle).count || rec.bestBlast == null);
@@ -1438,4 +1439,168 @@ test('practice: a few rounds of one kind from its first level, cleared or not, o
   playBest(g, run);
   assert.equal(run.status, 'complete');
   assert.equal(run.end, 'practice');
+});
+
+test('SlipPEAry refills: new tiles slide in from the top, sprouts as often as the plate has them, the same for solver and player', () => {
+  const g = greedSample();
+  const G = normalizePuzzle(g.puzzle);
+  assert.equal(G.variants.find((v) => v.id === 'slippeary').refill, true);
+  const n = firstLevelOf(G, 'slippeary');
+  const run = createRun(g, { seed: 4, startLevel: n, variant: 'slippeary' });
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.kind, 'slip');
+  assert.equal(lv.spec.refill, true);
+  const B = lv.board;
+  assert.ok(B.refill.share > 0 && B.refill.share < 0.5, String(B.refill.share));
+  assert.equal(B.refill.good, 'pea');
+  assert.equal(B.refill.bad, 'sprout');
+  // A rectangle cleared: the plate stays full, the new tiles on top.
+  const r = lv.best.rects[0];
+  const s1 = slipped(B, r);
+  assert.equal(s1.board.cells.filter((c) => c.tile === EMPTY).length, 0);
+  const width = r.x1 - r.x0 + 1;
+  const height = r.y1 - r.y0 + 1;
+  assert.equal(s1.added.length, width * height);
+  assert.equal(s1.removed.length, width * height);
+  for (const a of s1.added) {
+    const c = s1.board.cells[a.i];
+    assert.ok(c.y < height && a.from >= 1 && a.from <= height, JSON.stringify(a));
+    assert.equal(c.tile, refillTile(B, c.x, c.fed - 1));
+  }
+  // The k-th tile into a column is the same whatever came before.
+  assert.deepEqual(s1.board.fed.slice(r.x0, r.x1 + 1), new Array(width).fill(height));
+  // Over many, sprouts come about as often as the plate has them.
+  let bad = 0;
+  for (let k = 0; k < 4000; k++) if (refillTile(B, k % B.cols, Math.floor(k / B.cols)) === 'sprout') bad++;
+  assert.ok(Math.abs(bad / 4000 - B.refill.share) < 0.03, `${bad / 4000} vs ${B.refill.share}`);
+  // The solver's moves, played, take what it said.
+  const rec = playBest(g, run, 15000);
+  assert.equal(rec.passed, true);
+  assert.equal(rec.selected, rec.best);
+  // Turned off: empty squares at the top, as before.
+  const off = greedSample();
+  off.puzzle.variants.find((v) => v.id === 'slippeary').refill = false;
+  const lv2 = prepareLevel(off, createRun(off, { seed: 4, startLevel: n, variant: 'slippeary' }));
+  assert.equal(lv2.board.refill, undefined);
+  assert.ok(slipped(lv2.board, lv2.best.rects[0]).board.cells.some((c) => c.tile === EMPTY));
+});
+
+test('bonus lives: 5-star levels in a row each earn a third of a life; three give one back (not in practice)', () => {
+  const g = greedSample();
+  assert.equal(normalizePuzzle(g.puzzle).extraLife.every, 3);
+  const run = createRun(g, { seed: 2, name: 'Pip' });
+  const lives = run.lives;
+  const recs = [1, 2, 3].map(() => playBest(g, run));
+  assert.ok(recs.every((r) => r.stars === 5), recs.map((r) => r.stars).join());
+  assert.deepEqual(recs.map((r) => r.lifeParts), [1, 2, 0]);
+  assert.deepEqual(recs.map((r) => !!r.extraLife), [false, false, true]);
+  assert.equal(run.lives, lives + 1);
+  assert.equal(recs[2].livesLeft, lives + 1);
+  // A level with fewer stars earns nothing.
+  const lv = prepareLevel(g, run);
+  const rd = startRound(g, lv);
+  rd.timeout();
+  const lost = finishLevel(g, run, lv, rd, { usedMs: lv.timeLimitMs });
+  assert.equal(lost.lifeParts, undefined);
+  assert.equal(run.lives, lives);
+  // Practice: none.
+  const pr = createRun(g, { seed: 2, practice: { variant: 'spead', rounds: 3 } });
+  for (let k = 0; k < 3; k++) playBest(g, pr);
+  assert.equal(pr.lifeParts, 0);
+  // Turned off.
+  const off = greedSample();
+  off.puzzle.extraLife = { every: 0 };
+  const r2 = createRun(off, { seed: 2 });
+  for (let k = 0; k < 3; k++) playBest(off, r2);
+  assert.equal(r2.lives, off.puzzle.lives);
+});
+
+test('an older saved Greed brought up to date: rules text, times, kinds of level; tiles and levels kept', () => {
+  const old = greedSample();
+  old.rules.objective = 'SlipPEAry (from level 10): ...';
+  old.puzzle.timing.timeLimitMs = 3000;
+  const sp = old.puzzle.variants.find((v) => v.id === 'strategpea');
+  sp.timeLimitMs = 30000;
+  const sl = old.puzzle.variants.find((v) => v.id === 'slippeary');
+  sl.refill = false;
+  old.puzzle.variants = old.puzzle.variants.filter((v) => v.id !== 'carrotation');
+  old.puzzle.levels[0].cols = 7;
+  delete old.puzzle.extraLife;
+  const p = normalizePuzzleProject(JSON.parse(JSON.stringify(old)));
+  p.puzzle.extraLife = { every: 0 };
+  assert.ok(isGreed(p));
+  const changes = updateFromGreed(p);
+  assert.deepEqual(changes, ['Rules text: Aim', 'Time limit: 3 s → 3.5 s', 'StrategPEA: 30 s → 28 s', 'SlipPEAry: new tiles slide in', 'CarROTation: added', 'Bonus lives for 5 stars']);
+  const G = greedSample();
+  assert.equal(p.rules.objective, G.rules.objective);
+  assert.equal(p.puzzle.levels[0].cols, 7, 'levels kept');
+  assert.equal(normalizePuzzle(p.puzzle).variants.find((v) => v.id === 'torpeado').timeLimitMs, 10000);
+  assert.deepEqual(updateFromGreed(p), [], 'then up to date');
+  assert.equal(isGreed(blankPuzzleProject()), false);
+});
+
+test('bonus lives come from 5-star levels in a row; a level with fewer stars starts the count again', () => {
+  const g = greedSample();
+  const run = createRun(g, { seed: 2, name: 'Pip' });
+  const a = playBest(g, run);
+  assert.equal(a.lifeParts, 1);
+  const b = playShort(g, run);
+  assert.ok(b.passed && b.stars < 5, `stars ${b.stars}`);
+  assert.equal(b.lifePartsLost, 1);
+  assert.equal(run.lifeParts, 0);
+  assert.equal(playBest(g, run).lifeParts, 1, 'a new run of 5 stars');
+});
+
+// Cleared, but one row short of the solver's best rectangle.
+function playShort(project, run) {
+  const lv = prepareLevel(project, run);
+  const r = startRound(project, lv);
+  const b = lv.best;
+  assert.ok(b.y1 > b.y0, 'a best rectangle more than one row high');
+  r.down({ x: b.x0 + 0.5, y: b.y0 + 0.5 });
+  r.move({ x: b.x1 + 0.999, y: b.y1 - 0.001 });
+  r.up();
+  return finishLevel(project, run, lv, r, { usedMs: 1500, reactionMs: 300 });
+}
+
+test('a level cleared below 5 stars can be played again: a new plate, the new score counts, streaks start again', () => {
+  const g = greedSample();
+  const run = createRun(g, { seed: 2, name: 'Pip' });
+  playBest(g, run);
+  const first = playShort(g, run);
+  assert.ok(first.passed && first.stars < 5);
+  assert.equal(canRetry(run), true);
+  const total = run.total;
+  run.streak = 2;
+  assert.equal(retryLevel(g, run), true);
+  assert.equal(run.total, first.totalBefore);
+  assert.ok(run.total < total);
+  assert.equal(run.level, first.n);
+  assert.equal(run.streak, 0);
+  assert.equal(run.lifeParts, 0);
+  assert.equal(first.retried, true);
+  const lv = prepareLevel(g, run);
+  assert.equal(lv.retry, true);
+  assert.notEqual(lv.seed, first.seed, 'a new plate');
+  const again = playBest(g, run);
+  assert.equal(again.n, first.n);
+  assert.equal(again.retry, true);
+  assert.equal(again.stars, 5);
+  assert.equal(again.lifeParts, 1, 'starts a new run towards a bonus life, not carrying on the one before');
+  assert.equal(again.streak, 1);
+  assert.equal(run.total, first.totalBefore + again.points + (again.bonus?.total || 0));
+  assert.equal(run.level, first.n + 1);
+  assert.equal(run.retry, undefined);
+  assert.equal(canRetry(run), false, 'not at 5 stars');
+  assert.equal(run.rating.stars, 5, 'the retried try is left out of the game rating');
+  // Not in practice, nor for a lost level.
+  const pr = createRun(g, { seed: 2, practice: { variant: 'spead', rounds: 3 } });
+  playShort(g, pr);
+  assert.equal(canRetry(pr), false);
+  const lvl = prepareLevel(g, run);
+  const rd = startRound(g, lvl);
+  rd.timeout();
+  finishLevel(g, run, lvl, rd, { usedMs: lvl.timeLimitMs });
+  assert.equal(canRetry(run), false);
+  assert.equal(retryLevel(g, run), false);
 });

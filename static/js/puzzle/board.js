@@ -17,7 +17,7 @@
 //
 // Shapes and placement rules are registries, so a new game can add its own
 // without touching the mechanics or the renderer.
-import { makeRng } from './rng.js';
+import { makeRng, seedFrom } from './rng.js';
 
 // ---------------------------------------------------------------- shapes
 // Which cells exist. Each returns a predicate (x, y) -> true for a live cell.
@@ -226,7 +226,22 @@ export function createBoard(puzzle, spec, seed) {
     p.hue = Math.round(p.hue / 2);
     board.counts[p.tile] = (board.counts[p.tile] || 0) + 1;
   }
+  // SlipPEAry with refills (spec.refill): new tiles slide in from the top,
+  // the filler or a forbidden one as often as this plate has them.
+  if (spec.refill) {
+    const bad = puzzle.tiles.find((t) => roles(puzzle).forbidden.has(t.id) && !defs[t.id].multi && board.counts[t.id]) || null;
+    board.refill = { good: fill, bad: bad?.id || null, share: bad && board.live ? board.counts[bad.id] / board.live : 0 };
+    board.fed = new Array(cols).fill(0);
+  }
   return board;
+}
+
+// SlipPEAry: the k-th tile to slide into column x from the top (k from 0),
+// the same however the rectangles came, so the solver sees what the player
+// will.
+export function refillTile(board, x, k) {
+  const R = board.refill;
+  return R.bad && makeRng(seedFrom(board.seed, 'refill', x, k))() < R.share ? R.bad : R.good;
 }
 
 // Puts one piece somewhere it fits (only on filler cells); false if there is no room.
@@ -815,16 +830,21 @@ export function bestPath(board, puzzle, start, end, { tries = 10, rng } = {}) {
 // ---------------------------------------------------------------- sliding down
 // SlipPEAry: a rectangle's squares are cleared and everything above them in
 // each column slides down into the gap (sprouts too), leaving empty squares
-// at the top. Empty squares are neither taken nor forbidden. Holes stay put
-// (tiles slide past them). Boards with big tiles are not slid (SlipPEAry's
-// plates have none).
+// at the top - or, with board.refill, new tiles sliding in from above
+// (refillTile). Empty squares are neither taken nor forbidden. Holes stay
+// put (tiles slide past them). Boards with big tiles are not slid
+// (SlipPEAry's plates have none).
 export const EMPTY = '__empty';
 
-// -> { board (a new one), removed: [cell indexes cleared], moves: [[from, to], ...] }
+// -> { board (a new one), removed: [cell indexes cleared], moves: [[from, to], ...],
+//      added: [{ i, from }] (new tiles: their cell, and how many rows above
+//      the column's top square they start) }
 export function slipped(board, r) {
   const cells = board.cells.map((c) => ({ ...c }));
+  const fed = board.fed ? board.fed.slice() : null;
   const removed = [];
   const moves = [];
+  const added = [];
   for (let x = Math.max(0, r.x0); x <= Math.min(board.cols - 1, r.x1); x++) {
     // The column's squares (not holes), bottom first.
     const col = [];
@@ -834,16 +854,22 @@ export function slipped(board, r) {
       if (gone) removed.push(c.i);
       return !gone;
     });
+    const gap = col.length - kept.length;
     col.forEach((to, k) => {
       const from = kept[k];
       const t = cells[to.i];
       if (from) {
-        Object.assign(t, { tile: from.tile, scale: from.scale, hue: from.hue, light: from.light });
+        Object.assign(t, { tile: from.tile, scale: from.scale, hue: from.hue, light: from.light, fed: from.fed });
         if (from.i !== to.i) moves.push([from.i, to.i]);
+      } else if (fed) {
+        // (The lowest new one came in first.)
+        const n = fed[x]++;
+        Object.assign(t, { tile: refillTile(board, x, n), scale: 1, hue: 0, light: 0, fed: n + 1 });
+        added.push({ i: to.i, from: gap - (col.length - 1 - k) });
       } else Object.assign(t, { tile: EMPTY, scale: 1, hue: 0, light: 0 });
     });
   }
-  return { board: { ...board, cells }, removed, moves };
+  return { board: { ...board, cells, fed }, removed, moves, added };
 }
 
 // Every rectangle with nothing forbidden in it and a corner to press on,

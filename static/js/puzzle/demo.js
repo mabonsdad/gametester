@@ -5,6 +5,7 @@
 //   variantDemo(variant, puzzle) -> <svg>   (SMIL animations, no script)
 //   demoKind(variant)            -> 'sweep' | 'multi' | 'blast' | 'memory'
 //                                   | 'path' | 'exact' | 'only' | 'slip'
+import { burstShape, torpedoShape } from './boom.js';
 import { iconFor, s } from './icons.js';
 
 export function demoKind(v) {
@@ -72,7 +73,7 @@ export function variantDemo(variant, puzzle) {
     g.setAttribute('transform', `translate(${x + w / 2} ${y + hh / 2})`);
     icons.append(g);
   }
-  scene.draw({ over, iconAt, L, svg });
+  scene.draw({ over, iconAt, L, svg, variant });
   // (Reduced motion: a still of the move part way through.)
   if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     setTimeout(() => { svg.setCurrentTime?.(2.6); svg.pauseAnimations?.(); }, 0);
@@ -140,27 +141,38 @@ const SCENES = {
       if (target) anim(target, 'opacity', [[0, 1], [0.14, 1], [0.16, 0], [0.97, 0], [0.99, 1], [1, 1]], D);
       const crater = s('circle', { cx: 2.5, cy: 1.5, r: 0.3, fill: '#7a5a34', opacity: 0 });
       anim(crater, 'opacity', [[0, 0], [0.15, 0], [0.17, 0.55], [0.97, 0.55], [0.99, 0], [1, 0]], D);
-      const burst = s('circle', { cx: 2.5, cy: 1.5, r: 0.1, fill: '#ffb238', opacity: 0 });
-      anim(burst, 'r', [[0, 0.1], [0.13, 0.1], [0.26, 1.3], [1, 1.3]], D);
-      anim(burst, 'opacity', [[0, 0], [0.13, 0], [0.14, 0.9], [0.26, 0], [1, 0]], D);
-      over.append(crater);
+      // The torpedo zooms in from the left and the sprout goes up.
+      const torp = s('g', { opacity: 0 }, s('g', { transform: 'scale(0.6)' }, torpedoShape()));
+      torp.append(s('animateTransform', { attributeName: 'transform', type: 'translate', values: '-0.8 1.45;-0.8 1.45;2.5 1.45;2.5 1.45', keyTimes: '0;0.08;0.155;1', dur: `${D}s`, repeatCount: 'indefinite' }));
+      anim(torp, 'opacity', [[0, 0], [0.08, 0], [0.085, 1], [0.155, 1], [0.16, 0], [1, 0]], D);
+      const pop = s('g', { opacity: 0 }, burstShape(0.9));
+      pop.append(s('animateTransform', { attributeName: 'transform', type: 'scale', values: '0.1;0.1;1.2;1;0.8;0.8', keyTimes: '0;0.155;0.19;0.24;0.3;1', dur: `${D}s`, repeatCount: 'indefinite' }));
+      anim(pop, 'opacity', [[0, 0], [0.15, 0], [0.155, 1], [0.25, 1], [0.3, 0], [1, 0]], D);
+      const burst = s('g', { transform: 'translate(2.5 1.5)' }, pop);
+      over.append(crater, torp);
       growRect(over, { x: 0, y: 0, w: 4, h: 3, t0: 0.34, t1: 0.64, t2: 0.7 }, D);
       over.append(burst);
-      finger(over, [[0, 2.5, 1.5], [0.1, 2.5, 1.5], [0.13, 2.5, 1.5, 1], [0.17, 2.5, 1.5], [0.3, 0.5, 0.5], [0.34, 0.5, 0.5, 1], [0.64, 3.85, 2.85, 1], [0.68, 3.85, 2.85], [0.9, 3.85, 2.85], [1, 2.5, 1.5]], D);
+      finger(over, [[0, 2.5, 1.5], [0.05, 2.5, 1.5], [0.07, 2.5, 1.5, 1], [0.1, 2.5, 1.5], [0.3, 0.5, 0.5], [0.34, 0.5, 0.5, 1], [0.64, 3.85, 2.85, 1], [0.68, 3.85, 2.85], [0.9, 3.85, 2.85], [1, 2.5, 1.5]], D);
     },
   },
   // A rectangle at the bottom is taken; what was above slides down (a
   // sprout too), and a second rectangle takes the new bottom row.
   slip: {
     bad: [[1, 0], [4, 1]],
-    draw({ over, iconAt }) {
+    draw({ over, iconAt, variant }) {
       const D = 6;
       growRect(over, { x: 0, y: 2, w: 3, h: 2, t0: 0.08, t1: 0.24, t2: 0.27, t3: 0.33 }, D);
+      // (With refills, the taken peas come back in from above the plate.)
+      const refill = !!variant?.refill;
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < 3; x++) {
           const g = iconAt[`${x},${y}`];
           if (!g) continue;
-          if (y >= 2) {
+          if (y >= 2 && refill) {
+            // Taken, then in again from above, landing two rows up.
+            anim(g, 'opacity', [[0, 1], [0.32, 1], [0.35, 0], [0.38, 0], [0.47, 1], [1, 1]], D);
+            g.append(s('animateTransform', { attributeName: 'transform', type: 'translate', additive: 'sum', values: '0 0;0 0;0 -4;0 -4;0 -2;0 -2;0 0;0 0', keyTimes: '0;0.35;0.36;0.37;0.47;0.96;0.97;1', dur: `${D}s`, repeatCount: 'indefinite' }));
+          } else if (y >= 2) {
             // Taken: gone until the loop starts again.
             anim(g, 'opacity', [[0, 1], [0.32, 1], [0.35, 0], [0.97, 0], [0.98, 1], [1, 1]], D);
           } else {
