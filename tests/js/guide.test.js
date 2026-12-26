@@ -9,7 +9,7 @@ const { createGame, apply, legalMoves, zoneTricks } = await import('../../static
 const { withoutCards } = await import('../../static/js/progress.js');
 const { rigDeal, rigTake, stealSetup, handSets, smallerSet, addOptions } = await import('../../static/js/guide.js');
 
-const firstDeck = () => withoutCards(normalizeProject(werewolfProject()), ['defender', 'cannibal', 'sister', 'hunter', 'wolfhound', 'piper', 'tanner']);
+const firstDeck = () => withoutCards(normalizeProject(werewolfProject()), ['defender', 'cannibal', 'sister', 'hunter', 'wolfhound', 'piper', 'tanner', 'robber', 'sheriff']);
 const defs = (st, z) => st.zones[z].cards.map((u) => st.cards[u].defId);
 const count = (st) => Object.values(st.cards).reduce((m, c) => ({ ...m, [c.defId]: (m[c.defId] || 0) + 1 }), {});
 

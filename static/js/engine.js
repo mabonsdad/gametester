@@ -1313,6 +1313,134 @@ export function spiritDef(project, pw) {
 const hasWalls = (project, st, pid) => !!pid && !!playerPower(project, st, pid)?.walls;
 // The lone cards in a give zone that other players can use: none behind walls.
 const openLone = (project, st, zid, lone) => (hasWalls(project, st, st.zones[zid]?.owner) ? [] : lone);
+// Raiders (the Piper, the Robber): a card played into another player's zone
+// that takes cards from it. automation.sets.raids { defId: {
+//   take: 'set' (a whole set of at least `min` cards) or 'lone' (one lone card),
+//   zones: the other player's zones it can be played into. In a hidden zone
+//     (Night) the set or card is picked at random; if there is none, the card
+//     comes back to its player's hand (the action is still used). A wall
+//     (the Shield Spirit) keeps it out of the give zone (Day), not out of Night.
+//   ward: a card type the victim may give up instead (from their hand or any of
+//     their zones). It is decided for them: whichever costs them less, counting
+//     what the raider's player gains.
+//   wardTo: 'hand': the raider and the ward card go to the raider's player's
+//     hand; otherwise both go to their capture zone (Night).
+//   makes: the set id the raider makes with what it takes (a made-only combo,
+//     kept in st.made), e.g. the Robber's Robbed. } }
+const raidOf = (project, st, u) => setsCfg(project).raids?.[st.cards[u]?.defId] || null;
+
+// The sets (or lone cards) a raider could take from zone zid.
+function raidTargets(project, st, R, zid) {
+  const r = zoneTricks(project, st, zid);
+  if (R.take === 'set') return r.tricks.filter((t) => t.cards.length >= (Number(R.min) || 1)).map((t) => ({ cards: t.cards.slice(), label: t.label, points: t.points }));
+  return r.lone.map((u) => ({ cards: [u] }));
+}
+
+// Can pid play raider card u into zone zid? -> '' or why not. In a hidden zone
+// only what everyone can see counts (how many cards are there).
+function raidProblem(project, st, pid, u, zid) {
+  const R = raidOf(project, st, u);
+  const z = st.zones[zid];
+  if (!R || !z?.owner || z.owner === pid || !(R.zones || []).includes(z.defId)) return 'no';
+  const S = setsCfg(project);
+  const name = cardName(project, st, u);
+  const zname = zoneDef(project, z.defId)?.name || z.name;
+  const victim = player(st, z.owner).name;
+  if (z.defId === S.giveZone && hasWalls(project, st, z.owner)) return `${victim}'s ${zname} are protected by the Shield Spirit.`;
+  const need = R.take === 'set' ? Number(R.min) || 1 : 1;
+  if (z.cards.length < need) return `${victim}'s ${zname} hold fewer than ${need} card${need === 1 ? '' : 's'}: there is nothing for ${name} to take.`;
+  if (isPublicZone(project, st, zid) && !raidTargets(project, st, R, zid).length) return R.take === 'set' ? `${victim} has no set of ${need} or more cards in their ${zname}.` : `${victim} has no lone card in their ${zname}.`;
+  return '';
+}
+
+// Move what a raid takes: the raider and `cards` to pid's capture zone (or,
+// for a ward with wardTo 'hand', to pid's hand), and record a made set.
+function raidMove(project, st, pid, raider, cards, R, warded) {
+  const S = setsCfg(project);
+  const toHand = warded && R.wardTo === 'hand';
+  const dest = toHand ? `${pid}.hand` : st.zones[`${pid}.${S.captureZone}`] ? `${pid}.${S.captureZone}` : `${pid}.hand`;
+  for (const u of [raider, ...cards]) placeCard(project, st, u, dest);
+  if (R.makes && !toHand) {
+    st.made ||= {};
+    (st.made[dest] ||= []).push([raider, ...cards]);
+  }
+  return dest;
+}
+
+// The victim's ward card to give up instead of `pick`, or null: the one that
+// costs them least, if that is no more than losing `pick` (each loss counts
+// the points they lose, what the raider's player gains, and a little for cards
+// in no set that might still make one).
+function wardChoice(project, st, pid, victim, raider, pick, R) {
+  if (!R.ward) return null;
+  const S = setsCfg(project);
+  const zids = [`${victim}.hand`, ...scoreZones(project).map((z) => `${victim}.${z.zone}`)].filter((z) => st.zones[z]);
+  const wards = zids.flatMap((z) => st.zones[z].cards).filter((u) => st.cards[u].defId === R.ward);
+  if (!wards.length) return null;
+  const VC = setsC(project, st, `${victim}.${S.captureZone}`);
+  const before = { v: setsBreakdown(project, st, victim).total, p: setsBreakdown(project, st, pid).total };
+  const cost = (cards, warded) => {
+    const s = clone({ ...st, log: [], timeline: [] });
+    const loose = new Set(zids.flatMap((z) => (st.zones[z].defId === 'hand' ? st.zones[z].cards : zoneTricks(project, st, z).lone)));
+    raidMove(project, s, pid, raider, cards, R, warded);
+    const spare = cards.filter((u) => loose.has(u)).reduce((a, u) => a + 0.3 * VC.worth(st.cards[u].defId), 0);
+    return before.v - setsBreakdown(project, s, victim).total + setsBreakdown(project, s, pid).total - before.p + spare;
+  };
+  const keep = cost(pick.cards, false);
+  let best = null;
+  for (const w of wards) {
+    const c = cost([w], true);
+    if (c <= keep && (!best || c < best.c)) best = { c, u: w };
+  }
+  return best?.u || null;
+}
+
+// Play raider card a.card into another player's zone a.to (a.target: which of
+// their sets, in a zone everyone can see; else the one worth most to pid).
+function raidApply(project, st, a, actor) {
+  const R = raidOf(project, st, a.card);
+  const problem = raidProblem(project, st, actor, a.card, a.to);
+  if (problem) throw new Error(problem === 'no' ? 'That card cannot go there.' : problem);
+  const z = st.zones[a.to];
+  const victim = z.owner;
+  const hidden = !isPublicZone(project, st, a.to);
+  const targets = raidTargets(project, st, R, a.to);
+  const C = thiefC(project, st, actor);
+  let pick = null;
+  if (hidden) pick = targets.length ? targets[Math.floor(rand(st) * targets.length)] : null;
+  else if (a.target?.length) {
+    pick = targets.find((t) => sameCards(t.cards, a.target));
+    if (!pick) throw new Error(`Choose one of ${player(st, victim).name}'s sets of ${Number(R.min) || 1} or more cards.`);
+  } else {
+    const worth = (t) => (matchGroup(C, t.cards.map((u) => st.cards[u].defId))?.points || 0);
+    pick = targets.slice().sort((x, y) => worth(y) - worth(x))[0];
+  }
+  const p = { who: player(st, actor).name, card: cardName(project, st, a.card), victim: player(st, victim).name, zone: zoneDef(project, z.defId)?.name || z.name };
+  if (!pick) {
+    log(st, actor, 'raid', logMsg("{who} played {card|a} into {victim}'s {zone}, but found nothing to take: it goes back to their hand.", p), { data: { card: a.card, to: a.to, victim, cards: [] } });
+    setsUsed(project, st, actor);
+    return;
+  }
+  const ward = wardChoice(project, st, actor, victim, a.card, pick, R);
+  const capZ = `${actor}.${setsCfg(project).captureZone}`;
+  const before = st.zones[capZ] ? zoneTricks(project, st, capZ).total : 0;
+  const taken = ward ? [ward] : pick.cards;
+  const names = taken.map((u) => cardName(project, st, u));
+  raidMove(project, st, actor, a.card, taken, R, !!ward);
+  const sz = scoreZoneOf(project, st, capZ);
+  const gain = sz ? (zoneTricks(project, st, capZ).total - before) * mult(sz) : 0;
+  const set = pick.label || '';
+  const msg = ward
+    ? (R.wardTo === 'hand'
+      ? logMsg("{who} played {card|a} into {victim}'s {zone}. {victim} gave up {ward|a} instead: it goes to {who}'s hand, with {card}.", { ...p, ward: names[0] })
+      : logMsg("{who} played {card|a} into {victim}'s {zone}. {victim} gave up {ward|a} instead: +{gain}!", { ...p, ward: names[0], gain }))
+    : R.take === 'set'
+      ? (hidden ? logMsg("{who} played {card|a} into {victim}'s {zone} and led away one of their sets: +{gain}!", { ...p, gain }) : logMsg("{who} played {card|a} into {victim}'s {zone} and led away their {set} ({cards}): +{gain}!", { ...p, set, cards: names, gain }))
+      : logMsg("{who} played {card|a} into {victim}'s {zone} and took a card: +{gain}!", { ...p, gain });
+  log(st, actor, 'steal', msg, { data: { card: a.card, to: a.to, victim, cards: taken, combo: ward ? '' : set, gain, raid: st.cards[a.card].defId, ward: !!ward } });
+  setsUsed(project, st, actor);
+}
+
 // Cards that cost points when they end in no set (the Tanner): automation.sets.penalty { defId: points }.
 const penaltyOf = (project, d) => Number(setsCfg(project).penalty?.[d]) || 0;
 
@@ -1392,13 +1520,16 @@ function overSetLimit(project, st, pid) {
 }
 
 // The zone's stacks that are still valid (all cards there, still a trick).
+// Sets a card's action made (st.made[zoneId], e.g. a Robber's Robbed set)
+// come first: they can be made-only combos, which no stack can be.
 function zoneStacks(project, st, zid) {
   const C = setsC(project, st, zid);
-  return (st.stacks?.[zid] || []).map((g) => {
+  const groups = (list, made) => (list || []).map((g) => {
     if (!g.length || !g.every((u) => st.cards[u]?.zone === zid)) return null;
-    const m = matchGroup(C, g.map((u) => st.cards[u].defId));
-    return m ? { ...m, cards: g.slice(), stacked: true } : null;
+    const m = matchGroup(C, g.map((u) => st.cards[u].defId), made);
+    return m ? { ...m, cards: g.slice(), stacked: true, ...(made ? { made: true } : {}) } : null;
   }).filter(Boolean);
+  return [...groups(st.made?.[zid], true), ...groups(st.stacks?.[zid], false)];
 }
 
 // The automatically made sets of an auto-arranged zone that still hold
@@ -1752,7 +1883,8 @@ export function setsBreakdown(project, st, pid) {
 
 function setsRescore(project, st, final = false) {
   const S = setsCfg(project);
-  for (const zid of Object.keys(st.stacks || {})) st.stacks[zid] = zoneStacks(project, st, zid).map((g) => g.cards);
+  for (const zid of Object.keys(st.stacks || {})) st.stacks[zid] = zoneStacks(project, st, zid).filter((g) => !g.made).map((g) => g.cards);
+  for (const zid of Object.keys(st.made || {})) st.made[zid] = zoneStacks(project, st, zid).filter((g) => g.made).map((g) => g.cards);
   // Sets grouped automatically are regrouped only on their owner's own turn
   // (and once more when the game ends); on other turns they stay as they were.
   const active = st.status === 'playing' ? activePlayer(st)?.id : null;
@@ -2116,6 +2248,7 @@ function setsApply(project, st, a, actor) {
     setsUsed(project, st, actor);
     return;
   }
+  if (zone.owner && zone.owner !== actor && raidOf(project, st, a.card)?.zones?.includes(zone.defId) && !fromOwnGive) return raidApply(project, st, a, actor);
   if (zone.owner && zone.owner !== actor && zone.defId === S.giveZone) {
     const C = thiefC(project, st, actor);
     if (hasWalls(project, st, zone.owner)) throw new Error(`${player(st, zone.owner).name}'s ${zname} are protected by the Shield Spirit: no one can put cards into them or take sets from them.`);
@@ -2504,6 +2637,7 @@ function setsLegal(project, st, pid, out) {
   // most valuable) and the cards that would be taken, or just a gift.
   const giveOptions = (u, what) => {
     const d = st.cards[u].defId;
+    if (!what && raidOf(project, st, u)?.zones?.includes(S.giveZone)) return; // a raider into a Day is a raid (raidOptions)
     opps.forEach((x, i) => {
       const best = bestTrickWith(C, oppLoose[i], d);
       if (!best && S.giveNeedsTrick !== false) return;
@@ -2524,6 +2658,32 @@ function setsLegal(project, st, pid, out) {
       }, best ? (what ? logMsg("Put your {card} from your {from} into {who}'s {zone} to complete {set|a} and take it (+{gain})", gp) : logMsg("Complete {who}'s {set} and take it (+{gain})", gp))
         : what ? logMsg("Put your {card} from your {from} into {who}'s {zone} (no set yet - it stays there as their lone card)", gp) : logMsg("Put it into {who}'s {zone} (no set yet - it stays there as their lone card)", gp)));
     });
+  };
+  // A raider (the Piper, the Robber) into another player's zone: in one
+  // everyone can see, one option per set it could take; in a hidden one, one
+  // option (what it takes is picked at random).
+  const raidOptions = (u) => {
+    const R = raidOf(project, st, u);
+    if (!R) return;
+    for (const o of st.players) {
+      if (o.id === pid) continue;
+      for (const z of R.zones || []) {
+        const zid = `${o.id}.${z}`;
+        if (!st.zones[zid] || raidProblem(project, st, pid, u, zid)) continue;
+        const rp = { card: nm(u), who: o.name, zone: zoneDef(project, z)?.name };
+        if (!isPublicZone(project, st, zid)) {
+          out.options.push(labelled({ kind: 'raid', card: u, to: zid, victim: o.id, hidden: true, gain: 0, action: { type: 'move', card: u, to: zid } },
+            R.take === 'set' ? logMsg("Play {card|a} into {who}'s {zone}: lead away one of their sets of {n} or more cards, if they have one", { ...rp, n: Number(R.min) || 1 }) : logMsg("Play {card|a} into {who}'s {zone}: take one of their lone cards, if they have one", rp)));
+          continue;
+        }
+        for (const tg of raidTargets(project, st, R, zid)) {
+          const gain = (matchGroup(C, tg.cards.map((v) => st.cards[v].defId))?.points || 0) * mult(capZ);
+          out.options.push(labelled({ kind: 'raid', card: u, to: zid, victim: o.id, taking: tg.cards, combo: tg.label, gain, action: { type: 'move', card: u, to: zid, target: tg.cards } },
+            R.ward ? logMsg("Play {card|a} into {who}'s {zone} and lead away their {set} (+{gain}, unless they give up {ward|a} instead)", { ...rp, set: tg.label, gain, ward: project.cards.find((c) => c.id === R.ward)?.name || R.ward })
+              : logMsg("Play {card|a} into {who}'s {zone} and lead away their {set} (+{gain})", { ...rp, set: tg.label, gain })));
+        }
+      }
+    }
   };
   for (const u of hand) {
     out.cards[u] = '';
@@ -2548,6 +2708,7 @@ function setsLegal(project, st, pid, out) {
       out.options.push(labelled({ kind: 'play', card: u, to: x.zid, gain, action: { type: 'move', card: u, to: x.zid } }, pm));
     });
     if ((S.giveFrom || ['hand']).includes('hand')) giveOptions(u);
+    raidOptions(u);
     if (S.swap !== false) for (const m of shown) out.options.push(labelled({ kind: 'swap', card: u, with: m, gain: 0, action: { type: 'swap', card: u, with: m } }, logMsg('Swap for {card} ({market})', { card: nm(m), market: marketName })));
     if (S.swap !== false) for (const z of S.swapTo || []) {
       const zid = `${pid}.${z}`;
@@ -2617,7 +2778,8 @@ function setsLegal(project, st, pid, out) {
   const can = [out.canDraw ? logMsg('draw a card') : null,
     takes.length ? (takeZones.length ? logMsg('take one of the {market} (into your hand, or straight to your {zones})', { market: marketName, zones: { or: takeZones } }) : logMsg('take one of the {market}', { market: marketName })) : null,
     market.length && out.options.some((o) => o.kind === 'swap') ? logMsg('swap a card with one of the {market}', { market: marketName }) : null, hand.length ? logMsg('play a card to your sets') : null,
-    out.options.some((o) => o.kind === 'give' || o.kind === 'steal') ? logMsg("complete a set in another player's zone and take it") : null].filter(Boolean);
+    out.options.some((o) => o.kind === 'give' || o.kind === 'steal') ? logMsg("complete a set in another player's zone and take it") : null,
+    out.options.some((o) => o.kind === 'raid') ? logMsg('play {cards} into another player\'s sets to take from them', { cards: { or: [...new Set(out.options.filter((o) => o.kind === 'raid').map((o) => nm(o.card)))] } }) : null].filter(Boolean);
   sum(logMsgN(out.actionsLeft, '{n} action left: {can}.', '{n} actions left: {can}.', { can }));
   return out;
 }
@@ -2938,9 +3100,36 @@ function spoilerValue(project, st, pid, ctx) {
 
 const botSim = (project, st, pid, a) => {
   const s = clone({ ...st, log: [], timeline: [] });
+  // A raid depends on cards pid cannot see (the victim's hand and Night):
+  // it is played out with a guess at them, not the real ones.
+  const victim = a.type === 'move' && st.zones[a.to]?.owner;
+  if (victim && victim !== pid && raidOf(project, st, a.card)) imagineHidden(project, s, pid, victim);
   apply(project, s, { ...a, actor: pid });
   return s;
 };
+
+// Deal the cards pid cannot see back out at random (from what pid knows is
+// still unseen: other hands, Night sets, the deck and face-down cards) in
+// place of `victim`'s hand and hidden zones. The same guess for the whole turn.
+function imagineHidden(project, s, pid, victim) {
+  const unseen = (u) => {
+    const c = s.cards[u];
+    const z = s.zones[c.zone];
+    if (!z || z.owner === pid) return false;
+    return c.faceUp === false || (z.owner && !isPublicZone(project, s, c.zone));
+  };
+  const all = Object.keys(s.cards).filter(unseen);
+  const mine = all.filter((u) => s.zones[s.cards[u].zone].owner === victim);
+  if (!mine.length) return;
+  const pool = all.map((u) => s.cards[u].defId);
+  let x = (s.turn.number * 7919 + victim.length * 131 + mine.length) >>> 0;
+  const next = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  mine.forEach((u, i) => { s.cards[u].defId = pool[i]; });
+}
 
 // What other players could take from pid's lone cards in the give zone.
 function botExposure(project, st, pid, ctx) {
@@ -3122,14 +3311,14 @@ function setsBotChoice(project, st, pid, ctx = botContext(project, st, pid)) {
     return (s.zones[`${pid}.hand`].cards.length < limit ? DRAW : DRAW - 1.5) * used * 0.9;
   };
   // Distinct deterministic options (the same card type to the same place once).
-  const kinds = ['play', 'give', 'steal', 'swap', 'take'];
+  const kinds = ['play', 'give', 'steal', 'swap', 'take', 'raid'];
   const options = (l, s) => {
     const seen = new Set();
     const d = (u) => s.cards[u]?.defId;
     // Playing a card can also stack the set it completes (manual stacking): weigh both.
     return l.options.filter((o) => kinds.includes(o.kind) && !o.blind).filter((o) => {
       const a = o.action;
-      const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}`;
+      const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}:${(a.target || []).join()}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -3206,13 +3395,13 @@ const safeOf = (project, pid) => {
 
 function deepChoice(project, st, pid, ctx, lm, value) {
   const S = setsCfg(project);
-  const kinds = ['play', 'give', 'steal', 'swap', 'take'];
+  const kinds = ['play', 'give', 'steal', 'swap', 'take', 'raid'];
   const options = (l, s) => {
     const seen = new Set();
     const d = (u) => s.cards[u]?.defId;
     return (l?.options || []).filter((o) => kinds.includes(o.kind) && !o.blind).filter((o) => {
       const a = o.action;
-      const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}`;
+      const key = `${a.type}:${d(a.card)}:${d(a.with)}:${(a.cards || []).map(d).sort()}:${a.to || ''}:${a.stack ? 1 : 0}:${(a.target || []).join()}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

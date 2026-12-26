@@ -120,7 +120,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
     if (cb.off) continue;
     const { slots, error } = parsePattern(cb.pattern, project.cards);
     if (error) { errors.push(`${cb.label || `Trick ${i + 1}`}: ${error}`); continue; }
-    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless });
+    combos.push({ id: cb.id, label: cb.label || cb.pattern, points: String(cb.points || '').trim(), values: cb.values || null, slots, scoreless: !!cb.scoreless, made: !!cb.made });
   }
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
@@ -191,7 +191,9 @@ function forEachFill(slots, c, must, cb) {
   rec(0);
 }
 
-function prepare(C, defIds) {
+// made: also the combos that are only ever made by a card's action (a
+// Robbed set): they are never found among loose cards, only kept as made.
+function prepare(C, defIds, made = false) {
   const types = [...new Set(defIds)].sort();
   const idx = new Map(types.map((t, i) => [t, i]));
   const counts = types.map(() => 0);
@@ -199,7 +201,7 @@ function prepare(C, defIds) {
   const combos = C.combos.map((cb) => ({
     cb,
     slots: cb.slots.map((s) => ({ count: s.count, min: s.min ?? s.count, max: s.max ?? s.count, distinct: s.distinct, allowed: types.map((_, i) => i).filter((i) => !s.ids || s.ids.has(types[i])) })),
-  })).filter((x) => x.slots.every((s) => s.allowed.length >= (s.distinct ? s.min : Math.min(1, s.min))));
+  })).filter((x) => (made || !x.cb.made) && x.slots.every((s) => s.allowed.length >= (s.distinct ? s.min : Math.min(1, s.min))));
   return { types, idx, counts, combos };
 }
 
@@ -295,9 +297,10 @@ export function assignCards(result, uids, defOf) {
 
 // The best combo made of exactly these cards (all of them), e.g. a stack a
 // player has put together. -> { id, label, defIds, points } or null
-export function matchGroup(C, defIds) {
+// made: a set a card's action made (a Robbed set), which may be a made-only combo.
+export function matchGroup(C, defIds, made = false) {
   if (!defIds.length) return null;
-  const { types, idx, counts, combos } = prepare(C, defIds);
+  const { types, idx, counts, combos } = prepare(C, defIds, made);
   const must = idx.get(defIds[0]);
   let best = null;
   for (const x of combos) {

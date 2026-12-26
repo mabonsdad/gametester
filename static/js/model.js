@@ -476,12 +476,14 @@ export function switchbackProject() {
 
 // Night characters (a moon on the card); every other role is a Day character.
 // The Wolfhound is both (half sun, half moon): it counts as either.
-const NIGHT_ROLES = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'piper'];
+const NIGHT_ROLES = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'piper', 'robber'];
 const BOTH_ROLES = ['wolfhound'];
-const MOON_CARDS = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'piper'];
-const SUN_CARDS = ['villager', 'cupid', 'defender', 'sister', 'hunter', 'cannibal', 'wolfhound', 'tanner'];
-// Lovers can be any 2 different cards except the Piper.
-const LOVERS = 'cupid + 2 villager/seer/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound distinct';
+const MOON_CARDS = ['seer', 'witch', 'werewolf', 'vampire', 'alpha-wolf', 'piper', 'robber'];
+const SUN_CARDS = ['villager', 'cupid', 'defender', 'sister', 'hunter', 'cannibal', 'wolfhound', 'tanner', 'sheriff'];
+// Lovers can be any 2 different cards except the Piper and the Tanner.
+const LOVERS = 'cupid + 2 villager/seer/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound/robber/sheriff distinct';
+// Loyalty: the Sheriff with 2 Villagers or 2 Werewolves (a Wolfhound can be either).
+const LOYALTY = { loyalty: 'sheriff + 2 villager/wolfhound', loyalty2: 'sheriff + 2 werewolf/wolfhound' };
 
 // The two ways to score Weirdwolves. value: card values; combos: [pattern,
 // points] by set id; text: each card's rule line.
@@ -490,35 +492,40 @@ export const WEREWOLF_SCORING = {
     label: 'Sets score (add up your sets)',
     cardsScore: false,
     dayMultiplier: 2,
-    value: { villager: 1, seer: 1, werewolf: 2, witch: 3, cupid: 0, 'alpha-wolf': 6, defender: 'same', vampire: 5, sister: 3, hunter: 2, cannibal: 9, wolfhound: 3, piper: 8, tanner: 0 },
+    value: { villager: 1, seer: 1, werewolf: 2, witch: 3, cupid: 0, 'alpha-wolf': 6, defender: 'same', vampire: 5, sister: 3, hunter: 2, cannibal: 9, wolfhound: 3, piper: 0, tanner: 0, robber: 4, sheriff: 2 },
     // [pattern, points ('' = the cards' values), values for this set]. A
     // Wolfhound is a Villager or a Werewolf worth 2 more (3 or 4): where it
     // stands for a Werewolf its value here is 4.
     combos: {
-      mob: ['4 villager/wolfhound', ''], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf/wolfhound/piper distinct', '', { wolfhound: 4 }], hunt: ['werewolf/wolfhound + villager', '', { wolfhound: 4 }],
+      mob: ['4 villager/wolfhound', ''], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf/wolfhound/piper/robber distinct', '', { wolfhound: 4 }], hunt: ['werewolf/wolfhound + villager', '', { wolfhound: 4 }],
       hunt2: ['werewolf + wolfhound', ''], potion: ['witch + villager + werewolf/wolfhound', '', { wolfhound: 4 }], potion2: ['witch + wolfhound + werewolf', ''],
       lovers: [LOVERS, ''], pack: ['alpha wolf + 3 werewolf/wolfhound', '', { wolfhound: 4 }], guard: ['defender + villager/seer/witch/sister/hunter/wolfhound', ''],
       feast: ['vampire + 3 villager/wolfhound', ''], sisters: ['2 sisters', ''], bullet: ['hunter + werewolf/wolfhound', '', { wolfhound: 4 }], banquet: ['cannibal + 5 villager/wolfhound', ''],
-      piper: ['piper + 8 any distinct', ''],
       // The Tanner wants to be executed: worth 4 in an Executed set (named apart from the Villagers' Execution).
       gallows: ['4 villager/wolfhound + tanner', '', { tanner: 4 }],
+      // Robbed: only ever made by the Robber taking a card (a Defender with it is worth 4: 8 in all).
+      robbed: ['robber + any', ''],
+      loyalty: [LOYALTY.loyalty, '', { wolfhound: 3 }], loyalty2: [LOYALTY.loyalty2, '', { wolfhound: 4 }],
     },
     text: {
       villager: 'Execution: 4 Villagers.', seer: 'Vision: a Seer + 3 different Night characters (moon cards; not another Seer).', werewolf: 'Dinner: a Werewolf + a Villager.',
       witch: 'Magic: Witch + Villager (saved) + Werewolf (poisoned).', cupid: 'Lovers: Cupid + 2 different cards.', 'alpha-wolf': 'Wolfpack: Alpha Wolf + 3 Werewolves.',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter.', vampire: 'Bloodlust: a Vampire + 3 Villagers.', sister: 'Sisters: a pair of Sisters.',
       hunter: 'Revenge: a Hunter + a Werewolf.', cannibal: 'Feast: a Cannibal + 5 Villagers.',
-      wolfhound: 'A Villager or a Werewolf in any set, worth 2 more: 3 as a Villager, 4 as a Werewolf.', piper: 'Charmed: the Piper + 8 different cards. Never a Lover.',
+      wolfhound: 'A Villager or a Werewolf in any set, worth 2 more: 3 as a Villager, 4 as a Werewolf.',
+      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards to your Night sets (they may give up a Defender instead). Worth 0. Never a Lover.",
       tanner: 'Executed: 4 Villagers + the Tanner (+4). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
+      robber: "Robbed: play the Robber into another player's Night sets to take one of their lone cards at random (they may give up a Defender instead): the Robber and the card make a Robbed set in your Night sets.",
+      sheriff: 'Loyalty: the Sheriff + 2 Villagers, or + 2 Werewolves.',
     },
     scoring:
       'You score for every card in a set; lone cards score nothing. Each card counts in one set only. The points below are for your Night sets: your Day sets score double.\n' +
-      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire, Alpha Wolf and the Piper. The Wolfhound has both a sun and a moon.\n' +
+      'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire, Alpha Wolf, the Piper and the Robber. The Wolfhound has both a sun and a moon.\n' +
       'Execution: 4 Villagers band together to execute a suspect (4).\n' +
       'Dinner: a Werewolf eats a Villager (3).\n' +
       'Vision: a Seer sees 3 different other Night characters - a Witch, Werewolf, Vampire or Alpha Wolf (11 to 15).\n' +
       'Magic: a Witch saves a Villager and poisons a Werewolf (6).\n' +
-      "Lovers: Cupid makes 2 different characters fall in love (the two cards' values; never the Piper).\n" +
+      "Lovers: Cupid makes 2 different characters fall in love (the two cards' values; never the Piper or the Tanner).\n" +
       'Wolfpack: the Alpha Wolf gathers 3 Werewolves (12).\n' +
       'Defend: a Defender guards a Villager, Seer, Witch, Sister or Hunter, and is worth as much as the card it guards (e.g. a Defender and a Sister: 6).\n' +
       'Bloodlust: a Vampire drinks from 3 Villagers (8).\n' +
@@ -526,37 +533,43 @@ export const WEREWOLF_SCORING = {
       'Revenge: a Hunter takes revenge on a Werewolf (4).\n' +
       'Feast: a Cannibal eats 5 Villagers (14).\n' +
       'Wolfhound (once earned): stands in for a Villager or a Werewolf in any set, worth 2 more (3 or 4).\n' +
-      'Charmed (once earned): the Piper (8) leads away 8 different other cards (the cards\' values).\n' +
+      "Charmed (once earned): play the Piper into another player's Day or Night sets and he leads away one of their sets of 4 or more cards, with him, to your Night sets (in their Night, a set picked at random; not from the Shield Spirit's Day). They may give up a Defender instead (from their hand or sets): then the Defender and the Piper go to your hand. The Piper is worth 0.\n" +
+      "Robbed (once earned): play the Robber (4) into another player's Night sets and he takes one of their lone cards, picked at random. They may give up a Defender instead. The Robber and the card make a Robbed set in your Night sets (the Robber's 4 plus the card's value; with a Defender, 8). A Robber is only in a set by robbing.\n" +
+      'Loyalty (once earned): the Sheriff (2) with 2 Villagers (4) or 2 Werewolves (6).\n' +
       'Tanner (once earned): he wants to be executed. With 4 Villagers he makes an Executed set and is worth 4. A Tanner in no set at the end costs you 4: in your hand, or alone in your Night sets; alone in your Day sets he costs 8. Pass him on into another player\'s Day sets! Never a Lover.',
   },
   every: {
     label: 'Every card scores (+ set bonuses)',
     cardsScore: true,
     dayMultiplier: 3,
-    value: { villager: 0, seer: 1, werewolf: 2, witch: 2, cupid: 0, 'alpha-wolf': 3, defender: 'same', vampire: 4, sister: 1, hunter: 2, cannibal: 4, wolfhound: 2, piper: 4, tanner: 0 },
+    value: { villager: 0, seer: 1, werewolf: 2, witch: 2, cupid: 0, 'alpha-wolf': 3, defender: 'same', vampire: 4, sister: 1, hunter: 2, cannibal: 4, wolfhound: 2, piper: 0, tanner: 0, robber: 2, sheriff: 1 },
     combos: {
-      mob: ['4 villager/wolfhound', '8'], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf/wolfhound/piper distinct', '3'], hunt: ['werewolf/wolfhound + villager', '1'],
+      mob: ['4 villager/wolfhound', '8'], vision: ['seer + 3 witch/werewolf/vampire/alpha wolf/wolfhound/piper/robber distinct', '3'], hunt: ['werewolf/wolfhound + villager', '1'],
       hunt2: ['werewolf + wolfhound', '1'], potion: ['witch + villager + werewolf/wolfhound', '2'], potion2: ['witch + wolfhound + werewolf', '2'],
       lovers: [LOVERS, '2'], pack: ['alpha wolf + 2 werewolf/wolfhound', '3'], guard: ['defender + villager/seer/witch/sister/hunter/wolfhound', '2'],
       feast: ['vampire + 3 villager/wolfhound', '4'], sisters: ['2 sisters', '2'], bullet: ['hunter + werewolf/wolfhound', '2'], banquet: ['cannibal + 5 villager/wolfhound', '10'],
-      piper: ['piper + 8 any distinct', '8'],
       gallows: ['4 villager/wolfhound + tanner', '12'],
+      robbed: ['robber + any', '2'],
+      loyalty: [LOYALTY.loyalty, '2'], loyalty2: [LOYALTY.loyalty2, '2'],
     },
     text: {
       villager: 'Execution: 4 Villagers (+8).', seer: 'Vision: a Seer + 3 different Night characters, not another Seer (+3).', werewolf: 'Dinner: a Werewolf + a Villager (+1).',
       witch: 'Magic: Witch + Villager + Werewolf (+2).', cupid: 'Lovers: Cupid + 2 different cards (+2).', 'alpha-wolf': 'Wolfpack: Alpha Wolf + 2 Werewolves (+3).',
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter (+2).', vampire: 'Bloodlust: a Vampire + 3 Villagers (+4).', sister: 'Sisters: a pair of Sisters (+2).',
       hunter: 'Revenge: a Hunter + a Werewolf (+2).', cannibal: 'Feast: a Cannibal + 5 Villagers (+10).',
-      wolfhound: 'A Villager or a Werewolf in any set.', piper: 'Charmed: the Piper + 8 different cards (+8). Never a Lover.',
+      wolfhound: 'A Villager or a Werewolf in any set.',
+      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards (they may give up a Defender instead). Never a Lover.",
       tanner: 'Executed: 4 Villagers + the Tanner (+12). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
+      robber: "Robbed: play the Robber into another player's Night sets to take one of their lone cards at random (+2; they may give up a Defender instead).",
+      sheriff: 'Loyalty: the Sheriff + 2 Villagers, or + 2 Werewolves (+2).',
     },
     scoring:
       'Every card scores its value, in a set or not: triple in your Day sets, single in your Night sets. A set adds its bonus on top (multiplied the same way). Each card counts in one set only.\n' +
       'A lone card still scores, but another player can use it to complete a set and take it.\n' +
       'Night characters have a moon on the card: Seer, Witch, Werewolf, Vampire and Alpha Wolf.\n' +
       'Card values: Villager 0, Cupid 0, Seer 1, Sister 1, Witch 2, Werewolf 2, Hunter 2, Alpha Wolf 3, Vampire 4, Cannibal 4; the Defender is worth the best card in its set (nothing alone).\n' +
-      'The Wolfhound (2) stands in for a Villager or a Werewolf in any set. The Piper (4) is never a Lover. The Tanner (0) makes an Executed set with 4 Villagers (+12), and costs 4 in no set at the end (8 alone in your Day sets); never a Lover.\n' +
-      'Set bonuses: Execution (4 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Magic (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Wolfpack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Bloodlust (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Revenge (Hunter + Werewolf) +2; Feast (Cannibal + 5 Villagers) +10; Charmed (the Piper + 8 different cards) +8.',
+      'The Wolfhound (2) stands in for a Villager or a Werewolf in any set. The Piper (0) leads away another player\'s set of 4 or more cards (Charmed), and is never a Lover. The Robber (2) takes a lone card from another player\'s Night sets (Robbed, +2). The Sheriff (1) makes Loyalty with 2 Villagers or 2 Werewolves (+2). The Tanner (0) makes an Executed set with 4 Villagers (+12), and costs 4 in no set at the end (8 alone in your Day sets); never a Lover.\n' +
+      'Set bonuses: Execution (4 Villagers) +8; Vision (a Seer + 3 different Night characters, not another Seer) +3; Dinner (Werewolf + Villager) +1; Magic (Witch + Villager + Werewolf) +2; Lovers (Cupid + 2 different cards) +2; Wolfpack (Alpha Wolf + 2 Werewolves) +3; Defend (Defender + Villager, Seer, Witch, Sister or Hunter) +2; Bloodlust (Vampire + 3 Villagers) +4; Sisters (2 Sisters) +2; Revenge (Hunter + Werewolf) +2; Feast (Cannibal + 5 Villagers) +10.',
   },
 };
 
@@ -566,10 +579,10 @@ export const WEREWOLF_SCORING = {
 // spirit wins 33%); Day characters gave 23-41%. With 2 players these 14 (and
 // no Foresight Spirit) gave 44-59% (fair 50%).
 export const WEREWOLF_REMOVE = {
-  3: { villager: 3, sister: 1, cupid: 1, defender: 1, hunter: 1, wolfhound: 1, tanner: 1 },
-  2: { villager: 4, werewolf: 3, sister: 2, defender: 2, cupid: 1, hunter: 1, cannibal: 1, wolfhound: 2, piper: 1, tanner: 2 },
+  3: { villager: 3, sister: 1, cupid: 1, defender: 1, hunter: 1, wolfhound: 1, tanner: 1, sheriff: 1 },
+  2: { villager: 4, werewolf: 3, sister: 2, defender: 2, cupid: 1, hunter: 1, cannibal: 1, wolfhound: 2, piper: 1, tanner: 2, robber: 1, sheriff: 1 },
 };
-const WEREWOLF_FEWER = '\nWith 3 players, first take 7 cards out of the deck: 3 Villagers, a Sister, a Cupid, a Defender and a Hunter (and a Wolfhound and a Tanner, once earned). With 2 players, take out 14: 4 Villagers, 3 Werewolves, 2 Sisters, 2 Defenders, a Cupid, a Hunter and a Cannibal (and 2 Wolfhounds, the Piper and both Tanners, once earned).' +
+const WEREWOLF_FEWER = '\nWith 3 players, first take 7 cards out of the deck: 3 Villagers, a Sister, a Cupid, a Defender and a Hunter (and a Wolfhound, a Tanner and a Sheriff, once earned). With 2 players, take out 14: 4 Villagers, 3 Werewolves, 2 Sisters, 2 Defenders, a Cupid, a Hunter and a Cannibal (and 2 Wolfhounds, the Piper, both Tanners, a Robber and a Sheriff, once earned).' +
   "\nWith spirits, each spirit's starting cards are extra cards, kept apart from the deck: only the spirits in play use theirs. The Foresight Spirit is not used in 2-player games.";
 
 const WEREWOLF_SETUP = {
@@ -635,7 +648,7 @@ export const WEREWOLF_SPIRITS = [
     // Taking the top card every action won 75% of 2-player games, even once a turn.
     reserve: 'once',
     minPlayers: 3,
-    combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound/piper/tanner distinct', values: {} } } },
+    combos: { vision: { pattern: 'seer + 3 villager/werewolf/witch/cupid/alpha wolf/defender/vampire/sister/hunter/cannibal/wolfhound/piper/tanner/robber/sheriff distinct', values: {} } } },
   { id: 'moon', name: 'Wolf Spirit', card: 'alpha-wolf', ...spiritArt('wolf'),
     text: 'Werewolves score +2. To create a Wolfpack, an Alpha Wolf can use a Villager or a Wolfhound instead of 1 Werewolf and score +1. You start with an Alpha Wolf.',
     // Bot games (400 each, a fair spirit wins 25%): +1 with an Alpha Wolf 17%,
@@ -650,18 +663,18 @@ export const WEREWOLF_SPIRITS = [
     combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf/wolfhound', values: { wolfhound: 4 } }, feast: { pattern: 'vampire + 2 villager/werewolf/wolfhound', values: { wolfhound: 4 } } },
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid', ...spiritArt('trust'),
-    text: 'Sisters and Cupids in a set are worth +1. You start with a Cupid and a Sister.',
+    text: 'Sisters, Cupids and Sheriffs in a set are worth +1. You start with a Cupid and a Sister.',
     // +1 per Sister is played as Sisters worth 4, so a Defender guarding a Sister matches it (4 + 4).
     values: { sister: 4 },
-    bonus: [{ card: 'cupid', points: 1, perCard: true }],
+    bonus: [{ card: 'cupid', points: 1, perCard: true }, { card: 'sheriff', points: 1, perCard: true }],
     start: ['cupid', 'sister'] },
   // Tried in bot games (400 each, win rate; a fair spirit wins 25%): +2 29%,
   // +2 without the Witch 16%, +3 33%, +3 with the Witch 53%.
   { id: 'power', name: 'Power Spirit', card: 'witch', ...spiritArt('power'),
     text: 'Every Night character (moon card) in a set scores +2. However, sets with fewer than 3 cards score 0. You start with a Witch.',
     // The Wolfhound is half moon: it scores the +2 too.
-    bonus: ['witch', 'werewolf', 'seer', 'alpha-wolf', 'vampire', 'piper', 'wolfhound'].map((card) => ({ card, points: 2, perCard: true })),
-    combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true }, hunt2: { scoreless: true } },
+    bonus: ['witch', 'werewolf', 'seer', 'alpha-wolf', 'vampire', 'piper', 'wolfhound', 'robber'].map((card) => ({ card, points: 2, perCard: true })),
+    combos: { guard: { scoreless: true }, sisters: { scoreless: true }, bullet: { scoreless: true }, hunt: { scoreless: true }, hunt2: { scoreless: true }, robbed: { scoreless: true } },
     start: ['witch'] },
   // Bot games won about half with no Vision or Defend; Lovers instead of Defend.
   { id: 'panic', name: 'Panic Spirit', card: 'villager', ...spiritArt('panic'),
@@ -697,8 +710,10 @@ const WEREWOLF_COMBOS = [
   ['guard', 'Defend'], ['feast', 'Bloodlust'], ['sisters', 'Sisters'], ['bullet', 'Revenge'], ['banquet', 'Feast'],
   // With the Wolfhound standing in for the Villager (worth 3) next to a Werewolf.
   ['hunt2', 'Dinner'], ['potion2', 'Magic'],
-  ['piper', 'Charmed'],
   ['gallows', 'Executed'],
+  // Made only by the Robber's raid (made: never found among loose cards).
+  ['robbed', 'Robbed', { made: true }],
+  ['loyalty', 'Loyalty'], ['loyalty2', 'Loyalty'],
 ];
 
 // The settings a scoring system changes, as variant paths for project p.
@@ -765,13 +780,20 @@ export function werewolfProject() {
       zones: [{ zone: 'day', multiplier: 2, secret: false }, { zone: 'night', multiplier: 1, secret: true }],
       giveZone: 'day',
       captureZone: 'night',
-      combos: WEREWOLF_COMBOS.map(([id, label]) => ({ id, label, pattern: '', points: '' })),
+      combos: WEREWOLF_COMBOS.map(([id, label, more]) => ({ id, label, pattern: '', points: '', ...(more || {}) })),
       endWhenEmpty: 'now',
       arrange: 'auto',
       // The Tanner costs 4 when he ends in no set (in the hand or alone),
       // double alone in the Day sets.
       penalty: { tanner: 4 },
       penaltyDouble: true,
+      // The Piper leads away a set of 4 or more cards from another player's
+      // Day or Night (Charmed); the Robber takes a lone card from their Night
+      // (Robbed). Either way they may give up a Defender instead.
+      raids: {
+        piper: { take: 'set', min: 4, zones: ['day', 'night'], ward: 'defender', wardTo: 'hand' },
+        robber: { take: 'lone', zones: ['night'], ward: 'defender', makes: 'robbed' },
+      },
       // A card put into another player's Day sets takes the set it completes,
       // or stays there as their lone card; it can come from your own Day too.
       giveNeedsTrick: false,
@@ -823,6 +845,8 @@ export function werewolfProject() {
     card('wolfhound', 'Wolfhound', '🐕', 4, '#9b8a73'),
     card('piper', 'The Piper', '🪈', 2, '#b9a3d8'),
     card('tanner', 'Tanner', '🥾', 2, '#a58f6a'),
+    card('robber', 'Robber', '🗝️', 2, '#7d8aa8'),
+    card('sheriff', 'Sheriff', '⭐', 3, '#e3c77a'),
   ];
   // Finished card art (name, value and text are in the picture; the values
   // are those of the standard "Sets score" scoring).
@@ -833,7 +857,9 @@ export function werewolfProject() {
   }
   // Small pictures (no text) for where a card is shown tiny: chips, cheat
   // sheet, hand fans. thumbSmall is the flatter set made for phones.
-  for (const c of p.cards) {
+  // (The Robber and the Sheriff have no art yet: their cards are drawn from
+  // their name, icon and rule.)
+  for (const c of p.cards.filter((x) => x.image)) {
     c.thumb = `img/weirdwolves/thumbs/${c.id}.webp`;
     c.thumbSmall = `img/weirdwolves/thumbs/${c.id}-m.webp`;
   }
