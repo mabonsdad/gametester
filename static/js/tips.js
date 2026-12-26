@@ -4,7 +4,8 @@
 // about stays lit, and a card explains it (Got it, or turn tips off). After
 // that it is only a light reminder, a small note by the same place that fades
 // by itself, a few times and then never again. Tips can be turned off (and on)
-// in the menu. Teaching one thing at the moment it is met, rather than all of
+// in the menu. The pauses are for a new player's first (guided) game; after
+// that, only the light reminders. Teaching one thing at the moment it is met, rather than all of
 // it up front, is why the first-time tour can be short.
 //
 // Which tips there are, and when each applies, is the game's business (see
@@ -36,15 +37,19 @@ function rectOf(els) {
 } // reminders already shown this turn (by tip and turn)
 
 // Picks what to show for the first tip that applies (tips: [{ id, at, title,
-// text, short, remind }], in order of importance). key: this turn, so a
-// reminder comes at most once a turn. Returns the tip shown, if any.
-export function showTips(tips, key, { onShow = () => {}, onOff = () => {} } = {}) {
+// text, short, remind, covers }], in order of importance; covers: other tips
+// its explanation includes). key: this turn, so a reminder comes at most once
+// a turn. learning: a new player (the guided first game): something new is
+// explained with a pause; otherwise only short reminders, the first time too.
+// Returns the tip shown, if any.
+export function showTips(tips, key, { learning = true, onShow = () => {}, onOff = () => {} } = {}) {
   if (!tipsOn() || spotlightOpen()) return null;
   const shown = tips.map((tip) => ({ tip, el: find(tip.at) })).filter((x) => x.el.length);
   // Something new comes first; only then a reminder of something already seen.
-  const fresh = shown.find((x) => tipCount(x.tip.id) === 0);
+  const fresh = learning && shown.find((x) => tipCount(x.tip.id) === 0);
   if (fresh) {
     bump(fresh.tip.id);
+    for (const id of fresh.tip.covers || []) { if (!tipCount(id)) bump(id); remindedNow.add(`${id}:${key}`); }
     remindedNow.add(`${fresh.tip.id}:${key}`); // (no reminder of it straight after)
     spotlight(fresh.el, fresh.tip, onOff);
     onShow(fresh.tip, 'first');
@@ -68,7 +73,9 @@ export function closeTips() {
 function spotlight(at, tip, onOff) {
   closeTips();
   let els = at;
-  const ring = h('div', { class: 'pv-spot-ring' });
+  // The table dims around each thing the tip is about (a hole each), lit with a ring.
+  const dim = h('div', { class: 'pv-spot-dim' });
+  const rings = h('div', { class: 'pv-spot-rings' });
   const done = h('button', { class: 'btn primary small', onclick: () => close() }, t('Got it'));
   const off = h('button', { class: 'pv-spot-off', onclick: () => { close(); setTipsOn(false); onOff(); } }, t('Turn tips off'));
   const card = h('div', { class: 'pv-spot-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': tip.title },
@@ -76,7 +83,7 @@ function spotlight(at, tip, onOff) {
     h('b', { class: 'pv-spot-title' }, tip.title),
     h('p', {}, tip.text),
     h('div', { class: 'pv-spot-btns' }, off, done));
-  const overlay = h('div', { class: 'pv-spot' }, ring, card);
+  const overlay = h('div', { class: 'pv-spot' }, dim, rings, card);
   const opened = Date.now();
   // A tap on the dimmed table (after a moment, so it is read) also carries on.
   overlay.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!card.contains(e.target) && Date.now() - opened > 900) close(); });
@@ -88,27 +95,45 @@ function spotlight(at, tip, onOff) {
     window.removeEventListener('resize', place);
     document.dispatchEvent(new CustomEvent('pv-tip-closed'));
   }
+  const W = () => window.innerWidth; const H = () => window.innerHeight;
+  const overlaps = (a, b, m = 6) => !(a.right + m <= b.left || a.left - m >= b.right || a.bottom + m <= b.top || a.top - m >= b.bottom);
   function place() {
-    // (After a redraw, find it again.)
+    // (After a redraw, find them again.)
     if (!els.every((el) => el.isConnected)) els = find(tip.at).length ? find(tip.at) : els;
-    const r = rectOf(els);
     const pad = 6;
-    const box = { left: Math.max(4, r.left - pad), top: Math.max(4, r.top - pad), right: Math.min(window.innerWidth - 4, r.right + pad), bottom: Math.min(window.innerHeight - 4, r.bottom + pad) };
-    Object.assign(ring.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.right - box.left}px`, height: `${box.bottom - box.top}px` });
+    const boxes = els.map((el) => el.getBoundingClientRect()).map((r) => ({ left: Math.max(4, r.left - pad), top: Math.max(4, r.top - pad), right: Math.min(W() - 4, r.right + pad), bottom: Math.min(H() - 4, r.bottom + pad) }))
+      .filter((r) => r.right > r.left && r.bottom > r.top);
+    rings.replaceChildren(...boxes.map((r) => h('div', { class: 'pv-spot-ring', style: { left: `${r.left}px`, top: `${r.top}px`, width: `${r.right - r.left}px`, height: `${r.bottom - r.top}px` } })));
+    const hole = (r) => `M${r.left + 12},${r.top} H${r.right - 12} Q${r.right},${r.top} ${r.right},${r.top + 12} V${r.bottom - 12} Q${r.right},${r.bottom} ${r.right - 12},${r.bottom} H${r.left + 12} Q${r.left},${r.bottom} ${r.left},${r.bottom - 12} V${r.top + 12} Q${r.left},${r.top} ${r.left + 12},${r.top} Z`;
+    dim.style.clipPath = `path(evenodd, "M0,0 H${W()} V${H()} H0 Z ${boxes.map(hole).join(' ')}")`;
     const cw = card.offsetWidth; const ch = card.offsetHeight;
-    const phone = window.innerWidth < 700;
-    // Beside what it is about: below it if there is room, else above; phones
-    // put it at the top or bottom of the screen, away from it.
-    let top; let left;
-    if (phone) {
-      left = (window.innerWidth - cw) / 2;
-      top = (box.top + box.bottom) / 2 > window.innerHeight / 2 ? 10 : window.innerHeight - ch - 10;
+    const fits = (x, y) => ({ left: x, top: y, right: x + cw, bottom: y + ch });
+    const ok = (r) => r.left >= 8 && r.top >= 8 && r.right <= W() - 8 && r.bottom <= H() - 8 && !boxes.some((b) => overlaps(r, b));
+    let pos;
+    if (W() < 700) {
+      // Phones: at the top or the bottom of the screen, away from what it is
+      // about, or else in the biggest space between the lit parts.
+      const x = (W() - cw) / 2;
+      const ys = [...boxes].sort((a, b) => a.top - b.top);
+      const gaps = [];
+      let from = 0;
+      for (const b of ys) { if (b.top > from) gaps.push([from, b.top]); from = Math.max(from, b.bottom); }
+      gaps.push([from, H()]);
+      const gap = gaps.filter(([a, b]) => b - a >= ch + 16).sort((g1, g2) => (g2[1] - g2[0]) - (g1[1] - g1[0]))[0];
+      pos = [fits(x, 10), fits(x, H() - ch - 10)].find(ok)
+        || (gap ? fits(x, Math.max(8, Math.min(H() - ch - 8, (gap[0] + gap[1]) / 2 - ch / 2))) : fits(x, boxes.every((b) => (b.top + b.bottom) / 2 > H() / 2) ? 10 : H() - ch - 10));
     } else {
-      left = Math.max(8, Math.min(window.innerWidth - cw - 8, (box.left + box.right) / 2 - cw / 2));
-      top = box.bottom + 14 + ch < window.innerHeight - 8 ? box.bottom + 14 : box.top - 14 - ch >= 8 ? box.top - 14 - ch : Math.max(8, window.innerHeight - ch - 8);
+      // Beside what it is about: below, above, or to one side, clear of every lit part.
+      const all = rectOf(els);
+      const cands = [all, ...boxes].flatMap((r) => {
+        const cx = Math.max(8, Math.min(W() - cw - 8, (r.left + r.right) / 2 - cw / 2));
+        const cy = Math.max(8, Math.min(H() - ch - 8, (r.top + r.bottom) / 2 - ch / 2));
+        return [fits(cx, r.bottom + 14), fits(cx, r.top - 14 - ch), fits(r.right + 14, cy), fits(r.left - 14 - cw, cy)];
+      });
+      pos = cands.find(ok) || fits(Math.max(8, (W() - cw) / 2), Math.max(8, H() - ch - 8));
     }
-    card.style.left = `${Math.round(left)}px`;
-    card.style.top = `${Math.round(top)}px`;
+    card.style.left = `${Math.round(pos.left)}px`;
+    card.style.top = `${Math.round(pos.top)}px`;
   }
   // (Phones scroll: bring it into view first.)
   const r0 = rectOf(els);

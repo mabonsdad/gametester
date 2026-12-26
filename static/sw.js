@@ -36,6 +36,7 @@ const SHELL = [
   'js/i18n.js',
   'js/names.js',
   'js/tips.js',
+  'js/guide.js',
   'js/locales/cy.js',
   'img/app/icon-180.png',
   'img/app/icon-192.png',
