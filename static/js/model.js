@@ -659,8 +659,9 @@ export const WEREWOLF_SPIRITS = [
     combos: { pack: { pattern: 'alpha wolf + 2 werewolf/wolfhound + werewolf/villager/wolfhound', values: { villager: 2, wolfhound: 5 } } },
     start: ['alpha-wolf'] },
   { id: 'hunger', name: 'Hunger Spirit', card: 'cannibal', ...spiritArt('hunger'),
-    text: 'To create Feast and Bloodlust sets, Cannibals and Vampires can eat either Villagers or Werewolves and need 1 fewer. You start with a Cannibal and a Vampire.',
-    combos: { banquet: { pattern: 'cannibal + 4 villager/werewolf/wolfhound', values: { wolfhound: 4 } }, feast: { pattern: 'vampire + 2 villager/werewolf/wolfhound', values: { wolfhound: 4 } } },
+    text: 'To create Feast and Bloodlust sets, Cannibals and Vampires can eat either Villagers or Werewolves, and need 1 fewer or the usual number. You start with a Cannibal and a Vampire.',
+    // (1 fewer only: 11% in bot games with the Piper raiding big sets; 1 fewer or the usual number gives more ways to finish one.)
+    combos: { banquet: { pattern: 'cannibal + 4-5 villager/werewolf/wolfhound', values: { wolfhound: 4 } }, feast: { pattern: 'vampire + 2-3 villager/werewolf/wolfhound', values: { wolfhound: 4 } } },
     start: ['cannibal', 'vampire'] },
   { id: 'trust', name: 'Trust Spirit', card: 'cupid', ...spiritArt('trust'),
     text: 'Sisters, Cupids and Sheriffs in a set are worth +1. You start with a Cupid and a Sister.',
@@ -683,15 +684,16 @@ export const WEREWOLF_SPIRITS = [
     combos: { vision: { off: true }, lovers: { off: true } } },
   // Earned last, once a player has won as each of the spirits above (progress.js).
   { id: 'sun', name: 'Sun Spirit', card: 'sister', ...spiritArt('sun'),
-    text: 'Every sun card in a set scores +2. However, moon cards and any set containing a moon card score 0. Such a set still keeps its cards safe.',
+    text: 'Every sun card in a set scores +2, but not the Wolfhound (it still counts towards sets). However, moon cards and any set containing a moon card score 0. Such a set still keeps its cards safe.',
     values: Object.fromEntries(MOON_CARDS.map((id) => [id, 0])),
     voidWith: MOON_CARDS,
-    bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })) },
+    // (The Wolfhound, half sun, has no bonus: about half the games went to the Sun Spirit with it.)
+    bonus: SUN_CARDS.filter((card) => card !== 'wolfhound').map((card) => ({ card, points: 2, perCard: true })) },
   // The Shield Spirit (first called the Guardian Spirit; its id stays).
   { id: 'guardian', name: 'Shield Spirit', card: 'defender', ...spiritArt('guardian'),
-    text: 'No other player can add to or steal your Day cards, and no raider (the Piper or the Robber) can take from your Day or Night. You cannot make Lovers sets. Defenders score +1 and you start with one.',
+    text: 'No other player can add to or steal your Day cards, and no raider (the Piper or the Robber) can take from your Day or Night. You cannot make Lovers sets. Defenders score +2 and you start with one.',
     walls: true,
-    bonus: [{ card: 'defender', points: 1, perCard: true }],
+    bonus: [{ card: 'defender', points: 2, perCard: true }],
     combos: { lovers: { off: true } },
     start: ['defender'] },
 ];

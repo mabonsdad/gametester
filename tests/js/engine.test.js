@@ -1545,15 +1545,31 @@ test('Weirdwolves spirits: the Sun Spirit - sun cards +2; a set with a moon card
   assert.equal(vision.points, 0);
   assert.equal(matchGroup(C, ['seer', 'villager', 'sister', 'cannibal']), null, 'no Vision of sun cards');
   assert.equal(matchGroup(C, ['villager', 'villager', 'villager', 'villager']).points, 12, 'Execution 4, +2 for each Villager');
+  const trust = setsCompiled(p, st, 'p2.day');
+  const wh = ['villager', 'villager', 'villager', 'wolfhound'];
+  assert.equal(matchGroup(C, wh)?.label, 'Execution', 'the Wolfhound still counts towards a set');
+  assert.equal(matchGroup(C, wh).points - matchGroup(trust, wh).points, 6, '+2 for each Villager, nothing for the Wolfhound');
 });
 
-test('Weirdwolves spirits: the Shield Spirit - Defenders +1 and no Lovers', () => {
+test('Weirdwolves spirits: the Hunger Spirit - Feast and Bloodlust need 1 fewer or the usual number', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 1 });
+  st.powers = { p1: 'hunger', p2: 'trust', p3: 'moon', p4: 'sun' };
+  const C = setsCompiled(p, st, 'p1.day');
+  const theirs = setsCompiled(p, st, 'p2.day');
+  for (const n of [4, 5]) assert.equal(matchGroup(C, ['cannibal', ...Array(n).fill('werewolf')])?.label, 'Feast', `a Cannibal eats ${n}`);
+  for (const n of [2, 3]) assert.equal(matchGroup(C, ['vampire', ...Array(n).fill('villager')])?.label, 'Bloodlust', `a Vampire eats ${n}`);
+  assert.equal(matchGroup(C, ['cannibal', 'villager', 'villager', 'villager']), null, 'not 2 fewer');
+  assert.equal(matchGroup(theirs, ['vampire', 'villager', 'villager']), null, 'others still need the usual number');
+});
+
+test('Weirdwolves spirits: the Shield Spirit - Defenders +2 and no Lovers', () => {
   const p = normalizeProject(werewolfProject());
   const st = createGame(p, { players: players4, seed: 1 });
   st.powers = { p1: 'guardian', p2: 'trust', p3: 'moon', p4: 'hunger' };
   const mine = setsCompiled(p, st, 'p1.day');
   const theirs = setsCompiled(p, st, 'p3.day');
-  assert.equal(matchGroup(mine, ['defender', 'villager']).points - matchGroup(theirs, ['defender', 'villager']).points, 1, 'a Defend scores 1 more');
+  assert.equal(matchGroup(mine, ['defender', 'villager']).points - matchGroup(theirs, ['defender', 'villager']).points, 2, 'a Defend scores 2 more');
   assert.equal(matchGroup(mine, ['cupid', 'witch', 'sister']), null, 'no Lovers');
   assert.ok(matchGroup(theirs, ['cupid', 'witch', 'sister']), 'others still can');
 });
