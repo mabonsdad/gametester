@@ -1,24 +1,33 @@
-// "Super, Probably": the powers and situations fit together, battles follow the
-// written rules, and the sample project plays through to its automatic end.
+// "Super, Probably" and the duel style: the cards fit together, rounds are judged
+// from the words on the cards, and whole games play through for 1 to 4 players.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POWERS, SCALES, SITUATIONS, battle, heroesProject, wants } from '../../static/js/heroes.js';
-import { activePlayer, apply, cardDef, createGame } from '../../static/js/engine.js';
-import { prosCons } from '../../static/js/ui.js';
+import { POWERS, SCALES, SITUATIONS, heroesProject, powerCard, situationCard } from '../../static/js/heroes.js';
+import { judge, orders, prosCons, rateOrders, schedule, tally, wantsOf } from '../../static/js/duel.js';
+import { activePlayer, apply, checkAction, createGame, duelPairs, duelSituations } from '../../static/js/engine.js';
+import { buildPrompt } from '../../static/js/ai.js';
+import { takeAiTurn } from '../../static/js/turns.js';
 import { normalizeProject } from '../../static/js/model.js';
 
-const power = (id) => POWERS.find((p) => p.id === id);
-const sit = (id) => SITUATIONS.find((s) => s.id === id);
+const power = (id) => powerCard(POWERS.find((p) => p.id === id));
+const sit = (id) => situationCard(SITUATIONS.find((s) => s.id === id));
+const game = (n, controller = 'human', seed = 5) => {
+  const p = normalizeProject(heroesProject());
+  return [p, createGame(p, { players: Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, controller })), seed })];
+};
+const cards = (st, zone) => [...st.zones[zone].cards];
+const buildAll = (p, st) => { for (const x of st.players) apply(p, st, { type: 'build', cards: cards(st, `${x.id}.hand`).slice(0, 3), actor: x.id }); };
+const plan = (p, st) => { const id = activePlayer(st).id; apply(p, st, { type: 'plan', order: cards(st, `${id}.hero`), actor: id }); };
 
-test('Every power has scores out of 7 and three known situations on each side', () => {
+test('Every power has three measures from 1 to 7 and three known situations on each side', () => {
   assert.ok(POWERS.length >= 50);
   assert.equal(new Set(POWERS.map((p) => p.id)).size, POWERS.length);
+  const names = SITUATIONS.map((s) => s.name);
   for (const p of POWERS) {
-    for (const k of ['style', 'evil', 'brains']) assert.ok(Number.isInteger(p[k]) && p[k] >= 1 && p[k] <= 7, `${p.name} ${k}`);
-    for (const k of ['helps', 'hinders']) {
-      assert.equal(Object.keys(p[k]).length, 3, `${p.name} ${k}`);
-      for (const [id, why] of Object.entries(p[k])) assert.ok(sit(id) && why, `${p.name} ${k} ${id}`);
-    }
+    for (const { stat } of SCALES) assert.ok(Number.isInteger(p[stat]) && p[stat] >= 1 && p[stat] <= 7, `${p.name} ${stat}`);
+    // Read back from the card's words, as the judging does.
+    const points = prosCons(powerCard(p).rules);
+    for (const mark of ['+', '-']) assert.equal(points.filter((x) => x.mark === mark && x.why && names.includes(x.name)).length, 3, `${p.name} ${mark}`);
   }
 });
 
@@ -27,73 +36,128 @@ test('Every situation helps and hinders some powers; half want each end of each 
   assert.equal(new Set(SITUATIONS.map((s) => s.icon)).size, SITUATIONS.length, 'icons tell situations apart on small cards');
   for (const s of SITUATIONS) {
     for (const k of ['helps', 'hinders']) assert.ok(POWERS.filter((p) => p[k][s.id]).length >= 3, `${s.name} ${k}`);
-    SCALES.forEach((sc, i) => assert.ok([sc.low.code, sc.high.code].includes(s.wants[i]), `${s.name} ${sc.name}`));
+    assert.deepEqual(wantsOf(situationCard(s)).map((w) => w.stat), SCALES.map((c) => c.stat), s.name);
   }
-  SCALES.forEach((sc, i) => assert.equal(SITUATIONS.filter((s) => s.wants[i] === sc.high.code).length, SITUATIONS.length / 2, sc.name));
+  SCALES.forEach((c, i) => assert.equal(SITUATIONS.filter((s) => wantsOf(situationCard(s))[i].sign === 1).length, SITUATIONS.length / 2, c.name));
 });
 
-test('Each power card lists its reasons so that the pros and cons card face can show them', () => {
-  for (const c of heroesProject().cards.filter((x) => x.tags.includes('power'))) {
-    const points = prosCons(c.rules);
-    assert.equal(points.filter((x) => x.mark === '+').length, 3, c.name);
-    assert.equal(points.filter((x) => x.mark === '-').length, 3, c.name);
+test('A round: helps, hinders, double-edged powers and what the situation wants', () => {
+  const score = (s, a, b) => { const r = judge(sit(s), power(a), power(b)); return [r.a, r.b, r.winner]; };
+  // Cat wants least Style, Evil and Brains: Endless Custard (2,2,1) has all three over Shape-Shifting (6,7,5).
+  // The cat is on neither card.
+  assert.deepEqual(score('cat', 'endless-custard', 'shape-shifting'), [3, 0, 'a']);
+  // Flight (7,1,4) is helped and less evil; Laser Eyes (6,6,1) is hindered, but less showy and less brainy.
+  assert.deepEqual(score('cat', 'flight', 'laser-eyes'), [2, 1, 'a']);
+  // A date both helps and hinders Laser Eyes, so only the wants count.
+  assert.deepEqual(score('date', 'laser-eyes', 'sticky-hands'), [1, 2, 'b']);
+  assert.deepEqual(score('talks', 'flight', 'flight'), [0, 0, null]);
+  assert.match(judge(sit('cat'), power('flight'), power('laser-eyes')).why.b.join('|'), /−1 The cat is fine/);
+});
+
+test('Best of three, and orders rated against every reply', () => {
+  const r = (...w) => tally(w.map((winner) => ({ winner }))).winner;
+  assert.equal(r('a', 'b', 'a'), 'a');
+  assert.equal(r('b', null, null), 'b');
+  assert.equal(r('a', 'b', null), null);
+  assert.equal(orders([1, 2, 3]).length, 6);
+  const rated = rateOrders(['cat', 'moon', 'date'].map(sit), ['flight', 'telekinesis', 'perfect-hair'].map(power), ['laser-eyes', 'mind-control', 'pigeon-army'].map(power));
+  const value = (...ids) => rated.find((x) => x.order.map((c) => c.id).join() === ids.map((i) => `k_${i}`).join()).value;
+  assert.ok(value('flight', 'telekinesis', 'perfect-hair') > value('telekinesis', 'perfect-hair', 'flight'));
+});
+
+test('Everybody meets everybody once; two players meet three times', () => {
+  for (const n of [3, 4]) {
+    const met = schedule(n).flat().map((p) => [...p].sort().join('-'));
+    assert.equal(met.length, (n * (n - 1)) / 2);
+    assert.equal(new Set(met).size, met.length);
   }
+  assert.equal(schedule(2).length, 3);
 });
 
-test('Battles: helps, hinders, double-edged powers and the three measures', () => {
-  // Cat wants sensible, service, brawn. Endless Custard (2,2,1) has all three; neither side is listed.
-  assert.deepEqual(wants(sit('cat')).map((w) => w.label), ['SENSIBLE', 'SERVICE', 'BRAWN']);
-  assert.deepEqual(battle(sit('cat'), [power('endless-custard')], [power('shape-shifting')]), { a: 3, b: 0, winner: 'a' });
-  // Helps and hinders: Flight +1, Laser Eyes -1; Flight is also less evil, Laser Eyes less showy and brainy.
-  assert.deepEqual(battle(sit('cat'), [power('flight')], [power('laser-eyes')]), { a: 2, b: 1, winner: 'a' });
-  // Laser Eyes both helps and hinders a date, so only the measures count.
-  assert.deepEqual(battle(sit('date'), [power('laser-eyes')], [power('sticky-hands')]), { a: 1, b: 1, winner: null });
-  // The same totals score nothing for either side.
-  assert.deepEqual(battle(sit('talks'), [power('flight')], [power('flight')]), { a: 0, b: 0, winner: null });
+test('Plans stay secret until both are in, then rounds are judged and scored', () => {
+  const [p, st] = game(2);
+  assert.match(checkAction(p, st, { type: 'plan', order: [], actor: 'p1' }), /Choose 3/);
+  buildAll(p, st);
+  assert.equal(duelSituations(p, st).length, 3);
+  assert.equal(activePlayer(st).id, 'p1');
+  assert.match(checkAction(p, st, { type: 'move', card: cards(st, 'p1.hero')[0], to: 'p1.hand', actor: 'p1' }), /Decide/);
+  assert.match(checkAction(p, st, { type: 'plan', order: [cards(st, 'p1.hero')[0]], actor: 'p1' }), /once/);
+  const before = st.log.length;
+  plan(p, st);
+  const names = cards(st, 'p1.hero').map((u) => p.cards.find((c) => c.id === st.cards[u].defId).name);
+  for (const e of st.log.slice(before)) for (const n of names) assert.ok(!e.text.includes(n), `the log gives away ${n}`);
+  const seen = JSON.stringify(buildPrompt(p, st, 'p2'));
+  assert.ok(!seen.includes(JSON.stringify(st.duel.plans.p1).slice(1, -1)) || seen.includes('whose hero has'), 'only the hero is shown');
+  assert.equal(st.pending, null);
+  plan(p, st);
+  assert.equal(st.pending.type, 'duel');
+  const [r] = st.duel.results;
+  assert.equal(r.rounds.length, 3);
+  const total = st.players.reduce((n, x) => n + x.counters.score, 0);
+  assert.equal(total, r.level ? 0 : 1);
 });
 
-test('The table adds up each hero, and nobody can change the totals by hand', () => {
-  const p = normalizeProject(heroesProject());
-  const st = createGame(p, { players: [{ name: 'A' }, { name: 'B' }], seed: 3 });
-  const cards = st.zones['p1.hand'].cards.slice(0, 3);
-  for (const u of cards) apply(p, st, { type: 'move', card: u, to: 'p1.hero', actor: 'p1' });
-  const total = (k) => cards.reduce((n, u) => n + cardDef(p, st, u).stats[k], 0);
-  for (const k of ['style', 'evil', 'brains']) assert.equal(st.players[0].counters[k], total(k), k);
-  assert.equal(st.players[1].counters.style, 0);
-  apply(p, st, { type: 'move', card: cards[0], to: 'p1.hand', actor: 'p1' });
-  assert.equal(st.players[0].counters.evil, total('evil') - cardDef(p, st, cards[0]).stats.evil);
-  assert.throws(() => apply(p, st, { type: 'counter', player: 'p1', counter: 'evil', delta: 1, actor: 'p1' }), /worked out/);
+test('One swap per game, before planning', () => {
+  const [p, st] = game(2);
+  buildAll(p, st);
+  const [give] = cards(st, 'p1.hero');
+  const [take] = cards(st, 'p1.hand');
+  apply(p, st, { type: 'swap', give, take, actor: 'p1' });
+  assert.ok(cards(st, 'p1.hero').includes(take) && cards(st, 'p1.hand').includes(give));
+  assert.equal(cards(st, 'p1.hero').length, 3);
+  assert.throws(() => apply(p, st, { type: 'swap', give: take, take: give, actor: 'p1' }), /already/);
 });
 
-for (const [n, turns] of [[1, 6], [2, 8], [3, 9], [4, 12]]) {
-  test(`A ${n}-player game has enough cards and ends by itself after ${turns} turns`, () => {
-    const p = normalizeProject(heroesProject());
-    const st = createGame(p, { players: Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, controller: 'human' })), seed: 5 });
-    const top = (z) => st.zones[z].cards.at(-1);
-    const reveal = () => {
-      assert.ok(top('situations'));
-      apply(p, st, { type: 'move', card: top('situations'), to: 'arena', actor: activePlayer(st).id });
-      for (let k = 0; n === 1 && k < 3; k++) {
-        assert.ok(top('powers'));
-        apply(p, st, { type: 'move', card: top('powers'), to: 'understudy', actor: 'p1' });
-      }
-    };
-    for (let t = 1; t <= turns; t++) {
-      assert.equal(st.status, 'playing', `turn ${t}`);
-      const pid = activePlayer(st).id;
-      if (t <= n) {
-        assert.equal(st.zones[`${pid}.hand`].cards.length, 5);
-        for (const u of st.zones[`${pid}.hand`].cards.slice(0, 3)) apply(p, st, { type: 'move', card: u, to: `${pid}.hero`, actor: pid });
-        if (t === n) reveal();
-      } else {
-        assert.ok(cardDef(p, st, top('arena')).tags.includes('situation'));
-        apply(p, st, { type: 'counter', player: pid, counter: 'score', delta: 1, actor: pid });
-        for (const z of ['arena', 'understudy']) for (const u of [...st.zones[z].cards]) apply(p, st, { type: 'move', card: u, to: 'used', actor: pid });
-        if (t < turns) reveal();
-      }
-      apply(p, st, { type: 'endTurn', actor: pid });
+test('A level battle goes to a vote; without one the most Style wins', () => {
+  for (const how of ['p2', 'both', 'skip']) {
+    const [p, st] = game(3);
+    buildAll(p, st);
+    plan(p, st);
+    plan(p, st);
+    // Make it level.
+    for (const x of st.players) x.counters.score = 0;
+    Object.assign(st.duel.results[0], { winner: null, level: true });
+    if (how !== 'skip') {
+      assert.throws(() => apply(p, st, { type: 'vote', battle: 0, winner: 'p3', actor: 'p1' }), /one of the two/);
+      apply(p, st, { type: 'vote', battle: 0, winner: how, actor: 'p1' });
+      assert.throws(() => apply(p, st, { type: 'vote', battle: 0, winner: how, actor: 'p1' }), /nothing to vote/);
     }
-    assert.notEqual(st.status, 'playing');
-    assert.equal(st.zones.arena.cards.length, 0);
+    const style = (id) => cards(st, `${id}.hero`).reduce((n, u) => n + p.cards.find((c) => c.id === st.cards[u].defId).stats.style, 0);
+    const want = how === 'p2' ? [0, 1, 0] : how === 'both' ? [1, 1, 0] : [Number(style('p1') >= style('p2')), Number(style('p2') >= style('p1')), 0];
+    apply(p, st, { type: 'continue', actor: 'designer' });
+    assert.deepEqual(st.players.map((x) => x.counters.score), want, how);
+  }
+});
+
+for (const n of [1, 2, 3, 4]) {
+  test(`Whole ${n}-player games with quick bots reach an end`, async () => {
+    for (let seed = 1; seed <= 15; seed++) {
+      const [p, st] = game(n, 'ai-random', seed);
+      let battles = 0;
+      for (let k = 0; k < 60 && st.status === 'playing'; k++) {
+        if (st.pending) {
+          battles++;
+          assert.equal(st.duel.results.length, n === 4 ? 2 : 1);
+          assert.equal(duelPairs(p, st).length, st.duel.results.length);
+          apply(p, st, { type: 'continue', actor: 'designer' });
+        } else await takeAiTurn(p, st);
+      }
+      assert.equal(st.status, 'ended');
+      assert.equal(battles, 3);
+      assert.equal(st.zones.used.cards.length, n === 1 ? 18 : 9);
+      assert.ok(!st.log.some((e) => /rejected|failed|did not make|⚠/.test(e.text)), st.log.map((e) => e.text).find((x) => /rejected|failed|did not make|⚠/.test(x)));
+      assert.ok(n === 1 || st.result.winners.length);
+    }
   });
 }
+
+test('An AI that answers with nonsense still gets a legal turn', async () => {
+  const [p, st] = game(2);
+  const { finishTurn } = await import('../../static/js/turns.js');
+  finishTurn(p, st, st.players[0]);
+  assert.equal(cards(st, 'p1.hero').length, 3);
+  finishTurn(p, st, st.players[1]);
+  finishTurn(p, st, st.players[0]);
+  finishTurn(p, st, st.players[1]);
+  assert.equal(st.pending.type, 'duel');
+});

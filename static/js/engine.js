@@ -16,6 +16,7 @@
 import { END_AT, ENFORCE, SCORE_EVENTS, SCORE_WHO, zoneDef } from './model.js';
 import { run as runExpr } from './expr.js';
 import { named } from './names.js';
+import { judge, orders, rateOrders, schedule, tally } from './duel.js';
 import { assignCards, bestTrickUsing, bestTrickWith, bestTricks, compileSets, matchGroup, tricksUsing } from './sets.js';
 
 // ------------------------------------------------------------------ RNG
@@ -161,7 +162,7 @@ function placeCard(project, st, uid, toZid, { faceUp, position } = {}) {
 }
 
 // ------------------------------------------------------------------ create
-const KNOWN_STYLES = ['free', 'tricks', 'shedding', 'sets'];
+const KNOWN_STYLES = ['free', 'tricks', 'shedding', 'sets', 'duel'];
 
 export function createGame(project, { players, seed, options } = {}) {
   const style = project.automation?.style;
@@ -247,8 +248,12 @@ export function createGame(project, { players, seed, options } = {}) {
     }
   }
   if (project.turn.firstPlayer === 'random') st.turn.active = Math.floor(rand(st) * st.players.length);
+  if (isDuel(project)) {
+    if (!schedule(st.players.length).length) throw new Error('This game is for 1 to 4 players.');
+    st.duel = { battle: 0, stage: 'build', plans: {}, swapped: {}, results: [] };
+    st.turn.active = 0;
+  }
   startTurn(project, st);
-  updateDerived(project, st);
   return st;
 }
 
@@ -401,29 +406,16 @@ function snapshotTimeline(st) {
 
 // ------------------------------------------------------------------ actions
 // apply() mutates `st` in place and throws on an invalid action.
-// Counters with a formula (project.counters[].expr, e.g. zoneSum("hero", "style"))
-// are worked out from the table after every action instead of being set by hand.
-export function updateDerived(project, st) {
-  for (const c of project.counters) {
-    if (!c.expr) continue;
-    for (const p of st.players) {
-      try { p.counters[c.id] = Number(runExpr(c.expr, formulaScope(project, st, p.id))) || 0; } catch { /* a formula being edited */ }
-    }
-  }
-}
-
 export function apply(project, st, action) {
-  applyAction(project, st, action);
-  updateDerived(project, st);
-  return st;
-}
-
-function applyAction(project, st, action) {
   const a = action || {};
   const actor = a.actor || activePlayer(st).id;
   const who = player(st, actor)?.name || actor;
   if (isSets(project) && st.hand && st.status === 'playing' && player(st, actor) && ['move', 'draw', 'swap', 'take', 'placeUnder', 'endTurn', 'stack', 'arrange', 'steal', 'retire'].includes(a.type)) {
     setsApply(project, st, a, actor);
+    return st;
+  }
+  if (st.duel && ['build', 'swap', 'plan', 'vote', 'endTurn'].includes(a.type)) {
+    duelApply(project, st, a, actor);
     return st;
   }
   if (st.catchable && ['move', 'draw', 'endTurn'].includes(a.type) && player(st, actor)) {
@@ -506,7 +498,6 @@ function applyAction(project, st, action) {
       const p = player(st, a.player || actor);
       if (!p) throw new Error(`no player "${a.player}"`);
       if (!(a.counter in p.counters)) throw new Error(`no counter "${a.counter}"`);
-      if (project.counters.find((c) => c.id === a.counter)?.expr) throw new Error(`"${a.counter}" is worked out from the cards`);
       const before = p.counters[a.counter];
       p.counters[a.counter] = a.value !== undefined ? Number(a.value) : before + (Number(a.delta) || 0);
       log(st, actor, 'counter', `${p.name} ${a.counter}: ${before} → ${p.counters[a.counter]}${actor !== p.id ? ` (by ${who})` : ''}`, {
@@ -541,7 +532,8 @@ function applyAction(project, st, action) {
       const pause = st.pending;
       if (!pause) break;
       st.pending = null;
-      if (pause.type === 'trick') resolveTrick(project, st);
+      if (pause.type === 'duel') duelContinue(project, st);
+      else if (pause.type === 'trick') resolveTrick(project, st);
       else if (pause.type === 'hand') startHand(project, st, false);
       break;
     }
@@ -979,6 +971,200 @@ function checkEnd(project, st, at) {
     return true;
   }
   return false;
+}
+
+// ------------------------------------------------------------------ duels
+// Build a hand of `size` cards, then fight battles of `size` rounds: the
+// situations are turned up first, each player secretly decides which card meets
+// which situation, and the cards are compared one by one (see duel.js). A level
+// battle goes to a vote. st.duel holds the state:
+//   { battle, stage: 'build' | 'plan' | 'result', plans: { pid: [uid] }, swapped: { pid }, results }
+
+const DUEL_DEFAULTS = { size: 3, handZone: 'hand', teamZone: 'hero', cardZone: 'powers', situationZone: 'situations', arenaZone: 'arena', rivalZone: 'understudy', rivalName: 'The Understudy', usedZone: 'used', counter: 'score', tieStat: 'style', soloWins: 2 };
+export const isDuel = (project) => automation(project).style === 'duel';
+export const duelCfg = (project) => ({ ...DUEL_DEFAULTS, ...(automation(project).duel || {}) });
+const duelTeam = (project, st, pid) => st.zones[pid ? `${pid}.${duelCfg(project).teamZone}` : duelCfg(project).rivalZone].cards;
+const pidOf = (st, seat) => (seat == null ? null : st.players[seat].id);
+
+// This battle's pairs of player ids ([pid, null] = against the Understudy).
+export const duelPairs = (project, st) => (schedule(st.players.length)[st.duel.battle - 1] || []).map((p) => p.map((s) => pidOf(st, s)));
+export const duelSituations = (project, st) => st.zones[duelCfg(project).arenaZone].cards;
+
+export function duelRival(project, st, pid) {
+  const pair = duelPairs(project, st).find((p) => p.includes(pid));
+  if (!pair) return undefined; // sitting this battle out
+  return pair[0] === pid ? pair[1] : pair[0];
+}
+
+// Everyone who fights in this battle, in the order they plan (turned round every other battle).
+function duelFighters(project, st) {
+  const ids = duelPairs(project, st).flat().filter(Boolean).sort((a, b) => player(st, a).seat - player(st, b).seat);
+  return st.duel.battle % 2 ? ids : ids.reverse();
+}
+
+function duelTurnTo(project, st, pid) {
+  snapshotTimeline(st);
+  st.turn.active = player(st, pid).seat;
+  st.turn.number++;
+  st.turn.phase = st.duel.stage === 'plan' ? Math.min(1, project.turn.phases.length - 1) : 0;
+  startTurn(project, st);
+}
+
+function duelNextBattle(project, st) {
+  const D = duelCfg(project);
+  const H = st.duel;
+  Object.assign(H, { battle: H.battle + 1, stage: 'plan', plans: {}, results: [] });
+  const top = (from, to) => {
+    const u = st.zones[from].cards.at(-1);
+    if (!u) throw new Error(`${st.zones[from].name} has run out of cards`);
+    placeCard(project, st, u, to, { faceUp: true });
+    return u;
+  };
+  const names = [];
+  for (let i = 0; i < D.size; i++) names.push(cardName(project, st, top(D.situationZone, D.arenaZone)));
+  log(st, 'system', 'setup', `Battle ${H.battle}: ${names.join(', ')}.`);
+  if (st.players.length === 1) {
+    const rival = [];
+    for (let i = 0; i < D.size; i++) rival.push(cardName(project, st, top(D.cardZone, D.rivalZone)));
+    log(st, 'system', 'setup', `${D.rivalName} has ${rival.join(', ')}.`);
+  }
+  duelTurnTo(project, st, duelFighters(project, st)[0]);
+}
+
+const defsOf = (project, st, uids) => uids.map((u) => cardDef(project, st, u));
+
+// The Understudy and the quick bots: a good order against whatever the rival may do.
+export function duelBotOrder(project, st, mine, theirs, random = Math.random) {
+  const rated = rateOrders(defsOf(project, st, duelSituations(project, st)), defsOf(project, st, mine), defsOf(project, st, theirs));
+  const uids = orders(mine);
+  const best = Math.max(...rated.map((r) => r.value));
+  const good = uids.filter((_, i) => rated[i].value >= best - 0.17);
+  return good[Math.floor(random() * good.length)];
+}
+
+function duelJudge(project, st) {
+  const D = duelCfg(project);
+  const H = st.duel;
+  const sits = duelSituations(project, st);
+  const name = (pid) => (pid ? player(st, pid).name : D.rivalName);
+  if (st.players.length === 1) H.plans.rival = duelBotOrder(project, st, duelTeam(project, st, null), duelTeam(project, st, 'p1'), () => rand(st));
+  H.results = duelPairs(project, st).map(([a, b]) => {
+    const pa = H.plans[a];
+    const pb = H.plans[b || 'rival'];
+    const rounds = sits.map((s, i) => ({ sit: s, cardA: pa[i], cardB: pb[i], ...judge(...defsOf(project, st, [s, pa[i], pb[i]])) }));
+    const won = tally(rounds);
+    for (const r of rounds) log(st, 'system', 'play', `${cardName(project, st, r.sit)}: ${name(a)}'s ${cardName(project, st, r.cardA)} ${r.a} - ${r.b} ${name(b)}'s ${cardName(project, st, r.cardB)}.`);
+    const res = { a, b, rounds, wonA: won.a, wonB: won.b, level: !won.winner, winner: null };
+    if (won.winner) duelWin(project, st, res, won.winner === 'a' ? a : b);
+    else log(st, 'system', 'note', `${name(a)} and ${name(b)} are level, ${won.a}-${won.b}: argue it out, then vote.`);
+    return res;
+  });
+  H.stage = 'result';
+  st.pending = { type: 'duel' };
+}
+
+// winner: a player id, null (the Understudy) or 'both'.
+function duelWin(project, st, res, winner, how = '') {
+  const D = duelCfg(project);
+  res.winner = winner ?? 'rival';
+  const ids = winner === 'both' ? [res.a, res.b].filter(Boolean) : winner ? [winner] : [];
+  for (const id of ids) player(st, id).counters[D.counter] += 1;
+  const names = winner === 'both' ? `${player(st, res.a).name} and ${res.b ? player(st, res.b).name : D.rivalName} share` : `${winner ? player(st, winner).name : D.rivalName} wins`;
+  log(st, 'system', 'score', `${names} the battle ${how || `${Math.max(res.wonA, res.wonB)}-${Math.min(res.wonA, res.wonB)}`}.`);
+}
+
+// After the results: settle votes nobody took, clear the table, next battle or the end.
+function duelContinue(project, st) {
+  const D = duelCfg(project);
+  const total = (pid) => defsOf(project, st, duelTeam(project, st, pid)).reduce((n, d) => n + (Number(d.stats?.[D.tieStat]) || 0), 0);
+  for (const res of st.duel.results.filter((r) => !r.winner)) {
+    const d = total(res.a) - total(res.b);
+    duelWin(project, st, res, !d ? 'both' : d > 0 ? res.a : res.b, `(no vote: most ${D.tieStat})`);
+  }
+  for (const z of [D.arenaZone, D.rivalZone]) for (const u of [...st.zones[z].cards]) placeCard(project, st, u, D.usedZone, { faceUp: true });
+  if (st.duel.battle < schedule(st.players.length).length) return duelNextBattle(project, st);
+  snapshotTimeline(st);
+  const best = Math.max(...st.players.map((p) => p.counters[D.counter]));
+  const solo = st.players.length === 1;
+  finishGame(st, solo ? (best >= D.soloWins ? ['p1'] : []) : st.players.filter((p) => p.counters[D.counter] === best).map((p) => p.id),
+    solo ? `${best} of ${st.duel.battle} battles won` : 'All battles fought', 'system');
+}
+
+function duelAfterBuild(project, st) {
+  const next = st.players.find((p) => duelTeam(project, st, p.id).length < duelCfg(project).size);
+  if (next) duelTurnTo(project, st, next.id);
+  else duelNextBattle(project, st);
+}
+
+// build { cards }, swap { give, take }, plan { order } and vote { battle, winner }.
+// Building and planning end the turn. endTurn (an AI that did not answer) chooses for the player.
+function duelApply(project, st, a, actor) {
+  const why = checkDuel(project, st, a, actor);
+  const D = duelCfg(project);
+  const who = player(st, actor)?.name;
+  const team = `${actor}.${D.teamZone}`;
+  if (a.type === 'vote') {
+    if (why) throw new Error(why);
+    duelWin(project, st, st.duel.results[a.battle], a.winner, 'on a vote');
+    return;
+  }
+  if (a.type === 'endTurn') {
+    if (st.pending || st.status !== 'playing') return;
+    if (st.duel.stage === 'build') duelApply(project, st, { type: 'build', cards: st.zones[`${actor}.${D.handZone}`].cards.slice(0, D.size) }, actor);
+    else duelApply(project, st, { type: 'plan', order: shuffled(st, duelTeam(project, st, actor)) }, actor);
+    return;
+  }
+  if (why) throw new Error(why);
+  if (a.type === 'build') {
+    for (const u of a.cards) placeCard(project, st, u, team, { faceUp: true });
+    log(st, actor, 'play', `${who} builds a hero: ${a.cards.map((u) => cardName(project, st, u)).join(', ')}.`);
+    duelAfterBuild(project, st);
+  } else if (a.type === 'swap') {
+    placeCard(project, st, a.give, `${actor}.${D.handZone}`, { faceUp: true });
+    placeCard(project, st, a.take, team, { faceUp: true });
+    st.duel.swapped[actor] = true;
+    log(st, actor, 'play', `${who} swaps ${cardName(project, st, a.give)} for ${cardName(project, st, a.take)}.`);
+  } else if (a.type === 'plan') {
+    st.duel.plans[actor] = [...a.order];
+    // (Not what they chose, even in the full log: the rival may be looking at the same screen.)
+    log(st, actor, 'play', `${who} has decided which power to use when.`);
+    const next = duelFighters(project, st).find((pid) => !st.duel.plans[pid]);
+    if (next) duelTurnTo(project, st, next);
+    else duelJudge(project, st);
+  }
+}
+
+function shuffled(st, list) {
+  const out = [...list];
+  shuffleArray(st, out);
+  return out;
+}
+
+const usesEach = (a, b) => Array.isArray(a) && a.length === b.length && new Set(a).size === a.length && a.every((u) => b.includes(u));
+
+function checkDuel(project, st, a, actor) {
+  const D = duelCfg(project);
+  if (['note', 'assess', 'continue', 'endGame', 'phase'].includes(a.type)) return null;
+  if (a.type === 'vote') {
+    const r = st.pending && st.duel.results[a.battle];
+    if (!r || r.winner) return 'There is nothing to vote on.';
+    return a.winner === 'both' || a.winner === r.a || a.winner === r.b ? null : 'Vote for one of the two players.';
+  }
+  if (st.pending) return 'The battle is over - press Next to continue first.';
+  if (actor !== activePlayer(st).id) return 'It is not your turn.';
+  const hand = st.zones[`${actor}.${D.handZone}`].cards;
+  const team = duelTeam(project, st, actor);
+  if (st.duel.stage === 'build') {
+    if (a.type !== 'build') return `Choose ${D.size} powers for your hero first.`;
+    return Array.isArray(a.cards) && a.cards.length === D.size && new Set(a.cards).size === D.size && a.cards.every((u) => hand.includes(u))
+      ? null : `Choose ${D.size} different powers from your hand.`;
+  }
+  if (a.type === 'swap') {
+    if (st.duel.swapped[actor]) return 'You have already swapped a power in this game.';
+    return team.includes(a.give) && hand.includes(a.take) ? null : 'Swap one power in your hero with one in your hand.';
+  }
+  if (a.type !== 'plan') return 'Decide which power meets which situation.';
+  return usesEach(a.order, team) ? null : 'Use each power in your hero once.';
 }
 
 // ------------------------------------------------------------------ shedding (match & discard)
@@ -3440,6 +3626,7 @@ export function checkAction(project, st, action) {
   if (A.enforce === 'off' || st.status !== 'playing') return null;
   const actor = action.actor || activePlayer(st).id;
   if (!player(st, actor)) return null;
+  if (isDuel(project)) return checkDuel(project, st, action, actor);
   if (!isAutomated(project)) return null;
   if (st.pending && action.type !== 'note') return 'The game is paused - press Next to continue first.';
   if (action.type === 'announce') {
@@ -3505,6 +3692,12 @@ export function describeAutomation(project) {
   const zname = (id) => zoneDef(project, id)?.name || id;
   const cname = (id) => project.counters.find((c) => c.id === id)?.name || id;
   const lines = [];
+  if (A.style === 'duel') {
+    const D = duelCfg(project);
+    lines.push(`Each player builds a hero of ${D.size} cards from their hand. In each battle ${D.size} situations are turned up; both players see them and each other's hero, and secretly decide which card meets which situation.`);
+    lines.push('The table reveals the cards and scores each situation from the words on the cards: +1 if the situation helps, -1 if it hinders, and +1 for each thing the situation wants (most or least of a number). The higher score wins that round.');
+    lines.push(`Best of ${D.size}. If a battle is level, the players argue and the others vote. Once per game a player may swap a card in their hero before planning.`);
+  }
   if (A.style === 'tricks') {
     lines.push(`Trick-taking: on your turn, play one card from your hand to the ${zname(T.zone)}. When everyone has played, the trick is won by the highest card${T.wonZone ? ` and goes face down to the winner's "${zname(T.wonZone)}"` : ''}. The winner leads the next trick.`);
     lines.push(T.followSuit

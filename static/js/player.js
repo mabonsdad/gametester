@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, clone, competitors, createGame,
-  describeAutomation, dropGroups, isAutomated, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
+  describeAutomation, dropGroups, isAutomated, isDuel, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
@@ -24,6 +24,7 @@ import { scoreEntries } from './highscores.js';
 import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
+import { duelPanel } from './widgets/duelpanel.js';
 import { closeTips, setTipsOn, showTips, spotlightOpen, tipsOn } from './tips.js';
 import { addOptions, canGuide, handSets, rigDeal, rigTake, smallerSet, stealSetup } from './guide.js';
 import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
@@ -2706,13 +2707,13 @@ function tableArea() {
   const shared = st.zoneOrder.filter((z) => !st.zones[z].owner && !(noPile && z === S.discardZone));
   return h('section', { class: 'pv-table' },
     isSets(game) ? null : statusLine(),
-    h('div', { class: 'pv-zones' }, shared.map(zoneView)),
+    isDuel(game) ? (st.status === 'playing' ? duelPanel(game, st, { me: myTurn() ? HUMAN : null, act, next: continuePlay }) : null) : h('div', { class: 'pv-zones' }, shared.map(zoneView)),
     pauseBanner());
 }
 
 function pauseBanner() {
   const P = st.pending;
-  if (!P) return null;
+  if (!P || P.type === 'duel') return null;
   if (P.type === 'trick') {
     const w = P.winner;
     const msg = w === HUMAN ? `🎉 ${t('You win the trick!')}` : isMate(w) ? `👏 ${t('Your partner {who} wins the trick', { who: player(st, w).name })}` : t('{who} wins the trick', { who: player(st, w).name });
@@ -2770,12 +2771,12 @@ function myArea() {
       const said = st.announce?.pid === HUMAN && st.announce.ids.includes(r.id);
       actions.push(h('button', { class: `btn announce-btn ${said ? 'said' : ''}`, disabled: said, onclick: () => act({ type: 'announce', id: r.id }) }, said ? `📣 "${r.label}" ✓` : `📣 ${t('Say "{what}"', { what: r.label })}`));
     }
-    if (!isAutomated(game)) actions.push(h('button', { class: 'btn primary', onclick: () => act({ type: 'endTurn' }) }, t('End my turn')));
+    if (!isAutomated(game) && !isDuel(game)) actions.push(h('button', { class: 'btn primary', onclick: () => act({ type: 'endTurn' }) }, t('End my turn')));
   }
   if (st.catchable && st.catchable.pid !== HUMAN && st.status === 'playing') {
     actions.unshift(h('button', { class: 'btn catch-btn pv-catch', onclick: () => act({ type: 'catch' }) }, t('Catch {who}! (didn\'t say "{what}")', { who: player(st, st.catchable.pid).name, what: st.catchable.label })));
   }
-  const tip = st.status !== 'playing' ? '' : st.pending ? '' : myTurn()
+  const tip = st.status !== 'playing' || isDuel(game) ? '' : st.pending ? '' : myTurn()
     ? (sets && lm?.options ? (lm.retiring ? lmSummary(lm) : lm.placing && !selMarket ? `${lmSummary(lm)} ${t('Drag each glowing card there (or tap it, then tap where it goes).')}` : lm.discarding ? '' : selMarket ? t('{card}: drag it along an arrow - or tap your {zones} - to take it. Tap it again to leave it.', { card: isVisibleTo(game, st, selMarket, HUMAN) ? cname(selMarket) : t('A face-down card'), zones: list(takeOptions(selMarket).map((o) => (st.zones[o.to]?.defId === 'hand' ? t('hand') : zoneDef(game, st.zones[o.to].defId)?.name)), 'disjunction') }) : sel ? `${cname(sel)}: ${lm.options.some((o) => o.kind === 'give' && o.card === sel) ? (lm.options.some((o) => o.kind === 'swap') ? t('tap where it goes - one of your glowing zones or a glowing opponent, or a face-up card to swap.') : t('tap where it goes - one of your glowing zones or a glowing opponent.')) : lm.options.some((o) => o.kind === 'swap') ? t('tap where it goes - one of your glowing zones, or a face-up card to swap.') : t('tap where it goes - one of your glowing zones.')}` : [lmSummary(lm), t('Drag cards to where they go (or tap them).'), lm.canStack ? t('You have an unstacked set: tap 🔒 Stack to protect it (free).') : '', lm.options.some((o) => o.kind === 'give' && o.gain > 0) ? `🗡 ${t('You can complete a set in another player\'s Day sets and take it: drag a card there.')}` : ''].filter(Boolean).join(' '))
       : lm ? `${lmSummary(lm)}${lm.legal.length ? ` ${t('Tap a highlighted card to play it.')}` : ''}` : t('Tap a card to play it, or draw from a pile; then end your turn.'))
     : t('Waiting for the other players…');
@@ -2819,7 +2820,7 @@ function myArea() {
       h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]),
       h('b', {}, p.name),
       game.counters.map((c) => h('span', { class: 'pv-chip' }, `${c.name} ${p.counters[c.id]}`,
-        manualScore && !isAutomated(game) && !c.expr ? [h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: -1 }) }, '−'), h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: 1 }) }, '+')] : null)),
+        manualScore && !isAutomated(game) && !isDuel(game) ? [h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: -1 }) }, '−'), h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: 1 }) }, '+')] : null)),
       chips,
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, tn(st.zones[z].cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: zoneDef(game, st.zones[z].defId).name })))),
     sets ? mySets() : null,

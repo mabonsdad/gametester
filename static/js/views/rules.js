@@ -133,12 +133,11 @@ export async function renderRules(root, ctx) {
     const wrap = h('div', {});
     const redraw = () => wrap.replaceChildren(
       h('table', { class: 'edit-table' },
-        h('thead', {}, h('tr', {}, ['Name', 'Id', 'Starts at', 'Worked out from (optional formula)', ''].map((t) => h('th', {}, t)))),
+        h('thead', {}, h('tr', {}, ['Name', 'Id', 'Starts at', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, project.counters.map((c, i) => h('tr', {},
           h('td', {}, text(c, 'name')),
           h('td', {}, h('input', { type: 'text', class: 'mono', size: 10, value: c.id, onchange: (e) => { c.id = slug(e.target.value); e.target.value = c.id; ctx.changed(); } })),
           h('td', {}, num(c, 'start')),
-          h('td', {}, h('input', { type: 'text', class: 'mono', size: 24, value: c.expr || '', placeholder: 'e.g. zoneSum("hero", "style")', onchange: (e) => { c.expr = e.target.value.trim(); ctx.changed(); } })),
           h('td', {}, rowButtons(project.counters, i, () => redraw())))))),
       h('button', { class: 'btn small', onclick: () => { project.counters.push({ id: `counter${project.counters.length + 1}`, name: 'Counter', start: 0 }); ctx.changed(); redraw(); } }, '+ Add counter'));
     redraw();

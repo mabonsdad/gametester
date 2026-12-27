@@ -4,7 +4,7 @@
 // so the game never stalls.
 import { botStyle, checkAction as aiCheck, isAI, parseResponse, requestTurn } from './ai.js';
 import {
-  activePlayer, announcementRules, apply, automation, cardDef, checkAction as ruleCheck, isSets, isShedding, isTricks, legalMoves,
+  activePlayer, announcementRules, apply, automation, cardDef, checkAction as ruleCheck, isDuel, isSets, isShedding, isTricks, legalMoves,
   setsBotTurn,
 } from './engine.js';
 
@@ -135,6 +135,11 @@ export function finishTurn(project, st, p, myTurn = () => st.status === 'playing
       const card = lm.legal[Math.floor(Math.random() * lm.legal.length)];
       act({ type: 'note', actor: 'system', text: `${p.name} did not make a legal play; the harness played ${cardDef(project, st, card)?.name} for them.` });
       act({ type: 'move', card, to: lm.target });
+    }
+  } else if (isDuel(project)) {
+    if (myTurn() && !st.pending) {
+      act({ type: 'note', actor: 'system', text: `${p.name} did not make a legal choice; the harness chose for them.` });
+      act({ type: 'endTurn' });
     }
   } else if (st.status === 'playing' && activePlayer(st).id === p.id) {
     if (!endRequested) act({ type: 'note', actor: 'system', text: `${p.name} did not end their turn; ending it.` });

@@ -27,17 +27,45 @@ exactly half want each end.
 
 ## How a battle is decided
 
-Each hero has three powers and uses all of them: +1 for each one the situation
-helps, -1 for each one it hinders, and +1 for each of the three measures where
-the hero's total is nearer the end the situation wants than the rival's. The
-higher score wins. In a draw both players argue their case and the others vote.
+A battle is the **best of three**. Three situations are turned up. Everyone sees
+them and both heroes; then each player secretly decides which power meets which
+situation, using each power once. Reveal, and settle them one at a time, power
+against power: +1 if the situation helps, -1 if it hinders, and +1 for each of
+the three measures where the power is nearer the end the situation wants.
+
+Whoever wins more situations wins the battle. If it is level (one each and a
+draw, or three draws) both argue their case and the others vote.
+
+There are three battles. Four players have two fights at once and everyone meets
+everyone; with three, one player sits out and judges; two players meet three
+times; alone, you fight the Understudy.
+
+**Why the situations are face up first:** if they came afterwards, choosing an
+order would be a guess. Face up, it is a bluffing game: you only need two of the
+three, so it can be right to throw your worst power at your rival's best.
+
+## How it runs
+
+It uses the `duel` play style: `static/js/duel.js` judges, `engine.js` runs the
+flow (search for "duels") and `widgets/duelpanel.js` draws it, on the Playtest
+table and in the player view. The judging reads the words on the cards, so
+editing a card in the card designer changes how it scores: keep the
+`+ 🌋 Volcano: reason` lines (the name must match the situation's title) and the
+`Showy (most Style)` lines.
 
 ## Balance
 
-`node tools/hero_balance.mjs` plays 200,000 battles between random heroes. Now:
-18% of battles are draws, and every power wins 49-51% of decided
-battles. Run it again after changing a power. `--table` prints the list
-of powers below and `--json` prints the project for Import JSON.
+`node tools/hero_balance.mjs` plays 50,000 battles between random heroes. Now,
+when both players plan well:
+
+* 23% of battles are level and go to a vote;
+* the orders can change who wins in 94% of battles, and planning well against a
+  random order wins 72% and loses 13%, so the choice matters;
+* every power wins 44-57% of decided battles. Specialists (1s and 7s) do
+  a little better than all-rounders, because you choose when to use them.
+
+Run it again after changing a power. `--table` prints the list of powers below
+and `--json` prints the project for Import JSON.
 
 ## The situations
 
@@ -76,22 +104,18 @@ of powers below and `--json` prints the project for Import JSON.
 
 ## To find out by playing
 
-* **Is there enough arguing?** Nearly one battle in five is about two votes in a
-  four-player game. If that is too few, let a battle won by only 1 go to a vote too.
-* **Are three measures quick enough to compare?** The table adds up the totals; on
-  paper, write them down once when you build your hero.
+* **Do people bluff**, or does each power have one obvious place to go?
+* **Is there enough arguing?** If not, let the loser of a 2-1 battle object once
+  per game and put one situation to a vote.
 * **Do voters vote fairly**, or against whoever is in the lead?
-* **Is the swap fun?** Players see the situation before using it.
-* **Do later builders gain** from seeing the earlier heroes? If so, build in
-  secret and reveal together.
-* AI seats run a whole battle on their own turn and cannot vote out of turn, so
-  draws need people (or the designer) to be a fair test.
+* **Is the swap fair?** The second player to plan sees the first one's swap. The
+  order of planning turns round every battle to even that out.
 
 ## The powers
 
 ### 👁️ Laser Eyes
 
-*If looks could kill. They can.* **Style 6, Evil 5, Brains 2**
+*If looks could kill. They can.* **Style 6, Evil 6, Brains 1**
 
 | Helps | Hinders |
 |---|---|
@@ -101,7 +125,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🕊️ Flight
 
-*The one everybody picks.* **Style 7, Evil 1, Brains 3**
+*The one everybody picks.* **Style 7, Evil 1, Brains 4**
 
 | Helps | Hinders |
 |---|---|
@@ -161,7 +185,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🎭 Shape-Shifting
 
-*Be anybody. Except, apparently, yourself.* **Style 5, Evil 6, Brains 5**
+*Be anybody. Except, apparently, yourself.* **Style 6, Evil 7, Brains 5**
 
 | Helps | Hinders |
 |---|---|
@@ -181,7 +205,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🌀 Teleporting
 
-*It’s not the journey, it’s the arrival.* **Style 6, Evil 3, Brains 4**
+*It’s not the journey, it’s the arrival.* **Style 7, Evil 2, Brains 5**
 
 | Helps | Hinders |
 |---|---|
@@ -221,7 +245,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🧲 Magnetism
 
-*Attractive to some.* **Style 5, Evil 6, Brains 3**
+*Attractive to some.* **Style 6, Evil 6, Brains 2**
 
 | Helps | Hinders |
 |---|---|
@@ -251,7 +275,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🐜 Shrinking
 
-*Small problems, solved from the inside.* **Style 2, Evil 3, Brains 5**
+*Small problems, solved from the inside.* **Style 2, Evil 3, Brains 6**
 
 | Helps | Hinders |
 |---|---|
@@ -261,7 +285,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 👯 Self-Cloning
 
-*You’ll never be lonely. You’ll never agree, either.* **Style 4, Evil 6, Brains 5**
+*You’ll never be lonely. You’ll never agree, either.* **Style 3, Evil 6, Brains 6**
 
 | Helps | Hinders |
 |---|---|
@@ -271,7 +295,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 👻 Ghosting
 
-*You walk through walls. You never text back.* **Style 5, Evil 4, Brains 4**
+*You walk through walls. You never text back.* **Style 6, Evil 6, Brains 3**
 
 | Helps | Hinders |
 |---|---|
@@ -281,7 +305,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 📢 Sonic Scream
 
-*Karaoke has banned you.* **Style 5, Evil 4, Brains 1**
+*Karaoke has banned you.* **Style 5, Evil 5, Brains 1**
 
 | Helps | Hinders |
 |---|---|
@@ -401,7 +425,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🌿 Plant Control
 
-*Speaks fluent hedge.* **Style 4, Evil 2, Brains 4**
+*Speaks fluent hedge.* **Style 4, Evil 1, Brains 6**
 
 | Helps | Hinders |
 |---|---|
@@ -411,7 +435,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🕳️ Super Digging
 
-*Part hero, part mole.* **Style 1, Evil 2, Brains 1**
+*Part hero, part mole.* **Style 2, Evil 3, Brains 1**
 
 | Helps | Hinders |
 |---|---|
@@ -461,7 +485,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🍀 Ridiculous Luck
 
-*No plan, no skill, no problem.* **Style 5, Evil 3, Brains 2**
+*No plan, no skill, no problem.* **Style 6, Evil 2, Brains 1**
 
 | Helps | Hinders |
 |---|---|
@@ -491,7 +515,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 💇 Perfect Hair
 
-*That is it. That is the whole power.* **Style 7, Evil 4, Brains 3**
+*That is it. That is the whole power.* **Style 7, Evil 4, Brains 1**
 
 | Helps | Hinders |
 |---|---|
@@ -511,7 +535,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 💀 Raising the Dead
 
-*Great for reunions.* **Style 5, Evil 7, Brains 6**
+*Great for reunions.* **Style 5, Evil 7, Brains 5**
 
 | Helps | Hinders |
 |---|---|
@@ -541,7 +565,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🧘 Endless Patience
 
-*We will wait.* **Style 1, Evil 1, Brains 6**
+*We will wait.* **Style 2, Evil 1, Brains 6**
 
 | Helps | Hinders |
 |---|---|
@@ -551,7 +575,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🪐 Gravity Switch
 
-*What goes up is now your fault.* **Style 6, Evil 4, Brains 5**
+*What goes up is now your fault.* **Style 7, Evil 3, Brains 6**
 
 | Helps | Hinders |
 |---|---|
@@ -571,7 +595,7 @@ of powers below and `--json` prints the project for Import JSON.
 
 ### 🦾 Extra Arms
 
-*Many hands make light work. All yours.* **Style 3, Evil 3, Brains 3**
+*Many hands make light work. All yours.* **Style 2, Evil 2, Brains 3**
 
 | Helps | Hinders |
 |---|---|

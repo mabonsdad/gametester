@@ -1,5 +1,6 @@
 // Small DOM helpers and the shared card renderer.
 import { t } from './i18n.js';
+import { prosCons } from './duel.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -185,13 +186,6 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
     def.rules ? h('div', { class: 'card-rules' }, def.rules) : null,
     stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', { title: isWildStat(v) ? 'wild: worth the best card it is with' : null }, isWildStat(v) ? '★' : v), ' ', k))) : null,
   );
-}
-
-// The lines of a 'pros-cons' card's rules: "+ 🌋 Volcano: why it helps" or
-// "- 🐈 Cat up a tree: why it hinders". Other lines are ignored.
-export function prosCons(rules) {
-  return String(rules || '').split('\n').map((l) => l.match(/^([+-])\s*(\S+)\s+([^:]+):\s*(.*)$/)).filter(Boolean)
-    .map(([, mark, icon, name, why]) => ({ mark, icon, name, why }));
 }
 
 export function cardBack(project, { size, extraClass = '' } = {}) {
