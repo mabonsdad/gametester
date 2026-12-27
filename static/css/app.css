@@ -325,6 +325,28 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .seat .zone.layout-hand .cards.many > .card + .card { margin-left: calc(var(--cw) * -.64); }
 .seat.side-left .zone.layout-hand .cards.many > .card + .card, .seat.side-right .zone.layout-hand .cards.many > .card + .card { margin-left: calc(var(--cw) * -.78); }
 
+/* ---------- pros and cons cards: icons only when small, reasons when big */
+.card.face.proscons { container-type: inline-size; gap: .2em; }
+.proscons .card-title, .proscons .card-sub, .proscons .card-stats { flex: none; }
+.proscons .card-sub { display: none; }
+.pc-side { border-radius: .3em; padding: .15em .3em; flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; min-height: 0; }
+.pc-side.pro { background: rgba(46,139,87,.24); }
+.pc-side.con { background: rgba(200,50,40,.2); }
+.pc-mark { font-size: 1.1em; }
+.pc-icon { font-size: 1.7em; line-height: 1.1; }
+.pc-why { display: none; }
+.proscons .card-stats { justify-content: space-between; font-size: 1.05em; margin-top: 0; }
+@container (min-width: 180px) {
+  .proscons .card-title { font-size: .92em; -webkit-line-clamp: 1; }
+  .proscons .card-sub { display: block; font-size: .56em; }
+  .pc-side { display: block; font-size: .58em; line-height: 1.16; }
+  .pc-mark { display: none; }
+  .pc-point { display: flex; gap: .35em; align-items: flex-start; margin: .12em 0; }
+  .pc-icon { font-size: 1.15em; flex: none; }
+  .pc-why { display: inline; }
+  .proscons .card-stats { font-size: .72em; }
+}
+
 /* ---------- colour (shedding) cards */
 .card.face.colourcard { background: var(--card-bg); color: #fff; padding: 0; justify-content: center; align-items: center; border: calc(var(--cw) * .045) solid #fff; }
 .cc-oval { background: #fff; color: var(--card-bg); width: 72%; height: 50%; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 3em; transform: rotate(-18deg); }

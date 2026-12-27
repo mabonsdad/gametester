@@ -766,7 +766,7 @@ export async function renderPlay(root, ctx, args) {
       visible ? h('div', { class: 'card-details' },
         h('h3', {}, def.name),
         def.description ? h('p', { class: 'muted' }, def.description) : null,
-        def.rules ? h('p', {}, def.rules) : null,
+        def.rules ? h('p', { style: { whiteSpace: 'pre-line' } }, def.rules) : null,
         Object.keys(def.stats || {}).length ? h('p', { class: 'small' }, Object.entries(def.stats).map(([k, v]) => `${k}: ${v}`).join(' · ')) : null)
         : h('p', { class: 'muted' }, 'Face down / hidden from this view.'),
       h('p', { class: 'small muted' }, `${selected} · in ${z.name} · ${c.faceUp ? 'face up' : 'face down'}`),

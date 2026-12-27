@@ -33,7 +33,8 @@ with any mix of human and AI players.
   * scoring rules and end conditions written as simple formulas, e.g.
     `max(0, teamTricks - 6)` or `othersHandSum("points")`.
 
-  See the Whist, Switchback and Weirdwolves samples.
+  See the Whist, Switchback and Weirdwolves samples. (Super, Probably is a
+  free-form sample: build a super hero, then argue; see docs/HEROES.md.)
 * **Pauses**: optionally stop after each trick and after each hand or round,
   so the result can be read; the game-over screen shows the final standings
   and has a "Play again" button.

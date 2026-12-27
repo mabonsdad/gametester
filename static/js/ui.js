@@ -166,6 +166,18 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
       h('div', { class: 'cc-corner bottom' }, big));
   }
   const stats = Object.entries(def.stats || {});
+  const points = (def.tags || []).includes('pros-cons') && !def.image ? prosCons(def.rules) : [];
+  if (points.length) {
+    // Small cards show only the icons; big ones the reasons too (see .proscons in app.css).
+    const side = (mark, label) => h('div', { class: `pc-side ${mark === '+' ? 'pro' : 'con'}` },
+      h('b', { class: 'pc-mark' }, label),
+      points.filter((x) => x.mark === mark).map((x) => h('div', { class: 'pc-point' }, h('span', { class: 'pc-icon' }, x.icon), h('span', { class: 'pc-why' }, h('b', {}, x.name), ` ${x.why}`))));
+    return h('div', { class: `card face proscons ${extraClass}`, style, title: cardText(def) },
+      h('div', { class: 'card-title' }, def.icon ? `${def.icon} ` : '', def.name || 'Untitled'),
+      def.description ? h('div', { class: 'card-sub' }, def.description) : null,
+      side('+', '👍'), side('-', '👎'),
+      stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', k))) : null);
+  }
   return h('div', { class: `card face ${extraClass}`, style, title: cardText(def) },
     h('div', { class: 'card-title' }, def.name || 'Untitled'),
     def.image ? h('div', { class: 'card-art', style: { backgroundImage: cssUrl(def.image) } }) : def.icon ? h('div', { class: 'card-icon' }, def.icon) : null,
@@ -173,6 +185,13 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
     def.rules ? h('div', { class: 'card-rules' }, def.rules) : null,
     stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', { title: isWildStat(v) ? 'wild: worth the best card it is with' : null }, isWildStat(v) ? '★' : v), ' ', k))) : null,
   );
+}
+
+// The lines of a 'pros-cons' card's rules: "+ 🌋 Volcano: why it helps" or
+// "- 🐈 Cat up a tree: why it hinders". Other lines are ignored.
+export function prosCons(rules) {
+  return String(rules || '').split('\n').map((l) => l.match(/^([+-])\s*(\S+)\s+([^:]+):\s*(.*)$/)).filter(Boolean)
+    .map(([, mark, icon, name, why]) => ({ mark, icon, name, why }));
 }
 
 export function cardBack(project, { size, extraClass = '' } = {}) {
