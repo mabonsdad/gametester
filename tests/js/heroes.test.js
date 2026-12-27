@@ -2,7 +2,7 @@
 // written rules, and the sample project plays through to its automatic end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POWERS, SITUATIONS, STYLES, battle, heroesProject } from '../../static/js/heroes.js';
+import { POWERS, SCALES, SITUATIONS, battle, heroesProject, wants } from '../../static/js/heroes.js';
 import { activePlayer, apply, cardDef, createGame } from '../../static/js/engine.js';
 import { prosCons } from '../../static/js/ui.js';
 import { normalizeProject } from '../../static/js/model.js';
@@ -11,10 +11,10 @@ const power = (id) => POWERS.find((p) => p.id === id);
 const sit = (id) => SITUATIONS.find((s) => s.id === id);
 
 test('Every power has scores out of 7 and three known situations on each side', () => {
-  assert.ok(POWERS.length >= 20);
+  assert.ok(POWERS.length >= 50);
   assert.equal(new Set(POWERS.map((p) => p.id)).size, POWERS.length);
   for (const p of POWERS) {
-    for (const k of ['cool', 'evil']) assert.ok(Number.isInteger(p[k]) && p[k] >= 1 && p[k] <= 7, `${p.name} ${k}`);
+    for (const k of ['style', 'evil', 'brains']) assert.ok(Number.isInteger(p[k]) && p[k] >= 1 && p[k] <= 7, `${p.name} ${k}`);
     for (const k of ['helps', 'hinders']) {
       assert.equal(Object.keys(p[k]).length, 3, `${p.name} ${k}`);
       for (const [id, why] of Object.entries(p[k])) assert.ok(sit(id) && why, `${p.name} ${k} ${id}`);
@@ -22,11 +22,14 @@ test('Every power has scores out of 7 and three known situations on each side', 
   }
 });
 
-test('Every situation helps and hinders at least three powers; each style is used equally', () => {
+test('Every situation helps and hinders some powers; half want each end of each scale', () => {
+  assert.ok(SITUATIONS.length >= 30);
+  assert.equal(new Set(SITUATIONS.map((s) => s.icon)).size, SITUATIONS.length, 'icons tell situations apart on small cards');
   for (const s of SITUATIONS) {
     for (const k of ['helps', 'hinders']) assert.ok(POWERS.filter((p) => p[k][s.id]).length >= 3, `${s.name} ${k}`);
+    SCALES.forEach((sc, i) => assert.ok([sc.low.code, sc.high.code].includes(s.wants[i]), `${s.name} ${sc.name}`));
   }
-  for (const k of Object.keys(STYLES)) assert.equal(SITUATIONS.filter((s) => s.style === k).length, 4, k);
+  SCALES.forEach((sc, i) => assert.equal(SITUATIONS.filter((s) => s.wants[i] === sc.high.code).length, SITUATIONS.length / 2, sc.name));
 });
 
 test('Each power card lists its reasons so that the pros and cons card face can show them', () => {
@@ -37,14 +40,29 @@ test('Each power card lists its reasons so that the pros and cons card face can 
   }
 });
 
-test('Battles: helps, hinders, double-edged powers and style', () => {
-  // Cat: 3 helps + style (least evil) against 3 hinders.
-  const cat = battle(sit('cat'), ['flight', 'stretchy-limbs', 'sticky-hands'].map(power), ['laser-eyes', 'sonic-scream', 'pigeon-army'].map(power));
-  assert.deepEqual(cat, { a: 4, b: -3, winner: 'a' });
-  // Laser Eyes both helps and hinders a date, so only style counts (cool 6 v 3).
-  assert.deepEqual(battle(sit('date'), [power('laser-eyes')], [power('shrinking')]), { a: 1, b: 0, winner: 'a' });
-  // Same cool, neither helped nor hindered: a draw.
-  assert.equal(battle(sit('volcano'), [power('invisibility')], [power('shape-shifting')]).winner, null);
+test('Battles: helps, hinders, double-edged powers and the three measures', () => {
+  // Cat wants sensible, service, brawn. Endless Custard (2,2,1) has all three; neither side is listed.
+  assert.deepEqual(wants(sit('cat')).map((w) => w.label), ['SENSIBLE', 'SERVICE', 'BRAWN']);
+  assert.deepEqual(battle(sit('cat'), [power('endless-custard')], [power('shape-shifting')]), { a: 3, b: 0, winner: 'a' });
+  // Helps and hinders: Flight +1, Laser Eyes -1; Flight is also less evil, Laser Eyes less showy and brainy.
+  assert.deepEqual(battle(sit('cat'), [power('flight')], [power('laser-eyes')]), { a: 2, b: 1, winner: 'a' });
+  // Laser Eyes both helps and hinders a date, so only the measures count.
+  assert.deepEqual(battle(sit('date'), [power('laser-eyes')], [power('sticky-hands')]), { a: 1, b: 1, winner: null });
+  // The same totals score nothing for either side.
+  assert.deepEqual(battle(sit('talks'), [power('flight')], [power('flight')]), { a: 0, b: 0, winner: null });
+});
+
+test('The table adds up each hero, and nobody can change the totals by hand', () => {
+  const p = normalizeProject(heroesProject());
+  const st = createGame(p, { players: [{ name: 'A' }, { name: 'B' }], seed: 3 });
+  const cards = st.zones['p1.hand'].cards.slice(0, 3);
+  for (const u of cards) apply(p, st, { type: 'move', card: u, to: 'p1.hero', actor: 'p1' });
+  const total = (k) => cards.reduce((n, u) => n + cardDef(p, st, u).stats[k], 0);
+  for (const k of ['style', 'evil', 'brains']) assert.equal(st.players[0].counters[k], total(k), k);
+  assert.equal(st.players[1].counters.style, 0);
+  apply(p, st, { type: 'move', card: cards[0], to: 'p1.hand', actor: 'p1' });
+  assert.equal(st.players[0].counters.evil, total('evil') - cardDef(p, st, cards[0]).stats.evil);
+  assert.throws(() => apply(p, st, { type: 'counter', player: 'p1', counter: 'evil', delta: 1, actor: 'p1' }), /worked out/);
 });
 
 for (const [n, turns] of [[1, 6], [2, 8], [3, 9], [4, 12]]) {

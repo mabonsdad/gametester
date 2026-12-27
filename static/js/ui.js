@@ -176,7 +176,7 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
       h('div', { class: 'card-title' }, def.icon ? `${def.icon} ` : '', def.name || 'Untitled'),
       def.description ? h('div', { class: 'card-sub' }, def.description) : null,
       side('+', '👍'), side('-', '👎'),
-      stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', k))) : null);
+      stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', h('span', { class: 'pc-stat' }, k)))) : null);
   }
   return h('div', { class: `card face ${extraClass}`, style, title: cardText(def) },
     h('div', { class: 'card-title' }, def.name || 'Untitled'),

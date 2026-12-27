@@ -2819,7 +2819,7 @@ function myArea() {
       h('span', { class: 'pv-avatar small', style: { '--hue': 140 } }, avatars[HUMAN]),
       h('b', {}, p.name),
       game.counters.map((c) => h('span', { class: 'pv-chip' }, `${c.name} ${p.counters[c.id]}`,
-        manualScore && !isAutomated(game) ? [h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: -1 }) }, '−'), h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: 1 }) }, '+')] : null)),
+        manualScore && !isAutomated(game) && !c.expr ? [h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: -1 }) }, '−'), h('button', { class: 'mini', onclick: () => act({ type: 'counter', player: HUMAN, counter: c.id, delta: 1 }) }, '+')] : null)),
       chips,
       others.map((z) => h('span', { class: 'pv-chip', title: st.zones[z].name }, tn(st.zones[z].cards.length, '{zone}: {n} card', '{zone}: {n} cards', { zone: zoneDef(game, st.zones[z].defId).name })))),
     sets ? mySets() : null,

@@ -248,6 +248,7 @@ export function createGame(project, { players, seed, options } = {}) {
   }
   if (project.turn.firstPlayer === 'random') st.turn.active = Math.floor(rand(st) * st.players.length);
   startTurn(project, st);
+  updateDerived(project, st);
   return st;
 }
 
@@ -400,7 +401,24 @@ function snapshotTimeline(st) {
 
 // ------------------------------------------------------------------ actions
 // apply() mutates `st` in place and throws on an invalid action.
+// Counters with a formula (project.counters[].expr, e.g. zoneSum("hero", "style"))
+// are worked out from the table after every action instead of being set by hand.
+export function updateDerived(project, st) {
+  for (const c of project.counters) {
+    if (!c.expr) continue;
+    for (const p of st.players) {
+      try { p.counters[c.id] = Number(runExpr(c.expr, formulaScope(project, st, p.id))) || 0; } catch { /* a formula being edited */ }
+    }
+  }
+}
+
 export function apply(project, st, action) {
+  applyAction(project, st, action);
+  updateDerived(project, st);
+  return st;
+}
+
+function applyAction(project, st, action) {
   const a = action || {};
   const actor = a.actor || activePlayer(st).id;
   const who = player(st, actor)?.name || actor;
@@ -488,6 +506,7 @@ export function apply(project, st, action) {
       const p = player(st, a.player || actor);
       if (!p) throw new Error(`no player "${a.player}"`);
       if (!(a.counter in p.counters)) throw new Error(`no counter "${a.counter}"`);
+      if (project.counters.find((c) => c.id === a.counter)?.expr) throw new Error(`"${a.counter}" is worked out from the cards`);
       const before = p.counters[a.counter];
       p.counters[a.counter] = a.value !== undefined ? Number(a.value) : before + (Number(a.delta) || 0);
       log(st, actor, 'counter', `${p.name} ${a.counter}: ${before} → ${p.counters[a.counter]}${actor !== p.id ? ` (by ${who})` : ''}`, {

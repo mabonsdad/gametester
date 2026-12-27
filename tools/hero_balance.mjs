@@ -3,7 +3,7 @@
 //   node tools/hero_balance.mjs [battles]        how often battles draw, and each power's win rate
 //   node tools/hero_balance.mjs --json > x.json  the project, ready for Import JSON
 //   node tools/hero_balance.mjs --table          the power list as Markdown (docs/HEROES.md)
-import { POWERS, SITUATIONS, STYLES, battle, heroesProject } from '../static/js/heroes.js';
+import { POWERS, SCALES, SITUATIONS, battle, heroesProject, wants } from '../static/js/heroes.js';
 import { makeRng } from '../static/js/puzzle/rng.js';
 
 const arg = process.argv[2];
@@ -13,7 +13,7 @@ if (arg === '--json') {
   console.log(JSON.stringify({ ...heroesProject(), id: 'p_heroes', created: 0, updated: 0 }, null, 2));
 } else if (arg === '--table') {
   for (const p of POWERS) {
-    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **Cool ${p.cool}/7, Evil ${p.evil}/7**\n\n| Helps | Hinders |\n|---|---|`);
+    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **${SCALES.map((c) => `${c.name} ${p[c.stat]}`).join(', ')}**\n\n| Helps | Hinders |\n|---|---|`);
     const cell = ([id, why]) => `${sit(id).icon} **${sit(id).name}**: ${why}`;
     const H = Object.entries(p.helps);
     const X = Object.entries(p.hinders);
@@ -43,13 +43,13 @@ if (arg === '--json') {
   }
   const pct = ([x, n]) => `${((100 * x) / n).toFixed(1)}%`;
   console.log(`${N} battles between random heroes. Draws (argue and vote): ${pct([draws, N])}\n`);
-  console.log('Situation                       style   helps hinders draws');
+  console.log('Situation                       wants                     helps hinders draws');
   for (const s of SITUATIONS) {
     const n = (k) => POWERS.filter((p) => p[k][s.id]).length;
-    console.log(`${s.name.padEnd(32)}${STYLES[s.style].label.padEnd(8)}${String(n('helps')).padEnd(6)}${String(n('hinders')).padEnd(8)}${pct(bySit.get(s))}`);
+    console.log(`${s.name.padEnd(32)}${wants(s).map((w) => w.label).join(' ').padEnd(26)}${String(n('helps')).padEnd(6)}${String(n('hinders')).padEnd(8)}${pct(bySit.get(s))}`);
   }
   console.log('\nWin rate of decided battles, by power');
   for (const [p, w] of [...wins].sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1])) {
-    console.log(`${p.name.padEnd(24)}cool ${p.cool} evil ${p.evil}  ${pct(w)}`);
+    console.log(`${p.name.padEnd(24)}${SCALES.map((c) => `${c.stat} ${p[c.stat]}`).join(' ')}  ${pct(w)}`);
   }
 }

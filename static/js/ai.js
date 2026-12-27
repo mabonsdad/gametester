@@ -47,7 +47,7 @@ export function buildSystemPrompt(project) {
   const phases = (t.phases || []).map((p, i) => `${i + 1}. ${p.name}${p.description ? ': ' + p.description : ''}`).join('\n');
   const auto = t.drawAtStart?.count > 0 ? `At the start of each turn the harness automatically draws ${t.drawAtStart.count} card(s) from "${t.drawAtStart.from}" for the active player (already done when you are asked to act).` : '';
   const zones = project.zones.map((z) => `- ${z.id}: ${z.name} (${z.scope === 'player' ? 'one per player' : 'shared'}, ${z.layout}${z.visibility === 'owner' ? ', private to its owner' : ''})`).join('\n');
-  const counters = project.counters.map((c) => `- ${c.id}: ${c.name} (starts at ${c.start})`).join('\n');
+  const counters = project.counters.map((c) => `- ${c.id}: ${c.name} (${c.expr ? `worked out by the harness: ${c.expr}` : `starts at ${c.start}`})`).join('\n');
   const A = automation(project);
   const tricks = isTricks(project);
   const shedding = isShedding(project);

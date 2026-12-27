@@ -417,9 +417,9 @@ export async function renderPlay(root, ctx, args) {
         h('span', { class: 'counters' },
           st.hand && isTricks(project) ? h('span', { class: 'counter', title: 'Tricks won this hand' }, 'Tricks ', h('b', {}, st.hand.tricksWon[p.id] || 0)) : null,
           project.counters.map((c) => h('span', { class: 'counter' },
-            auto ? null : h('button', { class: 'mini', title: `-1 ${c.name}`, onclick: () => commit({ type: 'counter', player: p.id, counter: c.id, delta: -1, actor: 'designer' }) }, '−'),
-            h('span', { title: auto ? `${c.name} (scored automatically)` : c.name }, `${c.name} `, h('b', {}, p.counters[c.id] ?? 0)),
-            auto ? null : h('button', { class: 'mini', title: `+1 ${c.name}`, onclick: () => commit({ type: 'counter', player: p.id, counter: c.id, delta: 1, actor: 'designer' }) }, '+'))))),
+            auto || c.expr ? null : h('button', { class: 'mini', title: `-1 ${c.name}`, onclick: () => commit({ type: 'counter', player: p.id, counter: c.id, delta: -1, actor: 'designer' }) }, '−'),
+            h('span', { title: auto ? `${c.name} (scored automatically)` : c.expr ? `${c.name} (added up from the cards)` : c.name }, `${c.name} `, h('b', {}, p.counters[c.id] ?? 0)),
+            auto || c.expr ? null : h('button', { class: 'mini', title: `+1 ${c.name}`, onclick: () => commit({ type: 'counter', player: p.id, counter: c.id, delta: 1, actor: 'designer' }) }, '+'))))),
       h('div', { class: 'seat-zones' }, hand ? zoneEl(hand, true) : null, others.map((z) => zoneEl(z, true))));
   }
 

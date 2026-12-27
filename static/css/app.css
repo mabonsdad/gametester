@@ -335,7 +335,8 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .pc-mark { font-size: 1.1em; }
 .pc-icon { font-size: 1.7em; line-height: 1.1; }
 .pc-why { display: none; }
-.proscons .card-stats { justify-content: space-between; font-size: 1.05em; margin-top: 0; }
+.proscons .card-stats { justify-content: space-between; flex-wrap: nowrap; gap: .2em; font-size: .95em; margin-top: 0; }
+.pc-stat { font-size: .72em; }
 @container (min-width: 180px) {
   .proscons .card-title { font-size: .92em; -webkit-line-clamp: 1; }
   .proscons .card-sub { display: block; font-size: .56em; }
@@ -345,6 +346,7 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
   .pc-icon { font-size: 1.15em; flex: none; }
   .pc-why { display: inline; }
   .proscons .card-stats { font-size: .72em; }
+  .pc-stat { font-size: 1em; }
 }
 
 /* ---------- colour (shedding) cards */
