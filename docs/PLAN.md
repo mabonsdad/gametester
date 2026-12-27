@@ -275,6 +275,10 @@ insights (score chart, lead changes, AI feelings, notes).
     * A `steal` action puts several hand cards into another player's zone to
       complete a trick with their lone cards (one action per card); the player
       view shows each possible steal as a button on that player's panel.
+  * Duel style (`automation.duel`, `static/js/duel.js`) and the Super, Probably
+    sample (docs/HEROES.md): build a hero, plan in secret which card meets which
+    situation, best of three, votes on level battles. Rounds are judged from the
+    words on the cards.
   * Player options (`project.variants`): named choices that set project
     fields, picked on the player view's welcome screen.
   * Announcements: a general "say something around a play" mechanic.

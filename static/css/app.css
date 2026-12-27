@@ -325,6 +325,30 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .seat .zone.layout-hand .cards.many > .card + .card { margin-left: calc(var(--cw) * -.64); }
 .seat.side-left .zone.layout-hand .cards.many > .card + .card, .seat.side-right .zone.layout-hand .cards.many > .card + .card { margin-left: calc(var(--cw) * -.78); }
 
+/* ---------- pros and cons cards: icons only when small, reasons when big */
+.card.face.proscons { container-type: inline-size; gap: .2em; }
+.proscons .card-title, .proscons .card-sub, .proscons .card-stats { flex: none; }
+.proscons .card-sub { display: none; }
+.pc-side { border-radius: .3em; padding: .15em .3em; flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; min-height: 0; }
+.pc-side.pro { background: rgba(46,139,87,.24); }
+.pc-side.con { background: rgba(200,50,40,.2); }
+.pc-mark { font-size: 1.1em; }
+.pc-icon { font-size: 1.7em; line-height: 1.1; }
+.pc-why { display: none; }
+.proscons .card-stats { justify-content: space-between; flex-wrap: nowrap; gap: .2em; font-size: .95em; margin-top: 0; }
+.pc-stat { font-size: .72em; }
+@container (min-width: 180px) {
+  .proscons .card-title { font-size: .92em; -webkit-line-clamp: 1; }
+  .proscons .card-sub { display: block; font-size: .56em; }
+  .pc-side { display: block; font-size: .58em; line-height: 1.16; }
+  .pc-mark { display: none; }
+  .pc-point { display: flex; gap: .35em; align-items: flex-start; margin: .12em 0; }
+  .pc-icon { font-size: 1.15em; flex: none; }
+  .pc-why { display: inline; }
+  .proscons .card-stats { font-size: .72em; }
+  .pc-stat { font-size: 1em; }
+}
+
 /* ---------- colour (shedding) cards */
 .card.face.colourcard { background: var(--card-bg); color: #fff; padding: 0; justify-content: center; align-items: center; border: calc(var(--cw) * .045) solid #fff; }
 .cc-oval { background: #fff; color: var(--card-bg); width: 72%; height: 50%; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 3em; transform: rotate(-18deg); }
@@ -433,3 +457,33 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .pz-piece { fill: none; }
 .pz-piece-taken { stroke: #3c9a33; stroke-width: .1; fill: rgba(80, 180, 70, .18); }
 .pz-piece-touched { stroke: rgba(30, 30, 30, .6); stroke-width: .06; stroke-dasharray: .16 .1; }
+
+/* ---------- duels (widgets/duelpanel.js) */
+.duel { width: 100%; box-sizing: border-box; background: var(--surface, #fff); color: var(--ink, #1f2328); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.duel:empty { display: none; }
+.duel h2, .duel h3, .duel p { margin: 0; }
+.duel-head { text-align: center; }
+.duel-note { font-size: .9em; text-align: center; }
+.duel-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.duel-pick { padding: 4px; border: 3px solid transparent; border-radius: 16px; background: none; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.duel-pick.on { border-color: #2f8f5b; background: rgba(46,139,87,.2); }
+.duel-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; width: 100%; max-width: 760px; }
+.duel-col { display: flex; flex-direction: column; gap: 5px; align-items: stretch; min-width: 0; font-size: 13px; }
+.duel-col > .card { align-self: center; }
+.duel-power { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; padding: 5px 8px; border-radius: 8px; border: 2px solid transparent; font: inherit; color: inherit; background: rgba(127,127,127,.12); text-align: left; }
+button.duel-power { cursor: pointer; border-color: rgba(127,127,127,.45); background: none; min-height: 40px; align-items: center; }
+button.duel-power.on { border-color: #2f8f5b; background: rgba(46,139,87,.24); font-weight: 700; }
+.duel-facts { white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .85; }
+.duel-swap { font-size: 13px; }
+.duel-swap div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.duel-result { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 6px; }
+.duel-result h3 { text-align: center; }
+.duel-names, .duel-round { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 13px; }
+.duel-names { text-align: center; }
+.duel-sit { grid-column: 1 / -1; font-weight: 700; text-align: center; border-top: 1px solid rgba(127,127,127,.35); padding-top: 5px; }
+.duel-side { padding: 5px 8px; border-radius: 8px; background: rgba(127,127,127,.1); }
+.duel-side.won { background: rgba(46,139,87,.24); }
+.duel-score { float: right; font-weight: 800; font-size: 1.2em; }
+.duel-why { font-size: 12px; opacity: .85; }
+.duel-vote { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.duel-vote p { width: 100%; text-align: center; }

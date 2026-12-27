@@ -5,10 +5,11 @@ import { CONTROLLERS, isAI } from '../ai.js';
 import { rollAiCatch, takeAiTurn } from '../turns.js';
 import {
   activePlayer, apply, automation, cardDef, checkAction as ruleCheck, clone, competitorName, competitors, createGame,
-  announcementRules, announcementsDue, cardEffects, describeAutomation, isAutomated, isSets, isShedding, isTricks, leadStats, legalMoves,
+  announcementRules, announcementsDue, cardEffects, describeAutomation, isAutomated, isDuel, isSets, isShedding, isTricks, leadStats, legalMoves,
   player, setsBreakdown, setsCfg, shedColours, shedTop, teamOf, zoneTricks,
 } from '../engine.js';
 import { SUITS, uid, zoneDef } from '../model.js';
+import { duelPanel } from '../widgets/duelpanel.js';
 import { sharePanel } from './share.js';
 import { cardBack, cardFace, confirmDialog, debounce, download, field, fmtTime, h, modal, toast } from '../ui.js';
 
@@ -343,9 +344,17 @@ export async function renderPlay(root, ctx, args) {
       h('div', { class: 'table-row top' }, seatsFor('top')),
       h('div', { class: 'table-row mid' },
         layout.left ? h('div', { class: 'table-side' }, seatsFor('left')) : null,
-        h('div', { class: 'felt' }, shared.map((zid) => zoneEl(zid)), feltBanner()),
+        h('div', { class: 'felt' }, isDuel(project) ? duelEl() : shared.map((zid) => zoneEl(zid)), feltBanner()),
         layout.right ? h('div', { class: 'table-side' }, seatsFor('right')) : null),
       h('div', { class: 'table-row bottom' }, seatsFor('bottom')));
+  }
+
+  // A duel game's middle: whoever is choosing at this screen, or the results.
+  function duelEl() {
+    if (st.status !== 'playing') return null;
+    const p = activePlayer(st);
+    const here = !isAI(p.controller) && (view.mode !== 'seat' || viewer() === p.id);
+    return duelPanel(project, st, { me: here ? p.id : null, act: commit, next: continuePlay });
   }
 
   // Pause and game-over messages shown in the middle of the table.
@@ -371,7 +380,7 @@ export async function renderPlay(root, ctx, args) {
           h('button', { class: 'btn', onclick: () => { sideTab = 'insights'; drawSide(); } }, 'See insights')));
     }
     const P = st.pending;
-    if (!P) return null;
+    if (!P || P.type === 'duel') return null;
     if (P.type === 'trick') {
       return h('div', { class: 'felt-banner low' },
         h('p', { class: 'big' }, `Trick ${P.number}: ${player(st, P.winner).name} wins with ${cname(P.winningCard)}`),
@@ -640,16 +649,16 @@ export async function renderPlay(root, ctx, args) {
       const trick = st.pending.type === 'trick';
       return h('div', { class: 'turn-panel paused' },
         h('div', { class: 'turn-line' }, h('strong', {}, 'Paused'),
-          h('span', { class: 'muted small' }, trick ? 'The trick stays on the table until you continue.' : `Scores for the last ${isShedding(project) ? 'round' : 'hand'} are shown on the table.`)),
+          h('span', { class: 'muted small' }, isDuel(project) ? 'The results are on the table. Vote on a level battle there.' : trick ? 'The trick stays on the table until you continue.' : `Scores for the last ${isShedding(project) ? 'round' : 'hand'} are shown on the table.`)),
         h('div', { class: 'row gap wrap' },
-          h('button', { class: 'btn primary', onclick: continuePlay, title: 'Enter' }, trick ? 'Next trick ▶' : `Deal next ${isShedding(project) ? 'round' : 'hand'} ▶`),
+          h('button', { class: 'btn primary', onclick: continuePlay, title: 'Enter' }, isDuel(project) ? 'Next ▶' : trick ? 'Next trick ▶' : `Deal next ${isShedding(project) ? 'round' : 'hand'} ▶`),
           h('button', { class: 'btn', onclick: undo, title: 'Ctrl+Z' }, 'Undo')));
     }
     const ai = isAI(p.controller);
     const tricks = isTricks(project) && st.hand;
     const shedding = isShedding(project) && st.hand;
     const sets = isSets(project) && st.hand;
-    const automated = tricks || shedding || sets;
+    const automated = tricks || shedding || sets || isDuel(project);
     const lm = legalNow();
     const H = st.hand;
     const sym = (suit) => SUITS.find((x) => x.name === suit)?.symbol || '';
@@ -766,7 +775,7 @@ export async function renderPlay(root, ctx, args) {
       visible ? h('div', { class: 'card-details' },
         h('h3', {}, def.name),
         def.description ? h('p', { class: 'muted' }, def.description) : null,
-        def.rules ? h('p', {}, def.rules) : null,
+        def.rules ? h('p', { style: { whiteSpace: 'pre-line' } }, def.rules) : null,
         Object.keys(def.stats || {}).length ? h('p', { class: 'small' }, Object.entries(def.stats).map(([k, v]) => `${k}: ${v}`).join(' · ')) : null)
         : h('p', { class: 'muted' }, 'Face down / hidden from this view.'),
       h('p', { class: 'small muted' }, `${selected} · in ${z.name} · ${c.faceUp ? 'face up' : 'face down'}`),
