@@ -97,7 +97,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * SPEED));
 const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } };
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ } };
 const me = () => player(st, HUMAN);
-const myTurn = () => st.status === 'playing' && !st.pending && activePlayer(st).id === HUMAN;
+// (Not while a raid waits for its victim's answer: see askWard.)
+const myTurn = () => st.status === 'playing' && !st.pending && !st.hand?.ward && activePlayer(st).id === HUMAN;
 const isMate = (pid) => pid === HUMAN || (teamOf(st, HUMAN)?.players || []).includes(pid);
 // A card's name, as you know it (a face-down card you cannot see is not named).
 const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? t('face-down card') : cardDef(game, st, u)?.name || u);
@@ -2989,7 +2990,8 @@ function turnBar(lm, tip) {
   const last = playing && lastTurnFor(game, st);
   // Too many cards: the lozenge says what to do, and the arrows from your hand to the face-up cards run through it.
   const cover = mine && coverDiscard(lm);
-  const whose = cover ? `✋ ${discardNote()}` : !playing ? (st.status === 'playing' ? '' : t('Game over'))
+  const ward = playing && st.hand?.ward ? lmSummary(legalMoves(game, st, HUMAN)) : '';
+  const whose = cover ? `✋ ${discardNote()}` : !playing ? (st.status === 'playing' ? '' : t('Game over')) : ward ? `⏳ ${ward}`
     : a.id === HUMAN ? `${last ? t('Your last turn') : t(theme.yourTurn)}${step ? ` · ${step}` : ''}` : `${last ? t("{who}'s last turn", { who: a.name }) : t("{who}'s turn", { who: a.name })}${thinking === a.id ? ` · ${t('thinking…')}` : ''}`;
   const help = mine && !lm.discarding && !lm.retiring ? tip : '';
   // On your turn the lozenge ends in a "?" that opens what you can do.
