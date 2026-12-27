@@ -1479,3 +1479,8 @@ body.pv-dragging .pv-coach { opacity: 0; pointer-events: none; transition: opaci
 .pv-whose.me.stop, .theme-werewolf .pv-whose.me.stop { background: #ff6a55; color: #2a0700; border: 2px solid #ffb3a6; box-shadow: 0 0 0 3px rgba(255,106,85,.25); animation: pv-stop-pulse 1.8s ease-in-out infinite; max-width: min(92vw, 520px); white-space: normal; text-align: center; }
 @keyframes pv-stop-pulse { 50% { box-shadow: 0 0 0 6px rgba(255,106,85,.12); } }
 @media (prefers-reduced-motion: reduce) { .pv-whose.me.stop { animation: none; } }
+
+/* A raid on your sets: give up a Defender instead? (askWard) */
+.pv-ward .modal { max-width: 34rem; }
+.pv-ward-cards { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.4rem 0 0.8rem; }
+.pv-ward footer { flex-wrap: wrap; gap: 0.5rem; }

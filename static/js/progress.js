@@ -44,11 +44,11 @@ export const UNLOCKS = {
     { id: 'spirits2', wins: 14, spirits: ['courage', 'trust', 'power'] },
     { id: 'piper', wins: 18, extra: true, cards: ['piper'],
       story: N_('The Piper thrives on control. No one can resist his tune, and he will secretly charm those gathered at night.'),
-      power: N_("Charmed: play the Piper into another player's Day or Night sets, and he leads one of their sets of 4 or more cards, with him, into your Night sets. In their Night a set is picked at random; if there is none, he comes back to your hand. They can give up a Defender instead, from their hand or their sets: then the Defender joins the Piper in your hand. The Piper is worth 0, and is only interested in charming others, so he is never a Lover. The Shield Spirit's Day sets are safe from him, but not her Night."),
+      power: N_("Charmed: play the Piper into another player's Day or Night sets, and he leads one of their sets of 4 or more cards, with him, into your Night sets. In their Night a set is picked at random; if there is none, he comes back to your hand. They can give up a Defender instead, from their hand or their sets: then the Defender goes to your Night sets with the Piper. Once he has charmed, the Piper stays alone in your Night, in no set, where a Robber could take him. He is worth 0, and is only interested in charming others, so he is never a Lover. The Shield Spirit's sets are safe from him."),
       tip: N_("Big sets are not completely safe any more. Keep a Defender in your hand to give up to the Piper, and send him after the biggest set you can see in another player's Day.") },
     { id: 'robber', wins: 22, extra: true, cards: ['robber'],
       story: N_('Working at night, the Robber is a fiend who can steal a hidden role from another villager.'),
-      power: N_("Robbed: play the Robber into another player's Night sets and he takes one of their lone cards, picked at random. The Robber and that card make a Robbed set in your Night sets, worth the Robber's 4 plus the card's value. They can give up a Defender instead, but then Robbed is worth 8. The Robber is only ever in a set by robbing."),
+      power: N_("Robbed: play the Robber into another player's Night sets and he takes one of their lone cards, picked at random. The Robber and that card make a Robbed set in your Night sets, worth the Robber's 4 plus the card's value. They can give up a Defender instead, but then Robbed is worth 8. The Robber is only ever in a set by robbing, and the Shield Spirit's Night is safe from him."),
       tip: N_('Rob the player with the most cards in their Night: they are the most likely to have lone cards waiting for a set. Lone cards in your own Night are no longer completely safe, so finish your sets there.') },
     { id: 'sheriff', wins: 24, extra: true, cards: ['sheriff'],
       story: N_('The Sheriff is a trusted role in the village. But is the Sheriff on the side of the villagers, or is the trust misplaced and the Sheriff on the side of the werewolves?'),
@@ -71,6 +71,7 @@ export const UNLOCKS = {
     ],
     moon: [{ without: ['wolfhound'], image: 'img/weirdwolves/spirits/wolf-early.webp' }],
     trust: [{ without: ['sheriff'], image: 'img/weirdwolves/spirits/trust-early.webp' }],
+    guardian: [{ without: ['piper'], image: 'img/weirdwolves/spirits/guardian-early.webp' }],
   },
 };
 

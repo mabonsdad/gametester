@@ -1109,7 +1109,10 @@ function start() {
     game.automation.sets.powers = { ...game.automation.sets.powers, list, mode: live.some((x) => x.spirit && x.spirit !== 'none') ? 'random' : 'off', fixed };
   }
   try {
-    st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true } });
+    // (askWards: with one person at the table, they are asked whether to give
+    // up a Defender when a bot raids their sets.)
+    const people = players.filter((x) => x.controller === 'human').length;
+    st = createGame(game, { players, options: { pauseTricks: isTricks(game), pauseHands: true, askWards: people === 1 } });
   } catch (e) {
     return message(t('This game cannot start yet'), h('p', {}, e.message));
   }
@@ -1412,7 +1415,7 @@ async function advance() {
 
   running = true;
   try {
-    while (st.status === 'playing' && !st.pending) {
+    while (st.status === 'playing' && !st.pending && !st.hand?.ward) {
       const p = activePlayer(st);
       if (!isAI(p.controller)) break;
       // Give the human a moment to catch an AI who forgot an announcement.
@@ -1969,6 +1972,35 @@ function render() {
   placeCoach();
   drawTakeArrows();
   checkTips();
+  askWard();
+}
+
+// A raid on your sets (the Piper, the Robber) waits for your answer: give up
+// a Defender instead, or let them take what they came for (st.hand.ward).
+let wardBox = null;
+function askWard() {
+  const W = st?.status === 'playing' ? st.hand?.ward : null;
+  const key = W ? `${W.raid}:${W.to}:${st.turn.number}:${W.pick.join()}` : '';
+  if (wardBox && wardBox.key !== key) { wardBox.el.remove(); wardBox = null; }
+  if (!W || W.victim !== HUMAN || wardBox) return;
+  const lm = legalMoves(game, st, HUMAN);
+  // (Two Defenders in the same place: one button.)
+  const opts = (lm?.options || []).filter((o, i, all) => o.kind === 'ward' && all.findIndex((x) => x.kind === 'ward' && x.label === o.label) === i);
+  if (!opts.length) return;
+  const taking = W.pick.filter((u) => st.cards[u]?.defId);
+  const set = taking.length > 1 ? zoneTricks(game, st, W.to).tricks.find((x) => x.cards.length === taking.length && x.cards.every((u) => taking.includes(u))) : null;
+  const answer = (o) => { el.remove(); wardBox = null; act(o.action); };
+  const el = h('div', { class: 'modal-overlay pv-ward' },
+    h('div', { class: 'modal', role: 'dialog', 'aria-label': t('Give up a Defender?') },
+      h('header', {}, h('h2', {}, `🛡️ ${t('Give up a Defender?')}`)),
+      h('div', { class: 'modal-body' },
+        h('p', {}, lmSummary(lm)),
+        taking.length ? h('p', {}, set ? t('Otherwise they take your {set}:', { set: set.label }) : t('Otherwise they take:')) : null,
+        taking.length ? h('div', { class: 'pv-ward-cards' }, taking.map((u) => cardFace(cardDef(game, st, u), { size: 64 }))) : null,
+        h('p', { class: 'muted small' }, room ? t('If you do not answer within a minute, the choice is made for you.') : t('A Defender you give up goes to their Night sets.'))),
+      h('footer', {}, opts.map((o) => h('button', { class: `btn ${o.action.give ? 'primary' : ''}`, onclick: () => answer(o) }, optLabel(o))))));
+  wardBox = { key, el };
+  document.body.append(el);
 }
 
 // ---------------------------------------------------------------- fitting the sets to the screen

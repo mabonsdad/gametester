@@ -513,7 +513,7 @@ export const WEREWOLF_SCORING = {
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter.', vampire: 'Bloodlust: a Vampire + 3 Villagers.', sister: 'Sisters: a pair of Sisters.',
       hunter: 'Revenge: a Hunter + a Werewolf.', cannibal: 'Feast: a Cannibal + 5 Villagers.',
       wolfhound: 'A Villager or a Werewolf in any set, worth 2 more: 3 as a Villager, 4 as a Werewolf.',
-      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards to your Night sets (they may give up a Defender instead). Worth 0. Never a Lover.",
+      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards to your Night sets (they may give up a Defender instead). He then stays alone there. Worth 0. Never a Lover.",
       tanner: 'Executed: 4 Villagers + the Tanner (+4). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
       robber: "Robbed: play the Robber into another player's Night sets to take one of their lone cards at random (they may give up a Defender instead): the Robber and the card make a Robbed set in your Night sets.",
       sheriff: 'Loyalty: the Sheriff + 2 Villagers, or + 2 Werewolves.',
@@ -533,8 +533,8 @@ export const WEREWOLF_SCORING = {
       'Revenge: a Hunter takes revenge on a Werewolf (4).\n' +
       'Feast: a Cannibal eats 5 Villagers (14).\n' +
       'Wolfhound (once earned): stands in for a Villager or a Werewolf in any set, worth 2 more (3 or 4).\n' +
-      "Charmed (once earned): play the Piper into another player's Day or Night sets and he leads away one of their sets of 4 or more cards, with him, to your Night sets (in their Night, a set picked at random; not from the Shield Spirit's Day). They may give up a Defender instead (from their hand or sets): then the Defender and the Piper go to your hand. The Piper is worth 0.\n" +
-      "Robbed (once earned): play the Robber (4) into another player's Night sets and he takes one of their lone cards, picked at random. They may give up a Defender instead. The Robber and the card make a Robbed set in your Night sets (the Robber's 4 plus the card's value; with a Defender, 8). A Robber is only in a set by robbing.\n" +
+      "Charmed (once earned): play the Piper into another player's Day or Night sets and he leads away one of their sets of 4 or more cards, with him, to your Night sets (in their Night, a set picked at random; never from the Shield Spirit). They may give up a Defender instead (from their hand or sets): then the Defender goes to your Night sets with the Piper. Afterwards the Piper stays alone in your Night sets, in no set, and a Robber can take him. The Piper is worth 0.\n" +
+      "Robbed (once earned): play the Robber (4) into another player's Night sets (not the Shield Spirit's) and he takes one of their lone cards, picked at random. They may give up a Defender instead. The Robber and the card make a Robbed set in your Night sets (the Robber's 4 plus the card's value; with a Defender, 8). A Robber is only in a set by robbing.\n" +
       'Loyalty (once earned): the Sheriff (2) with 2 Villagers (4) or 2 Werewolves (6).\n' +
       'Tanner (once earned): he wants to be executed. With 4 Villagers he makes an Executed set and is worth 4. A Tanner in no set at the end costs you 4: in your hand, or alone in your Night sets; alone in your Day sets he costs 8. Pass him on into another player\'s Day sets! Never a Lover.',
   },
@@ -558,7 +558,7 @@ export const WEREWOLF_SCORING = {
       defender: 'Defend: a Defender + a Villager, Seer, Witch, Sister or Hunter (+2).', vampire: 'Bloodlust: a Vampire + 3 Villagers (+4).', sister: 'Sisters: a pair of Sisters (+2).',
       hunter: 'Revenge: a Hunter + a Werewolf (+2).', cannibal: 'Feast: a Cannibal + 5 Villagers (+10).',
       wolfhound: 'A Villager or a Werewolf in any set.',
-      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards (they may give up a Defender instead). Never a Lover.",
+      piper: "Charmed: play the Piper into another player's Day or Night sets to lead away a set of 4 or more cards (they may give up a Defender instead). He then stays alone in your Night. Never a Lover.",
       tanner: 'Executed: 4 Villagers + the Tanner (+12). In no set at the end: -4 (-8 alone in your Day sets). Never a Lover.',
       robber: "Robbed: play the Robber into another player's Night sets to take one of their lone cards at random (+2; they may give up a Defender instead).",
       sheriff: 'Loyalty: the Sheriff + 2 Villagers, or + 2 Werewolves (+2).',
@@ -689,7 +689,7 @@ export const WEREWOLF_SPIRITS = [
     bonus: SUN_CARDS.map((card) => ({ card, points: 2, perCard: true })) },
   // The Shield Spirit (first called the Guardian Spirit; its id stays).
   { id: 'guardian', name: 'Shield Spirit', card: 'defender', ...spiritArt('guardian'),
-    text: 'No other player can add to or steal your Day cards. You cannot make Lovers sets. Defenders score +1 and you start with one.',
+    text: 'No other player can add to or steal your Day cards, and no raider (the Piper or the Robber) can take from your Day or Night. You cannot make Lovers sets. Defenders score +1 and you start with one.',
     walls: true,
     bonus: [{ card: 'defender', points: 1, perCard: true }],
     combos: { lovers: { off: true } },
@@ -791,7 +791,7 @@ export function werewolfProject() {
       // Day or Night (Charmed); the Robber takes a lone card from their Night
       // (Robbed). Either way they may give up a Defender instead.
       raids: {
-        piper: { take: 'set', min: 4, zones: ['day', 'night'], ward: 'defender', wardTo: 'hand' },
+        piper: { take: 'set', min: 4, zones: ['day', 'night'], ward: 'defender', alone: true },
         robber: { take: 'lone', zones: ['night'], ward: 'defender', makes: 'robbed' },
       },
       // A card put into another player's Day sets takes the set it completes,
