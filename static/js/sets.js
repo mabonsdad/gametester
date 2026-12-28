@@ -125,7 +125,7 @@ export function compileSets(project, cfg, { power = null, multiplier = 1 } = {})
   const bonus = (pw?.bonus || []).map((b) => ({ card: b.card, points: Number(b.points) || 0, after: !!b.afterMultiplier, perCard: !!b.perCard }));
   const bonusOf = (b, defIds) => b.points * (b.perCard ? defIds.filter((d) => d === b.card).length : defIds.includes(b.card) ? 1 : 0);
   const voidWith = new Set(pw?.voidWith || []);
-  const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map() };
+  const C = { combos, errors, values, wild, bonus, multiplier: m, cache: new Map(), ptsCache: new Map(), sub: { points: new Map(), cover: new Map() } };
   // A set that keeps its cards safe but scores nothing: a scoreless combo, or
   // (voidWith) one holding a card this player's sets cannot score with.
   C.dead = (cb, defIds) => cb.scoreless || (voidWith.size > 0 && defIds.some((d) => voidWith.has(d)));
@@ -212,21 +212,62 @@ function prepare(C, defIds, made = false) {
 // is a choice, the least valuable cards are left out (C.worth: with the
 // player's spirit bonuses, so a Wolf Spirit keeps its Werewolves in sets
 // before its Villagers); then the most points.
+// The search is exact up to EXACT_MAX cards. Past that (a zone nobody builds
+// in a real game, but simple test players and bots can) its cost explodes, so
+// the cards are worked through in mixed chunks of CHUNK: each chunk's best
+// split is kept and its loose cards carried into the next. Close to the best
+// split, and quick.
+const EXACT_MAX = 32;
+const CHUNK = 24;
 export function bestTricks(C, defIds, mode = 'points') {
   const key = mode + '|' + defIds.slice().sort().join(',');
   if (C.cache.has(key)) return C.cache.get(key);
+  if (defIds.length > EXACT_MAX) {
+    // Deal the cards out a type at a time, so each chunk has a mix of them.
+    const byType = new Map();
+    for (const d of defIds.slice().sort()) byType.set(d, (byType.get(d) || 0) + 1);
+    const order = [];
+    while (order.length < defIds.length) for (const [d, n] of byType) if (n) { order.push(d); byType.set(d, n - 1); }
+    const tricks = [];
+    const loose = [];
+    let carry = [];
+    for (let i = 0; i < order.length;) {
+      // At most half a chunk is carried on: the rest stay loose.
+      if (carry.length > CHUNK / 2) loose.push(...carry.splice(0, carry.length - CHUNK / 2));
+      const take = CHUNK - carry.length;
+      const part = bestTricks(C, [...carry, ...order.slice(i, i + take)], mode);
+      i += take;
+      tricks.push(...part.tricks);
+      carry = part.loose;
+    }
+    loose.push(...carry);
+    const out = { total: tricks.reduce((a, t) => a + t.points, 0), tricks, loose };
+    C.cache.set(key, out);
+    return out;
+  }
   // 'cover' ranks splits by (cards used, value of the cards used, points) in one number.
   const weight = (ids, pts) => (mode === 'cover' ? ids.length * 1e8 + ids.reduce((s, d) => s + C.worth(d), 0) * 1e4 + pts : pts);
-  const { types, counts, combos } = prepare(C, defIds);
-  const memo = new Map();
+  const { types, idx, counts, combos } = prepare(C, defIds);
+  // The best split of what is left depends only on which cards are left, so
+  // the answers are kept (by card names, in C.sub) for later calls too: a
+  // bot weighing its moves asks about zones that differ by a card or two,
+  // and big zones would otherwise take seconds each time.
+  const memo = C.sub[mode === 'cover' ? 'cover' : 'points'];
+  if (memo.size > 400000) memo.clear();
+  const keyOf = (c) => {
+    let k = '';
+    for (let i = 0; i < c.length; i++) if (c[i]) k += types[i] + '*' + c[i] + ',';
+    return k;
+  };
   const best = (c) => {
-    const k = c.join(',');
-    if (memo.has(k)) return memo.get(k);
+    const k = keyOf(c);
+    const got = memo.get(k);
+    if (got) return got;
     const t0 = c.findIndex((x) => x > 0);
-    let res = { v: 0, pick: null, skip: -1 };
+    let res = { v: 0, pick: null, skip: null };
     if (t0 >= 0) {
       c[t0]--;
-      res = { v: best(c).v, pick: null, skip: t0 };
+      res = { v: best(c).v, pick: null, skip: types[t0] };
       c[t0]++;
       for (const x of combos) {
         forEachFill(x.slots, c, t0, (chosen) => {
@@ -235,7 +276,7 @@ export function bestTricks(C, defIds, mode = 'points') {
           const dead = C.dead(x.cb, ids);
           if (pts <= 0 && !dead) return;
           const v = weight(ids, pts) + (dead ? 1e-6 : 0) + best(c).v;
-          if (v > res.v) res = { v, pick: { cb: x.cb, chosen: chosen.slice(), pts }, skip: -1 };
+          if (v > res.v) res = { v, pick: { cb: x.cb, ids, pts }, skip: null };
         });
       }
     }
@@ -247,14 +288,14 @@ export function bestTricks(C, defIds, mode = 'points') {
   const tricks = [];
   const loose = [];
   for (let guard = 0; guard < 500; guard++) {
-    const r = memo.get(c.join(','));
-    if (!r || (r.skip < 0 && !r.pick)) break;
+    const r = memo.get(keyOf(c)) || best(c);
+    if (!r.pick && r.skip == null) break;
     if (r.pick) {
-      for (const i of r.pick.chosen) c[i]--;
-      tricks.push({ id: r.pick.cb.id, label: r.pick.cb.label, defIds: r.pick.chosen.map((i) => types[i]), points: r.pick.pts });
+      for (const d of r.pick.ids) c[idx.get(d)]--;
+      tricks.push({ id: r.pick.cb.id, label: r.pick.cb.label, defIds: r.pick.ids.slice(), points: r.pick.pts });
     } else {
-      c[r.skip]--;
-      loose.push(types[r.skip]);
+      c[idx.get(r.skip)]--;
+      loose.push(r.skip);
     }
   }
   const out = { total: tricks.reduce((s, t) => s + t.points, 0), tricks, loose };
