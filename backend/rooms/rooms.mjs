@@ -27,6 +27,7 @@ export class RoomError extends Error {
 
 export const AWAY_MS = 2 * 60 * 1000; // away this long on your turn: a Basic AI plays it for you
 export const ONLINE_MS = 45 * 1000; // seen this recently: shown as online
+export const WARD_MS = 60 * 1000; // a raid's victim has this long to decide (then it is decided for them)
 const SEEN_EVERY_MS = 15 * 1000; // how often a poll records "still here"
 const IDLE_CLOSE_MS = 24 * 3600 * 1000; // a room nobody has touched for a day closes
 const MAX_SEATS = 6;
@@ -152,7 +153,7 @@ export function seatView(project, st, pid) {
     const a = alias.get(u);
     v.cards[a || u] = a ? { uid: a, defId: null, zone: c.zone, faceUp: false } : clone(c);
   }
-  for (const k of ['zones', 'stacks', 'autoSets', 'hand', 'lastTrick', 'lastHand', 'pending', 'catchable', 'announce']) if (k in v) v[k] = swap(v[k]);
+  for (const k of ['zones', 'stacks', 'autoSets', 'made', 'spent', 'hand', 'lastTrick', 'lastHand', 'pending', 'catchable', 'announce']) if (k in v) v[k] = swap(v[k]);
   // (Others are told the public message only: msg holds the full one, card names and all.)
   v.log = st.log.map((e) => (e.actor === pid ? swap(e) : { ...e, text: e.publicText ?? e.text, msg: e.publicMsg, publicMsg: undefined, data: undefined }));
   return v;
@@ -167,8 +168,10 @@ function viewFor(room, i, { withGame = false, now = Date.now() } = {}) {
   if (room.state && pid) {
     const game = room.game;
     out.state = seatView(game, room.state, pid);
-    const mine = room.state.status === 'playing' && activePlayer(room.state).id === pid;
+    const ward = room.state.hand?.ward;
+    const mine = room.state.status === 'playing' && (ward ? ward.victim === pid || activePlayer(room.state).id === pid : activePlayer(room.state).id === pid);
     out.legal = mine ? legalMoves(game, room.state, pid) : null;
+    if (ward && room.wardSince) out.wardEnds = room.wardSince + WARD_MS;
     if (withGame) out.game = game;
   }
   return out;
@@ -185,6 +188,20 @@ function runBots(ctx, room) {
   const st = room.state;
   const gap = Number(ctx.botGapMs) || 0;
   for (let guard = 0; guard < 400 && st.status === 'playing'; guard++) {
+    // A raid waiting for its victim: a person present has WARD_MS to answer.
+    const W = st.hand?.ward;
+    if (W) {
+      const vp = st.players.find((x) => x.id === W.victim);
+      const vs = room.seats[room.seatOf[W.victim]];
+      room.wardSince ||= ctx.now();
+      if (vp.controller === 'human' && !vs.left && ctx.now() - room.wardSince < WARD_MS) return;
+      if (vp.controller === 'human') apply(game, st, { type: 'note', actor: 'system', text: `${vp.name} did not answer in time: the choice was made for them.` });
+      const [a] = setsBotTurn(game, st, W.victim);
+      apply(game, st, { ...a, actor: W.victim });
+      room.wardSince = null;
+      continue;
+    }
+    room.wardSince = null;
     const p = activePlayer(st);
     const seat = room.seats[room.seatOf[p.id]];
     const human = p.controller === 'human';
@@ -200,6 +217,7 @@ function runBots(ctx, room) {
       try { apply(game, st, { ...a, actor: p.id }); } catch { break; }
       if (st.status !== 'playing' || activePlayer(st).id !== p.id || st.turn.number !== turn) break;
     }
+    if (st.hand?.ward) continue; // (answered above, or waited for)
     if (st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turn) finishTurn(game, st, p);
     if (st.turn.number !== turn) room.turnStarted = ctx.now();
     if (st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turn) return; // stuck: leave it for the next request
@@ -395,7 +413,8 @@ export async function start(ctx, code, { secret } = {}) {
       game.automation.sets.powers = { ...game.automation.sets.powers, mode: live.some(({ s }) => s.spirit && s.spirit !== 'none') ? 'random' : 'off', fixed };
     }
     room.game = game;
-    room.state = createGame(game, { players, seed: randomInt(2 ** 31), options: { pauseTricks: false, pauseHands: false } });
+    // (askWards: a person whose sets are raided is asked whether to give up a Defender.)
+    room.state = createGame(game, { players, seed: randomInt(2 ** 31), options: { pauseTricks: false, pauseHands: false, askWards: true } });
     room.pidOf = Object.fromEntries(live.map(({ seat }, j) => [seat, `p${j + 1}`]));
     room.seatOf = Object.fromEntries(live.map(({ seat }, j) => [`p${j + 1}`, seat]));
     room.status = 'playing';
@@ -437,8 +456,10 @@ export async function act(ctx, code, { secret, action } = {}) {
     if (room.status !== 'playing') throw new RoomError('The game is not being played', 409);
     const pid = room.pidOf[i];
     const st = room.state;
-    if (activePlayer(st).id !== pid) throw new RoomError('It is not your turn', 409);
     if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new RoomError('Send a move');
+    // (A raid's victim answers out of turn: whether to give up a Defender.)
+    const answering = action.type === 'ward' && st.hand?.ward?.victim === pid;
+    if (activePlayer(st).id !== pid && !answering) throw new RoomError(st.hand?.ward ? 'Waiting for another player to decide' : 'It is not your turn', 409);
     const full = { ...action, actor: pid };
     const why = checkAction(room.game, st, full);
     if (why) throw new RoomError(why, 422);

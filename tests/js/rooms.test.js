@@ -7,7 +7,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeProject, werewolfProject } from '../../static/js/model.js';
-import { FileStore, putJSON } from '../../backend/rooms/store.mjs';
+import { FileStore, getJSON, putJSON } from '../../backend/rooms/store.mjs';
 import * as rooms from '../../backend/rooms/rooms.mjs';
 import { handle } from '../../backend/rooms/http.mjs';
 
@@ -179,4 +179,53 @@ test('rooms: cards the host has not earned yet are left out of the deck', async 
   const all = Object.values(v.state.cards).map((c) => c.defId).filter(Boolean);
   // (The host sees their hand: the four middle cards start face down.)
   assert.ok(all.length >= 3 && !all.some((d) => d === 'sister' || d === 'hunter'), 'none in the cards the host can see');
+});
+
+test('rooms: a person whose sets are raided is asked whether to give up a Defender', async () => {
+  const { ctx, store, tick } = await setup();
+  const made = await rooms.createRoom(ctx, { shareToken: TOKEN, name: 'Robin', seats: seats('human', 'open') });
+  const ana = await rooms.join(ctx, made.code, { name: 'Ana' });
+  await rooms.setReady(ctx, made.code, { secret: ana.secret });
+  await rooms.start(ctx, made.code, { secret: made.secret });
+  // Set the table: Robin (p1, to play) holds two Pipers; Ana (p2) has an Execution in her Day and a Defender.
+  const key = `rooms/${made.code}.json`;
+  const room = (await getJSON(store, key)).value;
+  const st = room.state;
+  const put = (zid, d) => {
+    const u = Object.keys(st.cards).find((x) => st.cards[x].defId === d && !['p1.hand', 'p2.hand', 'p2.day', 'p1.night'].includes(st.cards[x].zone))
+      || Object.keys(st.cards).find((x) => st.cards[x].defId === 'villager' && st.cards[x].zone === 'nightpile');
+    const from = st.zones[st.cards[u].zone].cards;
+    from.splice(from.indexOf(u), 1);
+    Object.assign(st.cards[u], { defId: d, zone: zid, faceUp: true });
+    st.zones[zid].cards.push(u);
+    return u;
+  };
+  for (const zid of ['p1.hand', 'p2.hand']) for (const u of st.zones[zid].cards.splice(0)) { st.cards[u].zone = 'nightpile'; st.zones.nightpile.cards.push(u); }
+  const pipers = [put('p1.hand', 'piper'), put('p1.hand', 'piper')];
+  for (let i = 0; i < 4; i++) put('p2.day', 'villager');
+  const def = put('p2.hand', 'defender');
+  put('p2.hand', 'defender');
+  st.hand.actionsUsed = 0;
+  await putJSON(store, key, room);
+
+  let vr = await rooms.act(ctx, made.code, { secret: made.secret, action: { type: 'move', card: pipers[0], to: 'p2.day' } });
+  assert.match(vr.legal.summary, /Waiting for Ana to decide whether to give up a Defender/);
+  assert.equal(vr.state.hand.ward.wards[0].startsWith('x'), true, 'Robin cannot see which card is Ana\'s Defender');
+  await assert.rejects(rooms.act(ctx, made.code, { secret: made.secret, action: { type: 'endTurn' } }), /Waiting for Ana/);
+  let va = await rooms.view(ctx, made.code, { secret: ana.secret });
+  assert.ok(va.wardEnds > ctx.now(), 'Ana is told how long she has');
+  assert.deepEqual(va.legal.options.map((o) => o.label), ['Give up a Defender from your hand instead', 'Give up a Defender from your hand instead', 'Let Robin take it']);
+  va = await rooms.act(ctx, made.code, { secret: ana.secret, action: { type: 'ward', give: def } });
+  assert.equal(va.state.zones['p2.day'].cards.length, 4, 'her Execution stays');
+  vr = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.deepEqual(vr.state.zones['p1.night'].cards.map((u) => vr.state.cards[u].defId).sort(), ['defender', 'piper']);
+  assert.ok(vr.legal.actionsLeft > 0, 'Robin\'s turn goes on');
+
+  // The second Piper: Ana does not answer; after a minute the choice is made for her.
+  await rooms.act(ctx, made.code, { secret: made.secret, action: { type: 'move', card: pipers[1], to: 'p2.day' } });
+  tick(rooms.WARD_MS + 1000);
+  vr = await rooms.view(ctx, made.code, { secret: made.secret });
+  assert.equal(vr.state.hand?.ward ?? null, null);
+  assert.ok(vr.state.log.some((e) => /Ana did not answer in time/.test(e.text)));
+  assert.equal(vr.state.zones['p1.night'].cards.length, 4, 'her other Defender: it costs her less than her Execution');
 });

@@ -1144,14 +1144,31 @@ export function factsSetArt(project, facts, cls = 'pv-tour-newset') {
 
 // A card that has just joined this player's deck (progress.js): the card,
 // big, over a set it makes, with its value and sets in words.
-export function cardUnlockPage(project, card, { title, intro, story }) {
+// With `power` (and `tip`): its story first, then its power and exceptions,
+// then a tip, instead of every set it makes.
+export function cardUnlockPage(project, card, { title, intro, story, power, tip }) {
   const f = cardFacts(project, card) || { value: '', sets: [], ex: null, range: null };
   const P = (...kids) => h('p', {}, ...kids);
   const B = (x) => h('b', {}, x);
+  const art = h('div', { class: 'pv-tour-newcard' }, cardFace(card, { extraClass: 'pv-tour-card big' }), factsSetArt(project, f));
+  if (power) {
+    return {
+      id: `card-${card.id}`,
+      title,
+      art,
+      text: [
+        P(intro),
+        story ? h('p', { class: 'pv-tour-story' }, story) : null,
+        P(B(`${card.name}: `), power),
+        tip ? P(B(`${t('Tip')}: `), tip) : null,
+        P(t('It is in every game you set up from now on.'), ' ', ...M('Every set and its points is in *📜 Sets & scores* during the game.')),
+      ],
+    };
+  }
   return {
     id: `card-${card.id}`,
     title,
-    art: h('div', { class: 'pv-tour-newcard' }, cardFace(card, { extraClass: 'pv-tour-card big' }), factsSetArt(project, f)),
+    art,
     text: [
       P(intro),
       story ? P(story) : null,

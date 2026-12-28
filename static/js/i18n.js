@@ -233,7 +233,7 @@ export function localizeProject(project) {
 }
 
 // An option's settings that are words to read (rules, labels), not values.
-const setText = (k) => /^rules\.|\.label$/.test(k);
+const setText = (k) => /^rules\.|\.label$|^cards\.\d+\.rules$/.test(k);
 
 // Every text localizeProject would translate (for tools/i18n_check.mjs).
 export function projectStrings(project) {

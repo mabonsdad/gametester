@@ -30,7 +30,8 @@ export async function takeAiTurn(project, st, { ui = {}, onStatus = () => {}, be
   const maxAsks = sets ? (['ai-random', 'ai-spoiler', 'ai-bold', 'ai-chaos'].includes(p.controller) ? 10 : 4) : shedding ? 3 : tricks ? 2 : 1;
   const strict = automation(project).enforce === 'strict';
   const act = (a) => apply(project, st, { ...a, actor: a.actor || p.id });
-  const myTurn = () => st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turnAtStart;
+  // (A raid waiting for its victim's answer pauses the turn: it goes on afterwards.)
+  const myTurn = () => st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turnAtStart && !st.hand?.ward;
   let feedback = '';
   let parsed = null;
   let endRequested = false;
@@ -93,6 +94,7 @@ export async function takeAiTurn(project, st, { ui = {}, onStatus = () => {}, be
     }
     break;
   }
+  if (st.hand?.ward) return { player: p, parsed, waiting: true };
   act({ type: 'assess', winConfidence: numOrNull(parsed.winConfidence), experience: parsed.experience || '' });
   if (parsed.designerNotes) act({ type: 'note', text: `Designer feedback: ${parsed.designerNotes}`, kind: 'feedback' });
   finishTurn(project, st, p, myTurn, endRequested);
@@ -103,6 +105,7 @@ export async function takeAiTurn(project, st, { ui = {}, onStatus = () => {}, be
 // on its own when the AI could not be reached).
 export function finishTurn(project, st, p, myTurn = () => st.status === 'playing' && activePlayer(st).id === p.id, endRequested = false) {
   const act = (a) => apply(project, st, { ...a, actor: a.actor || p.id });
+  if (st.hand?.ward) return; // a raid waits for its victim's answer
   if (isSets(project)) {
     for (let k = 0; k < 12 && myTurn(); k++) {
       const lm = legalMoves(project, st, p.id);
