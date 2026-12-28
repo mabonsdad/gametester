@@ -4,7 +4,7 @@
 //   node tools/hero_balance.mjs --json > x.json  the project, ready for Import JSON
 //   node tools/hero_balance.mjs --table          the power list as Markdown (docs/HEROES.md)
 import { POWERS, SCALES, SITUATIONS, heroesProject, powerCard, situationCard, wants } from '../static/js/heroes.js';
-import { judge, orders } from '../static/js/duel.js';
+import { combine, judge, orders } from '../static/js/duel.js';
 import { makeRng } from '../static/js/puzzle/rng.js';
 
 const arg = process.argv[2];
@@ -35,7 +35,7 @@ if (arg === '--json') {
   const fight = (sits, a, b) => sits.reduce((n, s, i) => n + beats[s][a[i]][b[i]], 0);
 
   const run = (smartA, smartB, note) => {
-    let [level, winA, swing] = [0, 0, 0];
+    let [level, winA, swing, settled] = [0, 0, 0, 0];
     for (let i = 0; i < N; i++) {
       const cards = pick(P.length, 6);
       const sits = pick(S.length, 3);
@@ -46,12 +46,18 @@ if (arg === '--json') {
       const a = smartA ? best(M.map((r) => r.reduce((x, y) => x + y, 0))) : rand.int(6);
       const b = smartB ? best(bs.map((_, k) => -M.reduce((x, r) => x + r[k], 0))) : rand.int(6);
       const w = M[a][b];
-      if (!w) level++;
+      if (!w) {
+        level++;
+        let next;
+        do next = rand.int(S.length); while (sits.includes(next));
+        const hero = (from) => combine(cards.slice(from, from + 3).map((k) => P[k]));
+        if (judge(S[next], hero(0), hero(3)).winner) settled++;
+      }
       if (w > 0) winA++;
       if (M.flat().includes(1) && M.flat().includes(-1)) swing++;
       note?.(w, cards);
     }
-    return { level, winA, swing };
+    return { level, winA, swing, settled };
   };
   const wins = POWERS.map(() => [0, 0]);
   const both = run(true, true, (w, c) => {
@@ -60,6 +66,7 @@ if (arg === '--json') {
   const one = run(true, false);
   console.log(`${N} battles, best of three, random heroes, both planning well:`);
   console.log(`Level battles (argue and vote): ${pct(both.level, N)}`);
+  console.log(`A secret situation settles a level battle at the first try: ${pct(both.settled, both.level)}`);
   console.log(`The orders can change who wins: ${pct(both.swing, N)}`);
   console.log(`Planning well against a random order: wins ${pct(one.winA, N)}, loses ${pct(N - one.winA - one.level, N)}\n`);
   console.log('Situation                       wants                     helps hinders drawn rounds');

@@ -1277,12 +1277,15 @@ const messages = {
   "{who} wins {x}-{y}": "{who} sy'n ennill {x}-{y}",
   "draw": "cyfartal",
   "You each have 30 seconds to say why your hero did better. Then the others vote.": "Mae gan y ddau ohonoch 30 eiliad i ddweud pam y gwnaeth eich arwr yn well. Yna bydd y lleill yn pleidleisio.",
-  "Argue it out. If you cannot agree, share it.": "Dadleuwch y peth. Os na allwch gytuno, rhannwch hi.",
-  "Make your case out loud. Would a stranger on a bus believe you?": "Dadleuwch eich achos yn uchel. A fyddai dieithryn ar fws yn eich credu?",
   "Share it": "Rhannu",
-  "Skip the vote (the most stylish hero wins)": "Hepgor y bleidlais (yr arwr â'r mwyaf o steil sy'n ennill)",
   "See who won": "Gweld pwy enillodd",
   "Next battle": "Y frwydr nesaf",
+  "{who} wins the secret situation": "{who} sy'n ennill y sefyllfa gudd",
+  "Secret situation": "Sefyllfa gudd",
+  "All powers together": "Yr holl bwerau gyda'i gilydd",
+  "There is nobody to vote, so a secret situation decides. Each hero uses all their powers together.": "Does neb i bleidleisio, felly sefyllfa gudd sy'n penderfynu. Mae pob arwr yn defnyddio ei holl bwerau gyda'i gilydd.",
+  "No decision? Turn over a secret situation": "Dim penderfyniad? Trowch sefyllfa gudd",
+  "Turn over the secret situation": "Trowch y sefyllfa gudd",
 };
 
 export default { messages, art, ordinal, list };

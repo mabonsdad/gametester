@@ -1,10 +1,10 @@
 // The middle of the table in a duel game (automation style 'duel'): choose a
 // hero, match powers to situations in secret, then see each round judged and
-// vote on a level battle. Used by the Playtest table and the player view.
+// settle a level battle by a vote or a secret situation. Used by the Playtest table and the player view.
 import { cardFace, h } from '../ui.js';
 import { t } from '../i18n.js';
-import { pointsFor, schedule } from '../duel.js';
-import { activePlayer, cardDef, duelCfg, duelPairs, duelRival, duelSituations, player } from '../engine.js';
+import { combine, pointsFor, schedule } from '../duel.js';
+import { activePlayer, cardDef, duelCfg, duelPairs, duelRival, duelSituations, duelVoters, player } from '../engine.js';
 
 // What the player has ticked so far: kept while the page redraws, never saved
 // or shown to anyone else, and forgotten when the turn passes.
@@ -92,32 +92,36 @@ export function duelPanel(project, st, { me, act, next }) {
   function results() {
     const last = st.duel.battle >= schedule(st.players.length).length;
     const open = st.duel.results.some((r) => !r.winner);
-    const side = (u, score, why, won) => h('div', { class: `duel-side ${won ? 'won' : ''}` },
-      h('div', {}, h('b', {}, `${def(u).icon || ''} ${def(u).name}`), ' ', h('span', { class: 'duel-score' }, String(score))),
+    const canVote = st.duel.results.some((r) => !r.winner && duelVoters(st, r).length);
+    const side = (name, score, why, won) => h('div', { class: `duel-side ${won ? 'won' : ''}` },
+      h('div', {}, h('b', {}, name), ' ', h('span', { class: 'duel-score' }, String(score))),
       why.map((x) => h('div', { class: 'duel-why' }, x)));
+    const totals = (pid) => Object.entries(combine(cards(pid ? `${pid}.${D.teamZone}` : D.rivalZone).map(def)).stats).map(([k, v]) => `${v} ${k}`).join(' · ');
+    const cardLine = (u) => `${def(u).icon || ''} ${def(u).name}`;
     return [
       title(battleName()),
       ...st.duel.results.map((r, k) => {
         const vote = (winner) => act({ type: 'vote', battle: k, winner });
-        const judges = st.players.length > 2;
+        const voters = duelVoters(st, r).length;
         return h('article', { class: 'duel-result' },
           h('h3', {}, !r.winner ? t('{a} and {b} are level!', { a: who(r.a), b: who(r.b) })
             : r.winner === 'both' ? t('{a} and {b} share it', { a: who(r.a), b: who(r.b) })
-              : r.level ? t('{who} wins the vote', { who: who(r.winner) })
+              : r.showdown ? t('{who} wins the secret situation', { who: who(r.winner) })
+                : r.level ? t('{who} wins the vote', { who: who(r.winner) })
                 : t('{who} wins {x}-{y}', { who: who(r.winner), x: Math.max(r.wonA, r.wonB), y: Math.min(r.wonA, r.wonB) })),
           h('div', { class: 'duel-names' }, h('b', {}, who(r.a)), h('b', {}, who(r.b))),
           r.rounds.map((x) => h('div', { class: 'duel-round' },
             h('div', { class: 'duel-sit' }, `${def(x.sit).icon || ''} ${def(x.sit).name}`, x.winner ? null : ` · ${t('draw')}`),
-            side(x.cardA, x.a, x.why.a, x.winner === 'a'), side(x.cardB, x.b, x.why.b, x.winner === 'b'))),
+            side(cardLine(x.cardA), x.a, x.why.a, x.winner === 'a'), side(cardLine(x.cardB), x.b, x.why.b, x.winner === 'b'))),
+          (r.showdown || []).map((x) => h('div', { class: 'duel-round duel-secret' },
+            h('div', { class: 'duel-sit' }, `${t('Secret situation')}: ${cardLine(x.sit)}`, x.winner ? null : ` · ${t('draw')}`),
+            side(t('All powers together'), x.a, [totals(r.a), ...x.why.a], x.winner === 'a'), side(t('All powers together'), x.b, [totals(r.b), ...x.why.b], x.winner === 'b'))),
           r.winner ? null : h('div', { class: 'duel-vote' },
-            h('p', {}, judges ? t('You each have 30 seconds to say why your hero did better. Then the others vote.')
-              : st.players.length === 2 ? t('Argue it out. If you cannot agree, share it.')
-                : t('Make your case out loud. Would a stranger on a bus believe you?')),
-            h('button', { class: 'btn', onclick: () => vote(r.a) }, who(r.a)),
-            h('button', { class: 'btn', onclick: () => vote(r.b) }, who(r.b)),
-            h('button', { class: 'btn', onclick: () => vote('both') }, t('Share it'))));
+            h('p', {}, voters ? t('You each have 30 seconds to say why your hero did better. Then the others vote.')
+              : t('There is nobody to vote, so a secret situation decides. Each hero uses all their powers together.')),
+            voters ? [[r.a, who(r.a)], [r.b, who(r.b)], ['both', t('Share it')]].map(([id, label]) => h('button', { class: 'btn', onclick: () => vote(id) }, label)) : null));
       }),
-      h('button', { class: `btn ${open ? '' : 'primary'}`, onclick: next }, `${open ? t('Skip the vote (the most stylish hero wins)') : last ? t('See who won') : t('Next battle')} ▶`),
+      h('button', { class: `btn ${canVote ? '' : 'primary'}`, onclick: next }, `${canVote ? t('No decision? Turn over a secret situation') : open ? t('Turn over the secret situation') : last ? t('See who won') : t('Next battle')} ▶`),
     ];
   }
 
