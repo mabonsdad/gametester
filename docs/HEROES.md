@@ -36,6 +36,12 @@ the three measures where the power is nearer the end the situation wants.
 Whoever wins more situations wins the battle. If it is level (one each and a
 draw, or three draws) both argue their case and the others vote.
 
+**Nobody to vote** (one or two players, only AI seats left, or a tied vote): a
+secret situation is turned over and both heroes face it with all three powers at
+once. Every help and hinder counts, and the totals of Style, Evil and Brains are
+compared. If that is a draw too, another is turned over. So a hero who is good as
+a whole, not only power by power, has an edge in small games.
+
 There are three battles. Four players have two fights at once and everyone meets
 everyone; with three, one player sits out and judges; two players meet three
 times; alone, you fight the Understudy.
@@ -58,7 +64,8 @@ editing a card in the card designer changes how it scores: keep the
 `node tools/hero_balance.mjs` plays 50,000 battles between random heroes. Now,
 when both players plan well:
 
-* 23% of battles are level and go to a vote;
+* 23% of battles are level and go to a vote or a secret situation;
+* a secret situation settles 82% of those at the first try;
 * the orders can change who wins in 94% of battles, and planning well against a
   random order wins 72% and loses 13%, so the choice matters;
 * every power wins 44-57% of decided battles. Specialists (1s and 7s) do

@@ -44,6 +44,13 @@ export function judge(sit, a, b) {
   return { ...score, winner: score.a > score.b ? 'a' : score.b > score.a ? 'b' : null, why };
 }
 
+// A whole hero as one card: every point its powers have, and the total of each number.
+export function combine(cards) {
+  const stats = {};
+  for (const c of cards) for (const [k, v] of Object.entries(c?.stats || {})) stats[k] = (stats[k] || 0) + (Number(v) || 0);
+  return { rules: cards.map((c) => c?.rules || '').join('\n'), stats };
+}
+
 // Rounds won by each side, and who wins the battle (null = level).
 export function tally(rounds) {
   const a = rounds.filter((r) => r.winner === 'a').length;

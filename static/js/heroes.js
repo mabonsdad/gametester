@@ -269,9 +269,11 @@ export function heroesProject() {
       + 'The higher score wins that situation. The same score is a draw.\n\n'
       + 'Win more situations than your rival and you win the battle.\n\n'
       + 'LEVEL? ARGUE!\n'
-      + 'If you have won one each and drawn one (or drawn all three), you each have 30 seconds to say why your hero did better. The other players vote. With 2 players, agree between you or share the win. If nobody votes, the hero with the most Style in total wins.\n\n'
+      + 'If you have won one each and drawn one (or drawn all three), you each have 30 seconds to say why your hero did better. The other players vote.\n\n'
+      + 'NOBODY TO VOTE? A SECRET SITUATION\n'
+      + 'With 1 or 2 players, or if the vote is tied, turn over one more situation that nobody has seen. Each hero faces it with all three powers at once: add up every help and hinder, then add up each hero\'s Style, Evil and Brains and compare the totals. The higher score wins the battle. Still a draw? Turn over another.\n\n'
       + 'PLAYING ALONE\n'
-      + 'Your rival is the Understudy, a new hero for each battle, who chooses a sensible order. If you are level, make your case out loud. If a stranger on a bus would believe you, take the win.',
+      + 'Your rival is the Understudy, a new hero for each battle, who chooses a sensible order. If you are level, a secret situation decides.',
     endGame: 'There are 3 battles. With 4 players there are two fights at once, and everyone meets everyone. With 3, one player sits out each battle and is the judge. With 2 or alone, you fight three times.',
     scoring: 'The most Wins is the greatest hero. Ties are shared, with bad grace. Alone: 3 wins is a legend, 2 is a hero, 1 is a sidekick, 0 is a cautionary tale.',
     aiHints: 'You only need two of the three situations: it can be right to send your weakest power against their strongest. Think about which order your rival is likely to choose, then choose an order that beats it. Build a hero whose powers are good at different things.',

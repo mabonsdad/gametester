@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { POWERS, SCALES, SITUATIONS, heroesProject, powerCard, situationCard } from '../../static/js/heroes.js';
-import { judge, orders, prosCons, rateOrders, schedule, tally, wantsOf } from '../../static/js/duel.js';
+import { combine, judge, orders, prosCons, rateOrders, schedule, tally, wantsOf } from '../../static/js/duel.js';
 import { activePlayer, apply, checkAction, createGame, duelPairs, duelSituations } from '../../static/js/engine.js';
 import { buildPrompt } from '../../static/js/ai.js';
 import { takeAiTurn } from '../../static/js/turns.js';
@@ -65,6 +65,15 @@ test('Best of three, and orders rated against every reply', () => {
   assert.ok(value('flight', 'telekinesis', 'perfect-hair') > value('telekinesis', 'perfect-hair', 'flight'));
 });
 
+test('A whole hero counts every help and hinder, and its totals', () => {
+  const hero = combine(['flight', 'laser-eyes', 'sticky-hands'].map(power));
+  assert.deepEqual(hero.stats, { style: 14, evil: 9, brains: 7 });
+  // Cat: Flight and Sticky Hands help, Laser Eyes hinders.
+  const r = judge(sit('cat'), hero, combine([]));
+  assert.equal(r.why.a.filter((x) => x.startsWith('+1')).length, 2);
+  assert.equal(r.a, 1);
+});
+
 test('Everybody meets everybody once; two players meet three times', () => {
   for (const n of [3, 4]) {
     const met = schedule(n).flat().map((p) => [...p].sort().join('-'));
@@ -108,24 +117,38 @@ test('One swap per game, before planning', () => {
   assert.throws(() => apply(p, st, { type: 'swap', give: take, take: give, actor: 'p1' }), /already/);
 });
 
-test('A level battle goes to a vote; without one the most Style wins', () => {
-  for (const how of ['p2', 'both', 'skip']) {
-    const [p, st] = game(3);
+test('A level battle goes to a vote, or to a secret situation if nobody decides', () => {
+  for (const how of ['p2', 'both', 'skip', 'duo', 'solo']) {
+    const [p, st] = game({ duo: 2, solo: 1 }[how] || 3);
     buildAll(p, st);
-    plan(p, st);
-    plan(p, st);
+    while (!st.pending) plan(p, st);
     // Make it level.
     for (const x of st.players) x.counters.score = 0;
     Object.assign(st.duel.results[0], { winner: null, level: true });
-    if (how !== 'skip') {
+    const [res] = st.duel.results;
+    if (how === 'p2' || how === 'both') {
       assert.throws(() => apply(p, st, { type: 'vote', battle: 0, winner: 'p3', actor: 'p1' }), /one of the two/);
       apply(p, st, { type: 'vote', battle: 0, winner: how, actor: 'p1' });
       assert.throws(() => apply(p, st, { type: 'vote', battle: 0, winner: how, actor: 'p1' }), /nothing to vote/);
+      assert.deepEqual(st.players.map((x) => x.counters.score), how === 'p2' ? [0, 1, 0] : [1, 1, 0], how);
+    } else {
+      if (how !== 'skip') assert.throws(() => apply(p, st, { type: 'vote', battle: 0, winner: 'p1', actor: 'p1' }), /nobody to vote/);
+      const def = (u) => p.cards.find((c) => c.id === st.cards[u].defId);
+      const hero = (zone) => combine(cards(st, zone).map(def));
+      const [a, b] = [hero('p1.hero'), hero(how === 'solo' ? 'understudy' : 'p2.hero')];
+      const secret = cards(st, 'situations').at(-1);
+      apply(p, st, { type: 'continue', actor: 'designer' });
+      assert.equal(st.pending.type, 'duel', 'it stops to show the result');
+      assert.equal(res.showdown[0].sit, secret);
+      const last = res.showdown.at(-1);
+      const r = judge(def(last.sit), a, b);
+      assert.deepEqual([last.a, last.b], [r.a, r.b]);
+      assert.equal(res.winner, r.winner === 'a' ? 'p1' : how === 'solo' ? 'rival' : 'p2');
+      assert.equal(st.players.reduce((n, x) => n + x.counters.score, 0), res.winner === 'rival' ? 0 : 1);
     }
-    const style = (id) => cards(st, `${id}.hero`).reduce((n, u) => n + p.cards.find((c) => c.id === st.cards[u].defId).stats.style, 0);
-    const want = how === 'p2' ? [0, 1, 0] : how === 'both' ? [1, 1, 0] : [Number(style('p1') >= style('p2')), Number(style('p2') >= style('p1')), 0];
     apply(p, st, { type: 'continue', actor: 'designer' });
-    assert.deepEqual(st.players.map((x) => x.counters.score), want, how);
+    assert.equal(st.duel.battle, 2);
+    assert.equal(st.pending, null);
   }
 });
 
@@ -133,18 +156,20 @@ for (const n of [1, 2, 3, 4]) {
   test(`Whole ${n}-player games with quick bots reach an end`, async () => {
     for (let seed = 1; seed <= 15; seed++) {
       const [p, st] = game(n, 'ai-random', seed);
-      let battles = 0;
+      let secrets = 0;
+      const battles = new Set();
       for (let k = 0; k < 60 && st.status === 'playing'; k++) {
         if (st.pending) {
-          battles++;
+          battles.add(st.duel.battle);
+          secrets += (st.duel.results.every((r) => r.winner) ? st.duel.results.reduce((n, r) => n + (r.showdown?.length || 0), 0) : 0);
           assert.equal(st.duel.results.length, n === 4 ? 2 : 1);
           assert.equal(duelPairs(p, st).length, st.duel.results.length);
           apply(p, st, { type: 'continue', actor: 'designer' });
         } else await takeAiTurn(p, st);
       }
       assert.equal(st.status, 'ended');
-      assert.equal(battles, 3);
-      assert.equal(st.zones.used.cards.length, n === 1 ? 18 : 9);
+      assert.equal(battles.size, 3);
+      assert.equal(st.zones.used.cards.length, (n === 1 ? 18 : 9) + secrets);
       assert.ok(!st.log.some((e) => /rejected|failed|did not make|⚠/.test(e.text)), st.log.map((e) => e.text).find((x) => /rejected|failed|did not make|⚠/.test(x)));
       assert.ok(n === 1 || st.result.winners.length);
     }

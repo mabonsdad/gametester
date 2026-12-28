@@ -487,3 +487,5 @@ button.duel-power.on { border-color: #2f8f5b; background: rgba(46,139,87,.24); f
 .duel-why { font-size: 12px; opacity: .85; }
 .duel-vote { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
 .duel-vote p { width: 100%; text-align: center; }
+.duel-secret { border: 2px dashed rgba(127,127,127,.6); border-radius: 10px; padding: 0 8px 8px; }
+.duel-secret .duel-sit { border-top: 0; }
