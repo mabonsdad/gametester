@@ -1330,7 +1330,7 @@ const openLone = (project, st, zid, lone) => (hasWalls(project, st, st.zones[zid
 //   alone: the raider stays a lone card there afterwards, in no set (st.spent),
 //     so a Robber can take it - the Piper.
 //   makes: the set id the raider makes with what it takes (a made-only combo,
-//     kept in st.made), e.g. the Robber's Robbed. } }
+//     kept in st.made), e.g. the Robber's Robbery. } }
 const raidOf = (project, st, u) => setsCfg(project).raids?.[st.cards[u]?.defId] || null;
 // Cards that stay alone in the zone they are in (st.spent: [[card, zone]], a
 // Piper after his raid): in no set there, but lone cards others can take.
@@ -1597,7 +1597,7 @@ function overSetLimit(project, st, pid) {
 }
 
 // The zone's stacks that are still valid (all cards there, still a trick).
-// Sets a card's action made (st.made[zoneId], e.g. a Robber's Robbed set)
+// Sets a card's action made (st.made[zoneId], e.g. a Robber's Robbery set)
 // come first: they can be made-only combos, which no stack can be.
 function zoneStacks(project, st, zid) {
   const C = setsC(project, st, zid);

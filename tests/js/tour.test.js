@@ -121,8 +121,8 @@ test('a new card gets a page with its value and sets; left-out cards stay out of
   const piper = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'piper'), { title: 'x', intro: 'y' }));
   assert.match(piper, /The Piper: worth 0/);
   // With a power and a tip (progress.js): the story, then the power, then the tip; not every set.
-  const told = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'robber'), { title: 'x', intro: 'y', story: 'A fiend.', power: 'Robbed: takes a card.', tip: 'Rob the biggest Night.' }));
-  assert.match(told, /^x y A fiend\. Robber: Robbed: takes a card\. Tip: Rob the biggest Night\. It is in every game/);
+  const told = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'robber'), { title: 'x', intro: 'y', story: 'A fiend.', power: 'Robbery: takes a card.', tip: 'Rob the biggest Night.' }));
+  assert.match(told, /^x y A fiend\. Robber: Robbery: takes a card\. Tip: Rob the biggest Night\. It is in every game/);
   assert.doesNotMatch(told, /Vision/);
   const tanner = words(cardUnlockPage(ww(), ww().cards.find((c) => c.id === 'tanner'), { title: 'x', intro: 'y' }));
   assert.match(tanner, /Tanner: costs 4 if it ends the game in no set \(8 alone in your Day sets\)/);

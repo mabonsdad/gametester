@@ -192,7 +192,7 @@ function forEachFill(slots, c, must, cb) {
 }
 
 // made: also the combos that are only ever made by a card's action (a
-// Robbed set): they are never found among loose cards, only kept as made.
+// Robbery set): they are never found among loose cards, only kept as made.
 function prepare(C, defIds, made = false) {
   const types = [...new Set(defIds)].sort();
   const idx = new Map(types.map((t, i) => [t, i]));
@@ -297,7 +297,7 @@ export function assignCards(result, uids, defOf) {
 
 // The best combo made of exactly these cards (all of them), e.g. a stack a
 // player has put together. -> { id, label, defIds, points } or null
-// made: a set a card's action made (a Robbed set), which may be a made-only combo.
+// made: a set a card's action made (a Robbery set), which may be a made-only combo.
 export function matchGroup(C, defIds, made = false) {
   if (!defIds.length) return null;
   const { types, idx, counts, combos } = prepare(C, defIds, made);

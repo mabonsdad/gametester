@@ -126,13 +126,13 @@ test('translated card art: every copy exists, and art for cards still to be earn
   // The Trust Spirit's card names the Sheriff: before the Sheriff, the one that does not.
   assert.equal(withoutCards(p, ['sheriff']).automation.sets.powers.list.find((s) => s.id === 'trust').image, 'img/weirdwolves/spirits/trust-early.cy.webp');
   assert.equal(p.automation.sets.powers.list.find((s) => s.id === 'trust').image, 'img/weirdwolves/spirits/trust.cy.webp');
-  // The Shield Spirit's card names raiders: before the Piper, the one that does not.
-  assert.equal(withoutCards(p, ['piper', 'robber', 'sheriff']).automation.sets.powers.list.find((s) => s.id === 'guardian').image, 'img/weirdwolves/spirits/guardian-early.cy.webp');
   assert.equal(p.automation.sets.powers.list.find((s) => s.id === 'guardian').image, 'img/weirdwolves/spirits/guardian.cy.webp');
+  // The Robber and the Sheriff have their own art, in Welsh too.
+  for (const id of ['robber', 'sheriff']) assert.equal(p.cards.find((c) => c.id === id).image, `img/weirdwolves/${id}.cy.webp`);
   i18n.setLocale('en');
   const en = withoutCards(normalizeProject(werewolfProject()), ['wolfhound']);
   assert.equal(en.automation.sets.powers.list.find((s) => s.id === 'moon').image, 'img/weirdwolves/spirits/wolf-early.webp');
-  for (const im of ['defender-early', 'defender-sister', 'spirits/wolf-early', 'spirits/trust-early', 'spirits/guardian-early']) {
+  for (const im of ['defender-early', 'defender-sister', 'spirits/wolf-early', 'spirits/trust-early', 'robber', 'sheriff']) {
     assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.webp`)), im);
     assert.ok(existsSync(join(ROOT, `static/img/weirdwolves/${im}.cy.webp`)), `${im} (Welsh)`);
   }

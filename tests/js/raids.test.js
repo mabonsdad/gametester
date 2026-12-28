@@ -1,7 +1,7 @@
 // Raiders in Werewolves: Spirits: the Piper leads away a set of 4 or more
 // cards from another player's Day or Night (Charmed), the Robber takes a lone
-// card from their Night (Robbed); either way the victim may give up a
-// Defender instead. And the Sheriff's Loyalty.
+// card from their Night (Robbery); either way the victim may give up a
+// Defender instead. And the Sheriff's Influence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -68,7 +68,7 @@ test('the Piper stays alone in the Night he charmed his way into; a Robber can t
   apply(p, st, { type: 'move', card: u('robber'), to: 'p1.night', actor: 'p2' });
   const took = st.zones['p2.night'].cards.find((x) => x !== u('robber'));
   assert.ok(lone.includes(took));
-  assert.equal(zoneTricks(p, st, 'p2.night').tricks[0].label, 'Robbed');
+  assert.equal(zoneTricks(p, st, 'p2.night').tricks[0].label, 'Robbery');
 });
 
 test('the Robber only takes a card in no set from a Night', () => {
@@ -117,16 +117,16 @@ test('a Night with no set of 4 sends the Piper back to the hand, the action used
   assert.equal(st.log.at(-1).type, 'raid');
 });
 
-test('the Robber takes a lone Night card at random and makes Robbed in your Night', () => {
+test('the Robber takes a lone Night card at random and makes Robbery in your Night', () => {
   const { p, st, u } = table({ 'p1.hand': ['robber', 'villager'], 'p2.night': ['werewolf', 'villager', 'alpha-wolf'] });
   const raids = legalMoves(p, st, 'p1').options.filter((o) => o.kind === 'raid' && o.card === u('robber'));
   assert.deepEqual(raids.map((o) => o.to).sort(), ['p2.night'], 'only into a Night with cards (p3 has none)');
   apply(p, st, { type: 'move', card: u('robber'), to: 'p2.night', actor: 'p1' });
   assert.deepEqual(defs(st, 'p1.night'), ['alpha-wolf', 'robber'], 'the one lone card (the others are a Dinner)');
-  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Robbed', 10]]);
-  // Robbed is only made by robbing: a Robber played with a Villager makes nothing.
+  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Robbery', 10]]);
+  // Robbery is only made by robbing: a Robber played with a Villager makes nothing.
   apply(p, st, { type: 'move', card: u('villager'), to: 'p1.night', actor: 'p1' });
-  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => t.label), ['Robbed']);
+  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => t.label), ['Robbery']);
 });
 
 test('a person is asked: the raid waits for their answer, then goes on', () => {
@@ -169,23 +169,23 @@ test('a person who lets the raid happen loses the set; bots and look-ahead are n
   assert.deepEqual(defs(t3.st, 'p1.night'), ['defender', 'piper']);
 });
 
-test('a Defender given up to the Robber makes Robbed worth 8', () => {
+test('a Defender given up to the Robber makes Robbery worth 8', () => {
   const { p, st, u } = table({ 'p1.hand': ['robber', 'robber'], 'p2.night': ['cannibal'], 'p2.day': ['defender', 'villager'] });
   apply(p, st, { type: 'move', card: u('robber'), to: 'p2.night', actor: 'p1' });
   assert.deepEqual(defs(st, 'p1.night'), ['defender', 'robber'], 'a lone Cannibal (9) costs more than a Defender');
-  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Robbed', 8]]);
+  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Robbery', 8]]);
   assert.deepEqual(defs(st, 'p2.night'), ['cannibal']);
 });
 
-test('the Sheriff: Loyalty with 2 Villagers or 2 Werewolves, never one of each; +1 for the Trust Spirit', () => {
+test('the Sheriff: Influence with 2 Villagers or 2 Werewolves, never one of each; +1 for the Trust Spirit', () => {
   // (3 players: one of the 3 Sheriffs is left out.)
   const { p, st } = table({ 'p1.night': ['sheriff', 'werewolf', 'werewolf'], 'p2.night': ['sheriff', 'villager', 'werewolf'], 'p3.night': ['villager'] }, { spirits: { p1: 'trust', p2: 'none', p3: 'none' } });
-  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Loyalty', 7]], '2 + 4, +1 for the Trust Spirit');
-  assert.deepEqual(zoneTricks(p, st, 'p2.night').tricks.map((t) => t.label), ['Dinner'], 'a Villager and a Werewolf are no Loyalty');
+  assert.deepEqual(zoneTricks(p, st, 'p1.night').tricks.map((t) => [t.label, t.points]), [['Influence', 7]], '2 + 4, +1 for the Trust Spirit');
+  assert.deepEqual(zoneTricks(p, st, 'p2.night').tricks.map((t) => t.label), ['Dinner'], 'a Villager and a Werewolf are no Influence');
   const v = st.zones['p3.night'].cards.pop();
   Object.assign(st.cards[v], { zone: 'p2.night' });
   st.zones['p2.night'].cards.push(v);
-  assert.deepEqual(zoneTricks(p, st, 'p2.night').tricks.map((t) => [t.label, t.points]), [['Loyalty', 4]]);
+  assert.deepEqual(zoneTricks(p, st, 'p2.night').tricks.map((t) => [t.label, t.points]), [['Influence', 4]]);
 });
 
 test('bots play whole games with the Piper and the Robber, every move legal', () => {

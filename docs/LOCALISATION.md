@@ -84,7 +84,8 @@ Welsh (`cy`) is a complete first draft, still to be checked by a
 first-language speaker. Points to look at:
 
 * The card and spirit names follow the Welsh card art (Dewin, Ceidwad,
-  Gwarchod, Dirnad, Bleidd-ddyn, Pibydd, Swynedig, Ysbryd Datgelu, Ysbryd
+  Gwarchod, Dirnad, Bleidd-ddyn, Pibydd, Swyn, Lleidr, Lladrad, Siryf,
+  Dylanwad, Ysbryd Datgelu, Ysbryd
   Serch, Ysbryd y Darian), and the spirits' rules are the words on their
   cards. Every card and spirit has Welsh art (`*.cy.webp`); the thumbnails
   have no words, so they are shared.

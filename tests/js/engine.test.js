@@ -602,8 +602,8 @@ test('Weirdwolves: named sets, and "sets" (not "tricks") in what players read', 
   const labels = p.automation.sets.combos.map((c) => c.label);
   // (A second Dinner and Magic: with the Wolfhound standing in for the Villager;
   // an Executed set: 4 Villagers and the Tanner.)
-  // (Loyalty twice: with Villagers or Werewolves; Robbed only ever made by the Robber.)
-  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Defend', 'Dinner', 'Dinner', 'Executed', 'Execution', 'Feast', 'Lovers', 'Loyalty', 'Loyalty', 'Magic', 'Magic', 'Revenge', 'Robbed', 'Sisters', 'Vision', 'Wolfpack']);
+  // (Influence twice: with Villagers or Werewolves; Robbery only ever made by the Robber.)
+  assert.deepEqual(labels.slice().sort(), ['Bloodlust', 'Defend', 'Dinner', 'Dinner', 'Executed', 'Execution', 'Feast', 'Influence', 'Influence', 'Lovers', 'Magic', 'Magic', 'Revenge', 'Robbery', 'Sisters', 'Vision', 'Wolfpack']);
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Feast').id, 'banquet', 'the Cannibal\'s set (ids stay as they were)');
   assert.equal(p.automation.sets.combos.find((c) => c.label === 'Revenge').pattern, 'hunter + werewolf/wolfhound');
   const text = [describeAutomation(p).join(' '), Object.values(p.rules).join(' '), p.zones.map((z) => z.name).join(' '), p.cards.map((c) => c.rules).join(' ')].join(' ');

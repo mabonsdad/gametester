@@ -48,12 +48,12 @@ export const UNLOCKS = {
       tip: N_("Big sets are not completely safe any more. Keep a Defender in your hand to give up to the Piper, and send him after the biggest set you can see in another player's Day.") },
     { id: 'robber', wins: 22, extra: true, cards: ['robber'],
       story: N_('Working at night, the Robber is a fiend who can steal a hidden role from another villager.'),
-      power: N_("Robbed: play the Robber into another player's Night sets and he takes one of their lone cards, picked at random. The Robber and that card make a Robbed set in your Night sets, worth the Robber's 4 plus the card's value. They can give up a Defender instead, but then Robbed is worth 8. The Robber is only ever in a set by robbing, and the Shield Spirit's Night is safe from him."),
+      power: N_("Robbery: play the Robber into another player's Night sets and he takes one of their lone cards, picked at random. The Robber and that card make a Robbery set in your Night sets, worth the Robber's 4 plus the card's value. They can give up a Defender instead, but then Robbery is worth 8. The Robber is only ever in a set by robbing, and the Shield Spirit's Night is safe from him."),
       tip: N_('Rob the player with the most cards in their Night: they are the most likely to have lone cards waiting for a set. Lone cards in your own Night are no longer completely safe, so finish your sets there.') },
     { id: 'sheriff', wins: 24, extra: true, cards: ['sheriff'],
       story: N_('The Sheriff is a trusted role in the village. But is the Sheriff on the side of the villagers, or is the trust misplaced and the Sheriff on the side of the werewolves?'),
-      power: N_('Loyalty: the Sheriff with 2 Villagers (4) or with 2 Werewolves (6), never one of each.'),
-      tip: N_('Werewolves are worth more, so Loyalty with 2 Werewolves scores 12 in your Day. The Sheriff can also be one of Cupid\'s Lovers, and the Trust Spirit scores +1 for each Sheriff.') },
+      power: N_('Influence: the Sheriff with 2 Villagers (4) or with 2 Werewolves (6), never one of each.'),
+      tip: N_('Werewolves are worth more, so Influence with 2 Werewolves scores 12 in your Day. The Sheriff can also be one of Cupid\'s Lovers, and the Trust Spirit scores +1 for each Sheriff.') },
     // The last ones whenever every other spirit has won a game (however many wins that took).
     { id: 'spirits3', wins: 0, extra: true, winAsEach: ['moon', 'fortune', 'hunger', 'panic', 'courage', 'trust', 'power'], spirits: ['sun', 'guardian'] },
     // The Tanner arrives with the Sun and Shield spirits (no set number of wins).
@@ -71,7 +71,6 @@ export const UNLOCKS = {
     ],
     moon: [{ without: ['wolfhound'], image: 'img/weirdwolves/spirits/wolf-early.webp' }],
     trust: [{ without: ['sheriff'], image: 'img/weirdwolves/spirits/trust-early.webp' }],
-    guardian: [{ without: ['piper'], image: 'img/weirdwolves/spirits/guardian-early.webp' }],
   },
 };
 
