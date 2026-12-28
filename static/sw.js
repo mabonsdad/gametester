@@ -27,6 +27,8 @@ const SHELL = [
   'js/model.js',
   'js/roomapi.js',
   'js/sets.js',
+  'js/duel.js',
+  'js/widgets/duelpanel.js',
   'js/themes.js',
   'js/tour.js',
   'js/turns.js',

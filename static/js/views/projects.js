@@ -3,6 +3,7 @@ import * as api from '../api.js';
 import { blankProject, normalizeProject, sampleProject, switchbackProject, uid, werewolfProject, whistProject } from '../model.js';
 import { confirmDialog, download, field, fmtTime, h, modal, toast } from '../ui.js';
 import { blankPuzzleProject, normalizePuzzleProject } from '../puzzle/model.js';
+import { heroesProject } from '../heroes.js';
 import { greedProject } from '../puzzle/samples.js';
 
 const load = (data) => (data?.kind === 'puzzle' ? normalizePuzzleProject(data) : normalizeProject(data));
@@ -32,6 +33,7 @@ export async function renderProjects(root, ctx) {
           h('button', { class: 'btn', onclick: () => create(whistProject()) }, 'Sample: Whist (automated rules)'),
           h('button', { class: 'btn', onclick: () => create(switchbackProject()) }, 'Sample: Switchback (shedding)'),
           h('button', { class: 'btn', onclick: () => create(werewolfProject()) }, 'Sample: Werewolves: Spirits (set collection)'),
+          h('button', { class: 'btn', onclick: () => create(heroesProject()) }, 'Sample: Super, Probably (super heroes, argue and vote)'),
           h('button', { class: 'btn', onclick: () => create(greedProject()) }, 'Sample: Greed (speed puzzle)'),
           h('button', { class: 'btn primary', onclick: newProject }, '+ New project'))));
       return;
@@ -67,6 +69,7 @@ export async function renderProjects(root, ctx) {
       h('option', { value: 'whist' }, 'Classic Whist (trick-taking, legal moves and scoring automated)'),
       h('option', { value: 'switchback' }, 'Switchback (shedding: match colour or value, action cards, round scoring)'),
       h('option', { value: 'werewolf' }, 'Werewolves: Spirits (set collection: actions per turn, face-up market, best-combination scoring)'),
+      h('option', { value: 'heroes' }, 'Super, Probably (build a super hero, then argue about who copes better)'),
       h('option', { value: 'puzzle' }, 'Blank puzzle: a timed grid puzzle with levels'),
       h('option', { value: 'greed' }, 'Greed (speed puzzle: sweep up the peas, avoid the sprouts)'));
     modal('New project', h('div', { class: 'stack' },
@@ -76,7 +79,7 @@ export async function renderProjects(root, ctx) {
       { label: 'Cancel' },
       {
         label: 'Create', kind: 'primary', onClick: async () => {
-          const p = { sample: sampleProject, whist: whistProject, switchback: switchbackProject, werewolf: werewolfProject, puzzle: blankPuzzleProject, greed: greedProject }[template.value]?.() || blankProject();
+          const p = { sample: sampleProject, whist: whistProject, switchback: switchbackProject, werewolf: werewolfProject, heroes: heroesProject, puzzle: blankPuzzleProject, greed: greedProject }[template.value]?.() || blankProject();
           p.name = name.value.trim() || (template.value === 'blank' ? 'Untitled game' : p.name);
           if (desc.value.trim()) p.description = desc.value.trim();
           await create(p);

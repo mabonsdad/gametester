@@ -26,7 +26,7 @@ const CTX = '\u0004';
 // The files the player reads text from (the editor stays in English).
 export const SOURCES = ['static/js/player.js', 'static/js/tour.js', 'static/js/tips.js', 'static/js/progress.js', 'static/js/ui.js', 'static/js/engine.js',
   // The puzzle player and the game widgets it uses.
-  'static/js/puzzle/player.js', 'static/js/widgets/hud.js', 'static/js/widgets/countdown.js', 'static/js/widgets/tally.js', 'static/js/widgets/scoretable.js'];
+  'static/js/puzzle/player.js', 'static/js/widgets/duelpanel.js', 'static/js/widgets/hud.js', 'static/js/widgets/countdown.js', 'static/js/widgets/tally.js', 'static/js/widgets/scoretable.js'];
 
 // ---------------------------------------------------------------- reading the code
 // The arguments of a call starting just after its '(' -> [source text, ...],

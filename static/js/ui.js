@@ -1,5 +1,6 @@
 // Small DOM helpers and the shared card renderer.
 import { t } from './i18n.js';
+import { prosCons } from './duel.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -166,6 +167,18 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
       h('div', { class: 'cc-corner bottom' }, big));
   }
   const stats = Object.entries(def.stats || {});
+  const points = (def.tags || []).includes('pros-cons') && !def.image ? prosCons(def.rules) : [];
+  if (points.length) {
+    // Small cards show only the icons; big ones the reasons too (see .proscons in app.css).
+    const side = (mark, label) => h('div', { class: `pc-side ${mark === '+' ? 'pro' : 'con'}` },
+      h('b', { class: 'pc-mark' }, label),
+      points.filter((x) => x.mark === mark).map((x) => h('div', { class: 'pc-point' }, h('span', { class: 'pc-icon' }, x.icon), h('span', { class: 'pc-why' }, h('b', {}, x.name), ` ${x.why}`))));
+    return h('div', { class: `card face proscons ${extraClass}`, style, title: cardText(def) },
+      h('div', { class: 'card-title' }, def.icon ? `${def.icon} ` : '', def.name || 'Untitled'),
+      def.description ? h('div', { class: 'card-sub' }, def.description) : null,
+      side('+', '👍'), side('-', '👎'),
+      stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', h('span', { class: 'pc-stat' }, k)))) : null);
+  }
   return h('div', { class: `card face ${extraClass}`, style, title: cardText(def) },
     h('div', { class: 'card-title' }, def.name || 'Untitled'),
     def.image ? h('div', { class: 'card-art', style: { backgroundImage: cssUrl(def.image) } }) : def.icon ? h('div', { class: 'card-icon' }, def.icon) : null,
