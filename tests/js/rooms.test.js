@@ -7,6 +7,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeProject, werewolfProject } from '../../static/js/model.js';
+import { legalMoves } from '../../static/js/engine.js';
 import { FileStore, getJSON, putJSON } from '../../backend/rooms/store.mjs';
 import * as rooms from '../../backend/rooms/rooms.mjs';
 import { handle } from '../../backend/rooms/http.mjs';
@@ -30,7 +31,8 @@ const seats = (...types) => types.map((type) => ({ type, spirit: 'none' }));
 function pickMove(v) {
   const lm = v.legal;
   if (!lm?.options) return { type: 'endTurn' };
-  const o = lm.options.find((x) => x.kind === (lm.discarding ? 'discard' : 'play'))
+  const o = lm.options.find((x) => x.kind === 'ward') // asked whether to give up a Defender
+    || lm.options.find((x) => x.kind === (lm.discarding ? 'discard' : 'play'))
     || lm.options.find((x) => x.kind === 'take')
     || (lm.discarding ? lm.options[0] : null);
   return o ? o.action : { type: 'endTurn' };
@@ -209,7 +211,9 @@ test('rooms: a person whose sets are raided is asked whether to give up a Defend
   await putJSON(store, key, room);
 
   let vr = await rooms.act(ctx, made.code, { secret: made.secret, action: { type: 'move', card: pipers[0], to: 'p2.day' } });
-  assert.match(vr.legal.summary, /Waiting for Ana to decide whether to give up a Defender/);
+  assert.equal(vr.legal, null, 'Robin has no moves while Ana decides');
+  const { game } = await rooms.view(ctx, made.code, { secret: made.secret, withGame: true });
+  assert.match(legalMoves(game, vr.state, 'p1').summary, /Waiting for Ana to decide whether to give up a Defender/);
   assert.equal(vr.state.hand.ward.wards[0].startsWith('x'), true, 'Robin cannot see which card is Ana\'s Defender');
   await assert.rejects(rooms.act(ctx, made.code, { secret: made.secret, action: { type: 'endTurn' } }), /Waiting for Ana/);
   let va = await rooms.view(ctx, made.code, { secret: ana.secret });

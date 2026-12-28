@@ -1833,3 +1833,28 @@ test('set collection: hand-arranged sets stay when a regroup scores less', () =>
   assert.deepEqual(t.tricks.map((x) => x.label), ['Dinner', 'Dinner', 'Dinner', 'Dinner']);
   assert.ok(t.tricks.every((x) => x.pinned));
 });
+
+test('sets: answers kept between calls are the same as working each zone out afresh; a huge zone is quick', () => {
+  const p = normalizeProject(werewolfProject());
+  const st = createGame(p, { players: players4, seed: 3 });
+  const kinds = ['villager', 'villager', 'villager', 'werewolf', 'werewolf', 'seer', 'witch', 'vampire', 'alpha-wolf', 'cupid', 'defender', 'sister', 'sister', 'hunter', 'cannibal', 'wolfhound', 'robber', 'sheriff'];
+  let s = 11;
+  const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const kept = setsCompiled(p, st, 'p1.day');
+  for (let round = 0; round < 40; round++) {
+    const cards = Array.from({ length: 4 + Math.floor(rnd() * 14) }, () => kinds[Math.floor(rnd() * kinds.length)]);
+    for (const mode of ['points', 'cover']) {
+      const a = bestTricks(kept, cards, mode);
+      const b = bestTricks({ ...kept, cache: new Map(), sub: { points: new Map(), cover: new Map() } }, cards, mode);
+      assert.equal(a.total, b.total, `${mode}: ${cards.join(' ')}`);
+      assert.equal(a.loose.length, b.loose.length, `${mode}: ${cards.join(' ')}`);
+    }
+  }
+  // 60 cards (simple test players can pile everything into one zone): worked through in chunks, quickly.
+  const big = Array.from({ length: 60 }, (_, i) => kinds[i % kinds.length]);
+  const t0 = Date.now();
+  const r = bestTricks({ ...kept, cache: new Map(), sub: { points: new Map(), cover: new Map() } }, big);
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  assert.equal(r.tricks.reduce((n, t) => n + t.defIds.length, 0) + r.loose.length, 60, 'every card is in a set or loose');
+  assert.ok(r.total > 100, `scores ${r.total}`);
+});

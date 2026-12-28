@@ -169,7 +169,8 @@ function viewFor(room, i, { withGame = false, now = Date.now() } = {}) {
     const game = room.game;
     out.state = seatView(game, room.state, pid);
     const ward = room.state.hand?.ward;
-    const mine = room.state.status === 'playing' && (ward ? ward.victim === pid || activePlayer(room.state).id === pid : activePlayer(room.state).id === pid);
+    // While a raid waits for its victim's answer, only the victim has moves.
+    const mine = room.state.status === 'playing' && (ward ? ward.victim === pid : activePlayer(room.state).id === pid);
     out.legal = mine ? legalMoves(game, room.state, pid) : null;
     if (ward && room.wardSince) out.wardEnds = room.wardSince + WARD_MS;
     if (withGame) out.game = game;
