@@ -649,7 +649,7 @@ export async function renderPlay(root, ctx, args) {
       const trick = st.pending.type === 'trick';
       return h('div', { class: 'turn-panel paused' },
         h('div', { class: 'turn-line' }, h('strong', {}, 'Paused'),
-          h('span', { class: 'muted small' }, isDuel(project) ? 'The results are on the table. A level battle is settled there.' : trick ? 'The trick stays on the table until you continue.' : `Scores for the last ${isShedding(project) ? 'round' : 'hand'} are shown on the table.`)),
+          h('span', { class: 'muted small' }, isDuel(project) ? 'The result is on the table. A tie is settled there.' : trick ? 'The trick stays on the table until you continue.' : `Scores for the last ${isShedding(project) ? 'round' : 'hand'} are shown on the table.`)),
         h('div', { class: 'row gap wrap' },
           h('button', { class: 'btn primary', onclick: continuePlay, title: 'Enter' }, isDuel(project) ? 'Next ▶' : trick ? 'Next trick ▶' : `Deal next ${isShedding(project) ? 'round' : 'hand'} ▶`),
           h('button', { class: 'btn', onclick: undo, title: 'Ctrl+Z' }, 'Undo')));

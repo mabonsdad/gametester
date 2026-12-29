@@ -47,5 +47,5 @@ put data under the public site bucket: it is world-readable.
 * Weirdwolves spirit balance (bot games, win rate per spirit):
   `node tools/spirit_balance.mjs 100 1 --json a.json` (run a few copies with
   different seeds in parallel, then `--merge a.json b.json ...`)
-* Super hero game (`static/js/heroes.js`, docs/HEROES.md): level battles and win
-  rate per power with `node tools/hero_balance.mjs`; `--table` reprints the power list in the docs.
+* Super hero game (`static/js/heroes.js`, docs/HEROES.md): ties and points
+  per power with `node tools/hero_balance.mjs`; `--table` reprints the power list in the docs.

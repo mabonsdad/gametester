@@ -6,9 +6,10 @@
 
 import * as api from './api.js';
 import {
-  activePlayer, announcementRules, announcementsDue, apply, automation, cardDef, cardEffects, clone, describeAutomation, duelBotOrder, duelCfg, duelRival, duelSituations, isDuel, isSets, isShedding, isTricks,
+  activePlayer, announcementRules, announcementsDue, apply, automation, cardDef, cardEffects, clone, describeAutomation, duelBotOrder, duelCfg, duelCharacter, duelSituations, duelTeam, isCharacter, isDuel, isSets, isShedding, isTricks,
   isVisibleTo, legalMoves, player, playerPower, resolveZone, setsBotTurn, setsBreakdown, setsCfg, shedTop, teamOf,
 } from './engine.js';
+import { SCALES } from './duel.js';
 import { zoneDef } from './model.js';
 
 export const CONTROLLERS = {
@@ -55,7 +56,7 @@ export function buildSystemPrompt(project) {
   const S = sets ? setsCfg(project) : null;
   const duel = isDuel(project);
   const harness = duel
-    ? 'The harness runs the mechanics listed under "Automated by the harness": it turns up the situations, reveals and judges the powers, keeps the score and passes the turn. You only choose your powers and their order.'
+    ? 'The harness runs the mechanics listed under "Automated by the harness": it turns up the situations, reveals and judges the powers, keeps the score and passes the turn. You only choose your hero, and the order of their powers.'
     : sets
     ? 'The harness runs the mechanics listed under "Automated by the harness": it checks that each action is legal, works out the best arrangement of every zone into sets, keeps the score, passes the turn after your actions and ends the game. You only choose your actions.'
     : shedding
@@ -68,9 +69,9 @@ export function buildSystemPrompt(project) {
   const respond = duel
     ? `Reply with ONE JSON object and nothing else:
 {
-  "reasoning": "1-3 sentences: your plan, and what you expect your rival to do",
+  "reasoning": "1-3 sentences: your plan, and what you expect the others to do",
   "actions": [ what the state below asks for:
-     {"type":"build","cards":["<id>","<id>","<id>"]}   building: the 3 powers in your hand that become your hero
+     {"type":"build","character":"<id>","cards":["<id>","<id>","<id>"],"name":"<a funny hero name>"}   building: one character and 3 powers from your hand
      {"type":"swap","give":"<id in your hero>","take":"<id in your hand>"}   optional, once per game, before you plan
      {"type":"plan","order":["<id>","<id>","<id>"]}    planning: your hero's powers, in the order of the situations
   ],
@@ -202,14 +203,20 @@ export function buildUserPrompt(project, st, pid) {
   let trickInfo = '';
   if (isDuel(project) && st.duel) {
     const list = (zid) => (st.zones[zid]?.cards || []).map(nm).join(', ') || 'none';
-    if (st.duel.stage === 'build') trickInfo = `\nBuild your hero: choose 3 of these powers: ${list(`${pid}.hand`)}.\n`;
-    else {
-      const rival = duelRival(project, st, pid);
-      const D = duelCfg(project);
+    const D = duelCfg(project);
+    const nums = (u) => SCALES.map((x) => { const v = Number(cardDef(project, st, u).stats?.[x.stat]) || 0; return v ? `${(v > 0 ? x.high : x.low).name} ${Math.abs(v)}` : `${x.name} 0`; }).join(', ');
+    const powers = (uids) => uids.map((u) => `${nm(u)} [${nums(u)}]`).join('; ');
+    if (st.duel.stage === 'build') {
+      const hand = st.zones[`${pid}.${D.handZone}`].cards;
+      const chars = hand.filter((u) => isCharacter(cardDef(project, st, u)));
+      trickInfo = `\nBuild your hero. Choose 1 of these characters: ${chars.map((u) => `${nm(u)} [${cardDef(project, st, u).rules}]`).join('; ')}. Choose ${D.size} of these powers: ${powers(hand.filter((u) => !chars.includes(u)))}.\n`;
+    } else {
       trickInfo = `
-Battle ${st.duel.battle}. The situations, in order: ${duelSituations(project, st).map((u) => `${nm(u)} [${cardDef(project, st, u).rules.replace(/\n/g, ', ')}]`).join('; ')}.
-Your hero: ${list(`${pid}.${D.teamZone}`)}. In your hand: ${list(`${pid}.${D.handZone}`)}${st.duel.swapped[pid] ? ' (you have used your swap)' : ' (you may swap one in, once per game)'}.
-Your rival is ${rival ? `${player(st, rival).name}, whose hero has ${list(`${rival}.${D.teamZone}`)}` : `${D.rivalName}, with ${list(D.rivalZone)}`}. They choose their order in secret too.
+Battle ${st.duel.battle} of ${D.battles}. The situations, in order: ${duelSituations(project, st).map((u) => `${nm(u)} [${cardDef(project, st, u).rules}]`).join('; ')}.
+Every hero (the cards also list the situations each power is good and bad at):
+${st.players.map((p) => `- ${p.id === pid ? 'You' : p.name}: ${nm(duelCharacter(project, st, p.id))}; ${powers(duelTeam(project, st, p.id))}`).join('\n')}
+In your hand: ${list(`${pid}.${D.handZone}`)}${st.duel.swapped[pid] ? ' (you have used your swap)' : ' (you may swap one in, once per game)'}.
+The others choose their order in secret too.
 `;
     }
   }
@@ -404,12 +411,12 @@ export function randomBot(project, st, pid, style = botStyle(player(st, pid)?.co
   const say = (card) => announcementsDue(project, st, pid, card).filter(() => Math.random() < 0.6);
   if (isDuel(project)) {
     const D = duelCfg(project);
-    const hand = st.zones[`${pid}.${D.handZone}`].cards;
-    const rival = st.duel.stage === 'plan' ? duelRival(project, st, pid) : null;
+    const mix = st.zones[`${pid}.${D.handZone}`].cards.slice().sort(() => Math.random() - 0.5);
+    const person = (u) => isCharacter(cardDef(project, st, u));
     const actions = st.duel.stage === 'build'
-      ? [{ type: 'build', cards: [...hand].sort(() => Math.random() - 0.5).slice(0, D.size) }]
-      : [{ type: 'plan', order: duelBotOrder(project, st, st.zones[`${pid}.${D.teamZone}`].cards, st.zones[rival ? `${rival}.${D.teamZone}` : D.rivalZone].cards) }];
-    return { reasoning: 'Quick bot: an order that does well against most of the rival\'s.', actions, winConfidence: null, experience: '', designerNotes: '' };
+      ? [{ type: 'build', character: mix.find(person), cards: mix.filter((u) => !person(u)).slice(0, D.size) }]
+      : [{ type: 'plan', order: duelBotOrder(project, st, pid) }];
+    return { reasoning: 'Quick bot: an order that does well against what the others may send.', actions, winConfidence: null, experience: '', designerNotes: '' };
   }
   if (lm && isSets(project)) {
     return { reasoning: style === 'spoiler' ? 'Spoiler bot: quick bot with spoiling tactics.' : style === 'bold' ? 'Bold bot: spoiler bot that takes more risks in the Day.' : 'Quick bot: simple set-collection strategy.', actions: setsBotTurn(project, st, pid, style), winConfidence: null, experience: '', designerNotes: '' };

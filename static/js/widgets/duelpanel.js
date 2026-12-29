@@ -1,30 +1,42 @@
 // The middle of the table in a duel game (automation style 'duel'): choose a
-// hero, match powers to situations in secret, then see each round judged and
-// settle a level battle by a vote or a secret situation. Used by the Playtest table and the player view.
-import { cardFace, h } from '../ui.js';
+// hero, match powers to situations in secret, then see each situation revealed
+// and settle a tie by a vote or a secret situation. Used by the Playtest table
+// and the player view.
+//
+// The cards show each power's place on the scales and the situations it is good
+// and bad at. Spotting which of those are on the table is up to the player: the
+// sums are only shown when the powers are revealed.
+import { cardFace, h, scaleBars } from '../ui.js';
 import { t } from '../i18n.js';
-import { combine, pointsFor, schedule } from '../duel.js';
-import { activePlayer, cardDef, duelCfg, duelPairs, duelRival, duelSituations, duelVoters, player } from '../engine.js';
+import { HERO_NAMES, needOf, prosCons } from '../duel.js';
+import { activePlayer, cardDef, duelCfg, duelCharacter, duelReady, duelSituations, duelTeam, duelVoters, isCharacter, player } from '../engine.js';
 
-// What the player has ticked so far: kept while the page redraws, never saved
+// What the player has chosen so far: kept while the page redraws, never saved
 // or shown to anyone else, and forgotten when the turn passes.
-let picks = { key: '', list: [] };
+let picks = { key: '' };
+
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 // me: the player choosing at this screen (null while someone else is).
-// act(action), next(): do it / go on after the results.
+// act(action), next(): do it / go on after a result.
 export function duelPanel(project, st, { me, act, next }) {
   const D = duelCfg(project);
-  const def = (u) => cardDef(project, st, u);
-  const cards = (zone) => st.zones[zone]?.cards || [];
-  const who = (pid) => (pid && pid !== 'rival' ? player(st, pid).name : D.rivalName);
-  const key = `${st.seed}:${st.turn.number}:${me}`;
-  if (picks.key !== key) picks = { key, list: Array(D.size).fill(null) };
   const root = h('section', { class: 'duel' });
-  const draw = () => root.replaceChildren(...[].concat(st.pending ? results() : !me ? waiting() : st.duel.stage === 'build' ? build() : plan()).filter(Boolean));
+  if (!duelReady(project) || !st.duel?.names) {
+    root.append(h('p', {}, t('This game was made with older rules. Create a new copy of it to play with the new ones.')));
+    return root;
+  }
+  const def = (u) => cardDef(project, st, u);
+  const who = (pid) => player(st, pid).name;
+  const hero = (pid) => st.duel.names[pid];
+  const key = `${st.seed}:${st.turn.number}:${me}`;
+  if (picks.key !== key) picks = { key, list: Array(D.size).fill(null), character: null, name: HERO_NAMES[Math.floor(Math.random() * HERO_NAMES.length)] };
+  const draw = () => root.replaceChildren(...[].concat(st.pending ? result() : !me ? waiting() : st.duel.stage === 'build' ? build() : plan()).filter(Boolean));
   const title = (text, sub) => h('header', { class: 'duel-head' }, h('h2', {}, text), sub ? h('p', {}, sub) : null);
-  const battleName = () => t('Battle {n} of {of}', { n: st.duel.battle, of: schedule(st.players.length).length });
+  const battleName = () => t('Battle {n} of {of}', { n: st.duel.battle, of: D.battles });
 
   function build() {
+    const hand = st.zones[`${me}.${D.handZone}`].cards;
     const chosen = picks.list.filter(Boolean);
     const toggle = (u) => {
       const at = picks.list.indexOf(u);
@@ -33,34 +45,60 @@ export function duelPanel(project, st, { me, act, next }) {
       else if (free >= 0) picks.list[free] = u;
       draw();
     };
+    const pick = (u, on, onclick) => h('button', { class: `duel-pick ${on ? 'on' : ''}`, 'aria-pressed': String(on), onclick }, cardFace(def(u), { size: isCharacter(def(u)) ? 150 : 215 }));
     return [
-      title(t('{who}: build your hero', { who: who(me) }), t('Choose {n} powers. You keep the others in your hand, and may swap one in later.', { n: D.size })),
-      h('div', { class: 'duel-cards' }, cards(`${me}.${D.handZone}`).map((u) => h('button', { class: `duel-pick ${chosen.includes(u) ? 'on' : ''}`, 'aria-pressed': String(chosen.includes(u)), onclick: () => toggle(u) }, cardFace(def(u), { size: 215 })))),
-      h('button', { class: 'btn primary', disabled: chosen.length < D.size, onclick: () => act({ type: 'build', cards: chosen }) }, t('This is my hero')),
+      title(t('{who}: build your hero', { who: who(me) })),
+      h('h3', {}, t('1. Who are you? Choose one.')),
+      h('div', { class: 'duel-cards' }, hand.filter((u) => isCharacter(def(u))).map((u) => pick(u, picks.character === u, () => { picks.character = u; draw(); }))),
+      h('h3', {}, t('2. Choose {n} powers. You keep the others, and may swap one in later.', { n: D.size })),
+      h('div', { class: 'duel-cards' }, hand.filter((u) => !isCharacter(def(u))).map((u) => pick(u, chosen.includes(u), () => toggle(u)))),
+      h('h3', {}, t('3. Name your hero.')),
+      h('div', { class: 'duel-name-row' },
+        h('input', { type: 'text', maxlength: 30, value: picks.name, 'aria-label': t('Hero name'), oninput: (e) => { picks.name = e.target.value; } }),
+        h('button', { class: 'btn small', title: t('Another name'), 'aria-label': t('Another name'), onclick: () => { picks.name = HERO_NAMES[(HERO_NAMES.indexOf(picks.name) + 1) % HERO_NAMES.length]; draw(); } }, '🎲')),
+      h('button', { class: 'btn primary', disabled: chosen.length < D.size || !picks.character, onclick: () => act({ type: 'build', character: picks.character, cards: chosen, name: picks.name }) }, t('This is my hero')),
     ];
   }
+
+  function situationHead(u) {
+    const need = needOf(def(u));
+    return h('div', { class: 'duel-sit', title: def(u).description || '' },
+      h('b', {}, def(u).name), h('span', { class: 'duel-sit-icon' }, def(u).icon || ''),
+      h('span', { class: 'duel-need' }, t('Needs {what}', { what: `${need.name} ${need.icon}` })));
+  }
+
+  // A power as one line: its scales, then the situations it is good and bad at.
+  function strip(u) {
+    const points = prosCons(def(u).rules);
+    const icons = (mark, label) => h('span', { class: `duel-icons ${mark === '+' ? 'pro' : 'con'}` }, label, points.filter((p) => p.mark === mark).map((p) => h('span', { title: `${p.name}: ${p.why}` }, p.icon)));
+    return h('div', { class: 'duel-strip' },
+      h('b', { class: 'duel-power-name' }, `${def(u).icon || ''} ${def(u).name}`),
+      scaleBars(def(u).stats),
+      h('span', { class: 'duel-lists' }, icons('+', '👍'), icons('-', '👎')));
+  }
+
+  function heroHead(pid) {
+    const c = def(duelCharacter(project, st, pid));
+    const need = needOf(c);
+    return h('div', { class: 'duel-hero-head' }, h('b', {}, who(pid)), h('span', {}, hero(pid)),
+      h('span', { class: 'duel-character', title: c.description || '' }, `${c.icon || ''} ${c.name}: +1 ${need ? `${need.name} ${need.icon}` : ''}`));
+  }
+
+  const rivals = () => h('div', { class: 'duel-rivals' }, st.players.filter((p) => p.id !== me && st.duel.names[p.id])
+    .map((p) => h('section', { class: 'duel-hero' }, heroHead(p.id), duelTeam(project, st, p.id).map(strip))));
 
   function waiting() {
+    const name = activePlayer(st).name;
     return [
-      title(st.duel.stage === 'build' ? t('{who} is building a hero', { who: activePlayer(st).name }) : t('{who} is deciding in secret', { who: activePlayer(st).name }), st.duel.battle ? battleName() : ''),
-      h('div', { class: 'duel-cards' }, duelSituations(project, st).map((u) => cardFace(def(u), { size: 150 }))),
+      title(st.duel.stage === 'build' ? t('{who} is building a hero', { who: name }) : t('{who} is deciding in secret', { who: name }), st.duel.battle ? battleName() : ''),
+      h('div', { class: 'duel-sits' }, duelSituations(project, st).map(situationHead)),
+      rivals(),
     ];
-  }
-
-  // One power as a row in a situation's column: does the situation help it, and its numbers.
-  function powerRow(u, sit, { on, onclick } = {}) {
-    const d = def(u);
-    const points = pointsFor(d, sit);
-    return h(onclick ? 'button' : 'div', { class: `duel-power ${on ? 'on' : ''}`, onclick, ...(onclick ? { 'aria-pressed': String(!!on) } : {}), title: points.map((p) => p.why).join(' ') },
-      h('span', { class: 'duel-name' }, `${d.icon || ''} ${d.name}`),
-      h('span', { class: 'duel-facts' }, points.map((p) => (p.mark === '+' ? '👍' : '👎')).join(''), ' ',
-        Object.entries(d.stats || {}).map(([k, v]) => h('span', { title: k }, `${k[0].toUpperCase()}${v} `))));
   }
 
   function plan() {
-    const mine = cards(`${me}.${D.teamZone}`);
-    const rival = duelRival(project, st, me);
-    const theirs = cards(rival ? `${rival}.${D.teamZone}` : D.rivalZone);
+    const mine = duelTeam(project, st, me);
+    const spare = st.zones[`${me}.${D.handZone}`].cards;
     picks.list = picks.list.map((u) => (mine.includes(u) ? u : null)); // (after a swap)
     const choose = (i, u) => {
       picks.list = picks.list.map((x, k) => (k === i ? (x === u ? null : u) : x === u ? null : x));
@@ -69,59 +107,67 @@ export function duelPanel(project, st, { me, act, next }) {
       if (left.length === 1 && picks.list[i]) picks.list = picks.list.map((x) => x || left[0]);
       draw();
     };
+    const sits = duelSituations(project, st);
     const give = h('select', {}, mine.map((u) => h('option', { value: u }, def(u).name)));
-    const take = h('select', {}, cards(`${me}.${D.handZone}`).map((u) => h('option', { value: u }, def(u).name)));
+    const take = h('select', {}, spare.map((u) => h('option', { value: u }, def(u).name)));
     return [
-      title(t('{who}: which power, when?', { who: who(me) }), `${battleName()} · ${t('against {who}', { who: who(rival) })}`),
-      h('p', { class: 'duel-note' }, t('Send one power to each situation. Best of {n}. Your rival cannot see your choice.', { n: D.size })),
-      h('p', { class: 'duel-note' }, Object.keys(def(mine[0]).stats || {}).map((k) => `${k[0].toUpperCase()} = ${k}`).join(' · ')),
-      h('div', { class: 'duel-cols' }, duelSituations(project, st).map((s, i) => h('div', { class: 'duel-col' },
-        cardFace(def(s), { size: 170 }),
-        h('b', {}, t('Your powers')),
-        mine.map((u) => powerRow(u, def(s), { on: picks.list[i] === u, onclick: () => choose(i, u) })),
-        h('b', {}, t('{who} could send', { who: who(rival) })),
-        theirs.map((u) => powerRow(u, def(s)))))),
+      title(t('{who}: which power, when?', { who: who(me) }), battleName()),
+      h('p', { class: 'duel-note' }, t('Send one power to each situation. Nobody can see your choice. Best gets {best}, last gets {last}.', { best: signed(D.best), last: signed(D.last) })),
+      h('section', { class: 'duel-hero mine' },
+        h('div', { class: 'duel-grid' },
+          heroHead(me), sits.map(situationHead),
+          mine.map((u) => [strip(u), sits.map((s, i) => h('button', {
+            class: `duel-send ${picks.list[i] === u ? 'on' : ''}`, 'aria-pressed': String(picks.list[i] === u), 'aria-label': t('Send {power} to {situation}', { power: def(u).name, situation: def(s).name }), onclick: () => choose(i, u),
+          }, picks.list[i] === u ? `✓ ${def(s).icon || ''}` : t('Send')))]))),
       h('button', { class: 'btn primary', disabled: picks.list.some((x) => !x), onclick: () => act({ type: 'plan', order: [...picks.list] }) }, t('Lock it in')),
-      st.duel.swapped[me] || !cards(`${me}.${D.handZone}`).length ? null : h('details', { class: 'duel-swap' },
+      h('details', { class: 'duel-help' }, h('summary', {}, t('How does a power score?')),
+        h('p', {}, t('Look at the scale the situation needs. Score the number if the power is at that end, or lose it if it is at the other end.')),
+        h('p', {}, t('Is the picture of the situation next to 👍? Add 2. Next to 👎? Take away 2. Does it suit your character? Add 1.'))),
+      st.duel.swapped[me] || !spare.length ? null : h('details', { class: 'duel-help' },
         h('summary', {}, t('Swap a power (once per game)')),
-        h('div', {}, h('label', {}, `${t('Out')} `, give), h('label', {}, `${t('In')} `, take),
+        h('div', { class: 'duel-spare' }, spare.map(strip)),
+        h('div', { class: 'duel-swap' }, h('label', {}, `${t('Out')} `, give), h('label', {}, `${t('In')} `, take),
           h('button', { class: 'btn small', onclick: () => act({ type: 'swap', give: give.value, take: take.value }) }, t('Swap')))),
+      h('h3', {}, t('The others')),
+      rivals(),
     ];
   }
 
-  function results() {
-    const last = st.duel.battle >= schedule(st.players.length).length;
-    const open = st.duel.results.some((r) => !r.winner);
-    const canVote = st.duel.results.some((r) => !r.winner && duelVoters(st, r).length);
-    const side = (name, score, why, won) => h('div', { class: `duel-side ${won ? 'won' : ''}` },
-      h('div', {}, h('b', {}, name), ' ', h('span', { class: 'duel-score' }, String(score))),
-      why.map((x) => h('div', { class: 'duel-why' }, x)));
-    const totals = (pid) => Object.entries(combine(cards(pid ? `${pid}.${D.teamZone}` : D.rivalZone).map(def)).stats).map(([k, v]) => `${v} ${k}`).join(' · ');
-    const cardLine = (u) => `${def(u).icon || ''} ${def(u).name}`;
+  const partText = (p) => (p.kind === 'fit' ? `${p.name} ${signed(p.value)}` : p.kind === 'character' ? `${p.name} ${signed(p.value)}` : `${p.kind === 'help' ? '👍' : '👎'} ${signed(p.value)}`);
+  const entry = (e, { cls = '', tag = '' } = {}) => h('div', { class: `duel-entry ${cls}` },
+    h('span', {}, who(e.pid)),
+    h('b', {}, e.card ? `${def(e.card).icon || ''} ${def(e.card).name}` : hero(e.pid)),
+    h('div', { class: 'duel-total' }, signed(e.total)),
+    h('div', {}, e.parts.map(partText).join(' · ')),
+    e.card ? e.parts.filter((p) => p.why).map((p) => h('i', {}, p.why)) : null,
+    tag ? h('b', { class: 'duel-tag' }, tag) : null);
+  const byScore = (entries) => [...entries].sort((a, b) => b.total - a.total);
+
+  function result() {
+    const r = st.duel.results.at(-1);
+    const n = st.duel.results.length;
+    const voters = duelVoters(st, r).length;
+    const names = (ids) => ids.map(who).join(' + ');
+    const won = (pid) => r.winner === pid || (r.winner === 'share' && r.tied.includes(pid));
+    const last = n >= D.size && st.duel.battle >= D.battles;
+    const ranked = [...st.players].sort((a, b) => b.counters[D.counter] - a.counters[D.counter]);
     return [
-      title(battleName()),
-      ...st.duel.results.map((r, k) => {
-        const vote = (winner) => act({ type: 'vote', battle: k, winner });
-        const voters = duelVoters(st, r).length;
-        return h('article', { class: 'duel-result' },
-          h('h3', {}, !r.winner ? t('{a} and {b} are level!', { a: who(r.a), b: who(r.b) })
-            : r.winner === 'both' ? t('{a} and {b} share it', { a: who(r.a), b: who(r.b) })
-              : r.showdown ? t('{who} wins the secret situation', { who: who(r.winner) })
-                : r.level ? t('{who} wins the vote', { who: who(r.winner) })
-                : t('{who} wins {x}-{y}', { who: who(r.winner), x: Math.max(r.wonA, r.wonB), y: Math.min(r.wonA, r.wonB) })),
-          h('div', { class: 'duel-names' }, h('b', {}, who(r.a)), h('b', {}, who(r.b))),
-          r.rounds.map((x) => h('div', { class: 'duel-round' },
-            h('div', { class: 'duel-sit' }, `${def(x.sit).icon || ''} ${def(x.sit).name}`, x.winner ? null : ` · ${t('draw')}`),
-            side(cardLine(x.cardA), x.a, x.why.a, x.winner === 'a'), side(cardLine(x.cardB), x.b, x.why.b, x.winner === 'b'))),
-          (r.showdown || []).map((x) => h('div', { class: 'duel-round duel-secret' },
-            h('div', { class: 'duel-sit' }, `${t('Secret situation')}: ${cardLine(x.sit)}`, x.winner ? null : ` · ${t('draw')}`),
-            side(t('All powers together'), x.a, [totals(r.a), ...x.why.a], x.winner === 'a'), side(t('All powers together'), x.b, [totals(r.b), ...x.why.b], x.winner === 'b'))),
-          r.winner ? null : h('div', { class: 'duel-vote' },
-            h('p', {}, voters ? t('You each have 30 seconds to say why your hero did better. Then the others vote.')
-              : t('There is nobody to vote, so a secret situation decides. Each hero uses all their powers together.')),
-            voters ? [[r.a, who(r.a)], [r.b, who(r.b)], ['both', t('Share it')]].map(([id, label]) => h('button', { class: 'btn', onclick: () => vote(id) }, label)) : null));
-      }),
-      h('button', { class: `btn ${canVote ? '' : 'primary'}`, onclick: next }, `${canVote ? t('No decision? Turn over a secret situation') : open ? t('Turn over the secret situation') : last ? t('See who won') : t('Next battle')} ▶`),
+      title(!r.winner ? t('{who} tie for best!', { who: names(r.tied) }) : r.winner === 'share' ? t('{who} share it', { who: names(r.tied) })
+        : r.showdown ? t('{who} wins the secret situation', { who: who(r.winner) }) : r.tied.length > 1 ? t('{who} wins the vote', { who: who(r.winner) }) : t('{who} did best', { who: who(r.winner) }),
+      `${battleName()} · ${t('Situation {n} of {of}', { n, of: D.size })}`),
+      situationHead(r.sit),
+      h('p', { class: 'duel-note' }, def(r.sit).description),
+      h('div', { class: 'duel-entries' }, byScore(r.entries).map((e) => entry(e, won(e.pid) ? { cls: 'best', tag: `🏆 ${t('Best')} ${signed(D.best)}` }
+        : !r.winner && r.tied.includes(e.pid) ? { cls: 'tied', tag: t('Tied') } : r.last.includes(e.pid) ? { cls: 'last', tag: `🤦 ${t('Last')} ${signed(D.last)}` } : { tag: t('Safe') }))),
+      ...(r.showdown || []).map((s) => h('div', { class: 'duel-secret' }, h('h3', {}, t('Secret situation')), situationHead(s.sit), h('p', { class: 'duel-note' }, t('All powers together')),
+        h('div', { class: 'duel-entries' }, byScore(s.entries).map((e) => entry(e, { cls: s.best.includes(e.pid) ? 'best' : '' }))))),
+      r.winner ? null : h('div', { class: 'duel-vote' },
+        h('p', {}, voters ? t('Those who tied each have 30 seconds to say why their hero did better. Then the others vote.')
+          : t('There is nobody to vote, so a secret situation decides. Each hero uses all their powers together.')),
+        voters ? [...r.tied.map((id) => [id, who(id)]), ['share', t('Share it')]].map(([id, label]) => h('button', { class: 'btn', onclick: () => act({ type: 'vote', winner: id }) }, label)) : null),
+      h('button', { class: `btn ${!r.winner && voters ? '' : 'primary'}`, onclick: next }, `${!r.winner ? (voters ? t('No decision? Turn over a secret situation') : t('Turn over the secret situation')) : n < D.size ? t('Next situation') : last ? t('Final result') : t('Next battle')} ▶`),
+      h('section', { class: 'duel-ranking' }, h('h3', {}, `🏆 ${t('Superhero Rankings')}`),
+        h('ol', {}, ranked.map((p) => h('li', { value: 1 + st.players.filter((q) => q.counters[D.counter] > p.counters[D.counter]).length }, h('span', {}, `${hero(p.id)} (${p.name})`), h('b', {}, signed(p.counters[D.counter])))))),
     ];
   }
 

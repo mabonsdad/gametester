@@ -1,61 +1,57 @@
-// Duels: two players each send one card at a time against a situation, and the
-// words on the cards decide who copes better (see "Super, Probably").
+// Duels: every player sends one card at a time to a situation, and the words on
+// the cards decide who copes best (see "Super, Probably").
 //
 // Everything is read from the cards, so a designer can change a card in the
 // editor and the judging follows:
-//   * a player's card lists points, one per line: "+ 🌋 Volcano: why it helps"
-//     or "- 🐈 Cat up a tree: why it hinders" (the name is the situation's title);
-//   * a situation says what it wants: "Showy (most Style)", "Service (least Evil)".
+//   * a situation needs one thing: "Needs GOOD 😇" (one end of a scale below);
+//   * a power sits on each scale (its numbers, -3 to 3) and lists what it is made
+//     for and what it is bad at, one per line: "+ 🌋 Volcano: why it helps" or
+//     "- 🐈 Cat up a tree: why it hinders" (the name is the situation's title);
+//   * a character suits one end of a scale: "+1 when a situation needs CLEVER 🧠".
 //
 // Pure functions: the flow of the game (choosing, revealing, voting) is in engine.js.
+
+export const SCALES = [
+  { stat: 'morality', name: 'Morality', low: { id: 'evil', name: 'Evil', icon: '😈' }, high: { id: 'good', name: 'Good', icon: '😇' } },
+  { stat: 'style', name: 'Style', low: { id: 'sensible', name: 'Sensible', icon: '🥾' }, high: { id: 'showy', name: 'Showy', icon: '✨' } },
+  { stat: 'aptitude', name: 'Aptitude', low: { id: 'physical', name: 'Physical', icon: '💪' }, high: { id: 'clever', name: 'Clever', icon: '🧠' } },
+];
+// The six things a situation can need: id -> { id, name, icon, stat, sign }.
+export const NEEDS = Object.fromEntries(SCALES.flatMap((s) => [{ ...s.low, stat: s.stat, sign: -1 }, { ...s.high, stat: s.stat, sign: 1 }]).map((n) => [n.id, n]));
+
+export const BONUS = 2; // for a situation on the card's own lists
+export const CHARACTER = 1; // for a character that suits the situation
 
 export function prosCons(rules) {
   return String(rules || '').split('\n').map((l) => l.match(/^([+-])\s*(\S+)\s+([^:]+):\s*(.*)$/)).filter(Boolean)
     .map(([, mark, icon, name, why]) => ({ mark, icon, name: name.trim(), why }));
 }
 
-// -> [{ sign: 1 | -1, stat, label }]
-export function wantsOf(sit) {
-  return [...String(sit?.rules || '').matchAll(/(\p{L}+) \((most|least) (\w+)\)/gu)]
-    .map(([, label, end, stat]) => ({ label, sign: end === 'most' ? 1 : -1, stat: stat.toLowerCase() }));
-}
+// What a situation needs, or what a character is good for.
+export const needOf = (card) => NEEDS[(String(card?.rules || '').match(/\bneeds (\p{L}+)/iu)?.[1] || '').toLowerCase()] || null;
 
 // The points on a card that are about this situation.
 export const pointsFor = (card, sit) => prosCons(card?.rules).filter((p) => p.name.toLowerCase() === String(sit?.name || '').toLowerCase());
 
-// One round: card a against card b in a situation.
-// -> { a, b (scores), winner: 'a' | 'b' | null, why: { a: [text], b: [text] } }
-export function judge(sit, a, b) {
-  const score = { a: 0, b: 0 };
-  const why = { a: [], b: [] };
-  for (const [side, card] of [['a', a], ['b', b]]) {
-    for (const p of pointsFor(card, sit)) {
-      score[side] += p.mark === '+' ? 1 : -1;
-      why[side].push(`${p.mark === '+' ? '+1' : '−1'} ${p.why}`);
-    }
+// How well these powers (one, or a whole hero) and this character cope.
+// -> { total, parts: [{ kind: 'fit' | 'help' | 'hinder' | 'character', value, name, why }] }
+export function scoreOf(sit, powers, character) {
+  const need = needOf(sit);
+  const parts = [];
+  if (need) parts.push({ kind: 'fit', name: need.name, value: need.sign * powers.reduce((n, p) => n + (Number(p?.stats?.[need.stat]) || 0), 0) || 0 });
+  for (const card of powers) {
+    for (const p of pointsFor(card, sit)) parts.push({ kind: p.mark === '+' ? 'help' : 'hinder', name: card.name, value: p.mark === '+' ? BONUS : -BONUS, why: p.why });
   }
-  for (const w of wantsOf(sit)) {
-    const d = w.sign * ((Number(a?.stats?.[w.stat]) || 0) - (Number(b?.stats?.[w.stat]) || 0));
-    if (!d) continue;
-    const side = d > 0 ? 'a' : 'b';
-    score[side]++;
-    why[side].push(`+1 ${w.label}`);
-  }
-  return { ...score, winner: score.a > score.b ? 'a' : score.b > score.a ? 'b' : null, why };
+  if (need && needOf(character) === need) parts.push({ kind: 'character', name: character.name, value: CHARACTER });
+  return { total: parts.reduce((n, p) => n + p.value, 0), parts };
 }
 
-// A whole hero as one card: every point its powers have, and the total of each number.
-export function combine(cards) {
-  const stats = {};
-  for (const c of cards) for (const [k, v] of Object.entries(c?.stats || {})) stats[k] = (stats[k] || 0) + (Number(v) || 0);
-  return { rules: cards.map((c) => c?.rules || '').join('\n'), stats };
-}
-
-// Rounds won by each side, and who wins the battle (null = level).
-export function tally(rounds) {
-  const a = rounds.filter((r) => r.winner === 'a').length;
-  const b = rounds.filter((r) => r.winner === 'b').length;
-  return { a, b, winner: a > b ? 'a' : b > a ? 'b' : null };
+// The best and the last of a list of scores, as indexes. If everyone is level, nobody is last.
+export function placing(totals) {
+  const hi = Math.max(...totals);
+  const lo = Math.min(...totals);
+  const at = (v) => totals.map((x, i) => (x === v ? i : -1)).filter((i) => i >= 0);
+  return { best: at(hi), last: hi === lo ? [] : at(lo) };
 }
 
 export function orders(list) {
@@ -63,25 +59,24 @@ export function orders(list) {
   return list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest]));
 }
 
-// How good each order of `mine` is against every order of `theirs` (-1 to 1).
-export function rateOrders(sits, mine, theirs) {
-  const replies = orders(theirs);
-  return orders(mine).map((order) => ({
-    order,
-    value: replies.reduce((n, r) => {
-      const { winner } = tally(sits.map((s, i) => judge(s, order[i], r[i])));
-      return n + (winner === 'a' ? 1 : winner === 'b' ? -1 : 0);
-    }, 0) / replies.length,
+// How many points each order of my cards is worth, on average, if every rival is
+// equally likely to send any of their cards. mine[card][situation] is a score;
+// rivals is a list of the same tables. -> [{ order: [card index], value }]
+export function rateOrders(mine, rivals, { best = 2, last = -1 } = {}) {
+  const worth = mine.map((row) => row.map((x, q) => {
+    let top = 1;
+    let bottom = 1;
+    for (const r of rivals) {
+      const share = (f) => r.reduce((n, card) => n + (card[q] === x ? 0.5 : f(card[q]) ? 1 : 0), 0) / r.length;
+      top *= share((y) => y < x);
+      bottom *= share((y) => y > x);
+    }
+    return best * top + last * bottom;
   }));
+  return orders(mine.map((_, i) => i)).map((order) => ({ order, value: order.reduce((n, k, q) => n + worth[k][q], 0) }));
 }
 
-// Who fights whom in each battle (seat numbers). Everyone meets everyone once;
-// two players meet three times. One player always meets the Understudy (null).
-export function schedule(n) {
-  return {
-    1: [[[0, null]], [[0, null]], [[0, null]]],
-    2: [[[0, 1]], [[0, 1]], [[0, 1]]],
-    3: [[[0, 1]], [[1, 2]], [[2, 0]]],
-    4: [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]],
-  }[n] || [];
-}
+// Suggestions for anyone who cannot think of a name (and for the bots).
+export const HERO_NAMES = ['Captain Maybe', 'Doctor Fine', 'The Moist Vigilante', 'Night Pigeon', 'The Adequate Shadow', 'Major Inconvenience', 'Professor Nearly',
+  'The Beige Blur', 'Commander Biscuit', 'Lady Tuesday', 'The Reluctant Comet', 'Miss Direction', 'Kid Paperwork', 'The Damp Phantom', 'Agent Cardigan', 'Sir Prise',
+  'The Mild Menace', 'Colonel Oops', 'The Unpaid Intern', 'Dame Probably'];
