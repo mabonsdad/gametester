@@ -351,11 +351,13 @@ body.pv-dragging, body.pv-dragging * { cursor: grabbing !important; user-select:
   .pv-me-sets .pv-my-zone { min-height: calc(var(--cw) * 1.4 + 34px); }
 }
 @media (max-width: 899px) {
-  /* The draw pile and the discard pile share a row; the face-up cards get their own. */
+  /* The draw pile and the discard pile share a row; the face-up cards get their own.
+     (With no discard pile the draw pile sits beside the face-up cards when they fit.) */
   .pv-zones { gap: 10px 16px; }
   .pv-role-draw { order: 0; }
   .pv-role-discard { order: 1; margin-left: 0; }
-  .pv-role-market { order: 2; flex-basis: 100%; }
+  .pv-role-market { order: 2; }
+  .pv-zones:has(> .pv-role-discard) > .pv-role-market { flex-basis: 100%; }
   .pv-role-discard .pv-zone-label { display: block; }
   /* Your Day and Night sets side by side, with short labels. */
   .pv-me-sets .pv-my-sets { grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -1358,7 +1360,12 @@ body.pv-dragging .pv-peek { transform: none !important; }
   /* Your part of the table: a U round the piles (player.js drawMyFrame). */
   .pv-main-sets > .pv-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; z-index: -1; pointer-events: none; }
   .pv-main-sets > .pv-frame path { fill: rgba(0,0,0,.2); stroke: rgba(242,193,78,.3); stroke-width: 2; transition: stroke .3s; }
-  .pv-main-sets.pv-myturn > .pv-frame path { stroke: rgba(242,193,78,.85); filter: drop-shadow(0 0 5px rgba(242,193,78,.25)); }
+  /* The glow on your turn is a wider faint stroke under the line, not a
+     drop-shadow filter: Firefox redraws a filtered shape a little differently
+     each frame while a hand card rises over it, so its edges seemed to jitter. */
+  .pv-main-sets.pv-myturn > .pv-frame path { stroke: rgba(242,193,78,.85); }
+  .pv-main-sets > .pv-frame path.pv-frame-glow { fill: none; stroke: transparent; stroke-width: 9; }
+  .pv-main-sets.pv-myturn > .pv-frame path.pv-frame-glow { stroke: rgba(242,193,78,.14); }
   .pv-main-sets > .pv-table { margin-bottom: 8px; }
   .pv-main-sets .pv-my-zone.pv-zone-scroll > .pv-sets { overflow-y: auto; overflow-x: hidden; }
   /* (contain: inline-size: a long warning wraps to the piles' width rather than widening the middle) */

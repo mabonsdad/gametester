@@ -2094,9 +2094,12 @@ function drawMyFrame(main, zones) {
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'pv-frame');
   svg.setAttribute('aria-hidden', 'true');
+  const glow = document.createElementNS(ns, 'path');
+  glow.setAttribute('d', `${d}Z`);
+  glow.setAttribute('class', 'pv-frame-glow');
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', `${d}Z`);
-  svg.append(path);
+  svg.append(glow, path);
   main.prepend(svg);
 }
 // The largest card size (between ZONE_CW) at which a column's sets fit, and
