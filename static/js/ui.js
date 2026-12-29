@@ -1,6 +1,6 @@
 // Small DOM helpers and the shared card renderer.
 import { t } from './i18n.js';
-import { prosCons } from './duel.js';
+import { SCALES, prosCons } from './duel.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -167,17 +167,20 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
       h('div', { class: 'cc-corner bottom' }, big));
   }
   const stats = Object.entries(def.stats || {});
+  const scaled = SCALES.every((s) => s.stat in (def.stats || {}));
   const points = (def.tags || []).includes('pros-cons') && !def.image ? prosCons(def.rules) : [];
   if (points.length) {
-    // Small cards show only the icons; big ones the reasons too (see .proscons in app.css).
+    // Small cards show only the icons and numbers; big ones the scales and reasons too (see .proscons in app.css).
     const side = (mark, label) => h('div', { class: `pc-side ${mark === '+' ? 'pro' : 'con'}` },
       h('b', { class: 'pc-mark' }, label),
       points.filter((x) => x.mark === mark).map((x) => h('div', { class: 'pc-point' }, h('span', { class: 'pc-icon' }, x.icon), h('span', { class: 'pc-why' }, h('b', {}, x.name), ` ${x.why}`))));
     return h('div', { class: `card face proscons ${extraClass}`, style, title: cardText(def) },
       h('div', { class: 'card-title' }, def.icon ? `${def.icon} ` : '', def.name || 'Untitled'),
       def.description ? h('div', { class: 'card-sub' }, def.description) : null,
+      scaled ? scaleBars(def.stats) : null,
       side('+', '👍'), side('-', '👎'),
-      stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', h('span', { class: 'pc-stat' }, k)))) : null);
+      scaled ? h('div', { class: 'card-stats pc-ends' }, SCALES.map((s) => { const v = Number(def.stats[s.stat]) || 0; return h('span', {}, v ? `${(v > 0 ? s.high : s.low).icon}${Math.abs(v)}` : '·'); }))
+        : stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', {}, v), ' ', h('span', { class: 'pc-stat' }, k)))) : null);
   }
   return h('div', { class: `card face ${extraClass}`, style, title: cardText(def) },
     h('div', { class: 'card-title' }, def.name || 'Untitled'),
@@ -186,6 +189,17 @@ export function cardFace(def, { size, extraClass = '' } = {}) {
     def.rules ? h('div', { class: 'card-rules' }, def.rules) : null,
     stats.length ? h('div', { class: 'card-stats' }, stats.map(([k, v]) => h('span', {}, h('b', { title: isWildStat(v) ? 'wild: worth the best card it is with' : null }, isWildStat(v) ? '★' : v), ' ', k))) : null,
   );
+}
+
+// Where a card sits on each scale of a duel game: 😈 --2----- 😇. No minus
+// signs: a number near an end is how much of that end it has.
+export function scaleBars(stats = {}) {
+  return h('div', { class: 'scales' }, SCALES.map((s) => {
+    const v = Math.max(-3, Math.min(3, Number(stats?.[s.stat]) || 0));
+    const says = v ? `${(v > 0 ? s.high : s.low).name} ${Math.abs(v)}` : `${s.name} 0`;
+    return h('span', { class: 'scale', role: 'img', 'aria-label': says, title: says },
+      h('span', {}, s.low.icon), h('span', { class: 'scale-line' }, h('b', { style: { left: `${((v + 3) / 6) * 100}%` } }, Math.abs(v))), h('span', {}, s.high.icon));
+  }));
 }
 
 export function cardBack(project, { size, extraClass = '' } = {}) {

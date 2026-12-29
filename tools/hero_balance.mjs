@@ -1,82 +1,79 @@
 // Balance check for "Super, Probably" (static/js/heroes.js).
 //
-//   node tools/hero_balance.mjs [battles]        how often battles are level, what planning is worth, each power's win rate
+//   node tools/hero_balance.mjs [battles]        ties, what planning is worth, points per power and character
 //   node tools/hero_balance.mjs --json > x.json  the project, ready for Import JSON
-//   node tools/hero_balance.mjs --table          the power list as Markdown (docs/HEROES.md)
-import { POWERS, SCALES, SITUATIONS, heroesProject, powerCard, situationCard, wants } from '../static/js/heroes.js';
-import { combine, judge, orders } from '../static/js/duel.js';
+//   node tools/hero_balance.mjs --table          the situations and powers as Markdown (docs/HEROES.md)
+import { CHARACTERS, POWERS, SITUATIONS, characterCard, heroesProject, powerCard, situationCard } from '../static/js/heroes.js';
+import { NEEDS, SCALES, placing, rateOrders, scoreOf } from '../static/js/duel.js';
 import { makeRng } from '../static/js/puzzle/rng.js';
 
 const arg = process.argv[2];
 const sit = (id) => SITUATIONS.find((s) => s.id === id);
+const at = (p, s) => (p[s.stat] ? `${(p[s.stat] > 0 ? s.high : s.low).icon} ${(p[s.stat] > 0 ? s.high : s.low).name} ${Math.abs(p[s.stat])}` : `${s.name} 0`);
 
 if (arg === '--json') {
   console.log(JSON.stringify({ ...heroesProject(), id: 'p_heroes', created: 0, updated: 0 }, null, 2));
 } else if (arg === '--table') {
+  console.log('## The characters\n\n| Character | +1 when a situation needs |\n|---|---|');
+  for (const c of CHARACTERS) console.log(`| ${c.icon} **${c.name}**: ${c.tagline} | ${NEEDS[c.need].icon} ${NEEDS[c.need].name} |`);
+  console.log('\n## The situations\n\n| Situation | Kind | Needs |\n|---|---|---|');
+  for (const s of SITUATIONS) console.log(`| ${s.icon} ${s.name} | ${s.kind} | ${NEEDS[s.need].icon} ${NEEDS[s.need].name} |`);
+  console.log('\n## The powers\n');
   for (const p of POWERS) {
-    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **${SCALES.map((c) => `${c.name} ${p[c.stat]}`).join(', ')}**\n\n| Helps | Hinders |\n|---|---|`);
+    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **${SCALES.map((s) => at(p, s)).join(', ')}**\n\n| 👍 +2 | 👎 −2 |\n|---|---|`);
     const cell = ([id, why]) => `${sit(id).icon} **${sit(id).name}**: ${why}`;
-    const H = Object.entries(p.helps);
     const X = Object.entries(p.hinders);
-    H.forEach((h, i) => console.log(`| ${cell(h)} | ${cell(X[i])} |`));
+    Object.entries(p.helps).forEach((h, i) => console.log(`| ${cell(h)} | ${cell(X[i])} |`));
     console.log('');
   }
 } else {
-  const N = Number(arg) || 50000;
+  const N = Number(arg) || 40000;
   const rand = makeRng(1);
   const P = POWERS.map(powerCard);
   const S = SITUATIONS.map(situationCard);
-  // Every power against every power in every situation: 1, -1 or 0.
-  const VAL = { a: 1, b: -1 };
-  const beats = S.map((s) => P.map((a) => P.map((b) => VAL[judge(s, a, b).winner] || 0)));
-  const pct = (x, n) => `${((100 * x) / n).toFixed(1)}%`;
+  const C = CHARACTERS.map(characterCard);
+  const V = P.map((p) => S.map((s) => scoreOf(s, [p]).total));
+  const X = C.map((c) => S.map((s) => scoreOf(s, [], c).total)); // 1 where the character suits
+  const pct = (x, n) => `${((100 * x) / n).toFixed(0)}%`;
   const pick = (n, k) => { const d = Array.from({ length: n }, (_, i) => i); for (let i = 0; i < k; i++) { const j = i + rand.int(n - i); [d[i], d[j]] = [d[j], d[i]]; } return d.slice(0, k); };
-  const perms = orders([0, 1, 2]);
-  const fight = (sits, a, b) => sits.reduce((n, s, i) => n + beats[s][a[i]][b[i]], 0);
 
-  const run = (smartA, smartB, note) => {
-    let [level, winA, swing, settled] = [0, 0, 0, 0];
-    for (let i = 0; i < N; i++) {
-      const cards = pick(P.length, 6);
+  // plans: does each seat plan (true) or choose at random?
+  const run = (n, plans, battles) => {
+    const o = { rounds: 0, tie: 0, lastTie: 0, best: 0, last: 0, power: P.map(() => [0, 0]), person: C.map(() => [0, 0]) };
+    for (let g = 0; g < battles; g++) {
+      const cards = pick(P.length, 3 * n);
       const sits = pick(S.length, 3);
-      const as = perms.map((o) => o.map((k) => cards[k]));
-      const bs = perms.map((o) => o.map((k) => cards[k + 3]));
-      const M = as.map((a) => bs.map((b) => Math.sign(fight(sits, a, b))));
-      const best = (v) => { const m = Math.max(...v); return rand.pick(v.map((x, k) => (x === m ? k : -1)).filter((k) => k >= 0)); };
-      const a = smartA ? best(M.map((r) => r.reduce((x, y) => x + y, 0))) : rand.int(6);
-      const b = smartB ? best(bs.map((_, k) => -M.reduce((x, r) => x + r[k], 0))) : rand.int(6);
-      const w = M[a][b];
-      if (!w) {
-        level++;
-        let next;
-        do next = rand.int(S.length); while (sits.includes(next));
-        const hero = (from) => combine(cards.slice(from, from + 3).map((k) => P[k]));
-        if (judge(S[next], hero(0), hero(3)).winner) settled++;
+      const who = pick(C.length, n);
+      const table = who.map((c, i) => [0, 1, 2].map((k) => sits.map((s) => V[cards[3 * i + k]][s] + X[c][s])));
+      const order = table.map((mine, i) => {
+        if (!plans(i)) return pick(3, 3);
+        const rated = rateOrders(mine, table.filter((_, j) => j !== i));
+        const top = Math.max(...rated.map((r) => r.value));
+        return rand.pick(rated.filter((r) => r.value >= top - 0.25)).order;
+      });
+      for (let q = 0; q < 3; q++) {
+        o.rounds++;
+        const { best, last } = placing(table.map((t, i) => t[order[i][q]][q]));
+        if (best.length > 1) o.tie++;
+        if (last.length > 1) o.lastTie++;
+        if (best.length === 1 && best[0] === 0) o.best++;
+        if (last.includes(0)) o.last++;
+        for (let i = 0; i < n; i++) {
+          const pts = (best.includes(i) ? 2 / best.length : 0) - (last.includes(i) ? 1 : 0);
+          for (const e of [o.power[cards[3 * i + order[i][q]]], o.person[who[i]]]) { e[0] += pts; e[1]++; }
+        }
       }
-      if (w > 0) winA++;
-      if (M.flat().includes(1) && M.flat().includes(-1)) swing++;
-      note?.(w, cards);
     }
-    return { level, winA, swing, settled };
+    return o;
   };
-  const wins = POWERS.map(() => [0, 0]);
-  const both = run(true, true, (w, c) => {
-    if (w) c.forEach((k, i) => { wins[k][1]++; if ((i < 3) === (w > 0)) wins[k][0]++; });
-  });
-  const one = run(true, false);
-  console.log(`${N} battles, best of three, random heroes, both planning well:`);
-  console.log(`Level battles (argue and vote): ${pct(both.level, N)}`);
-  console.log(`A secret situation settles a level battle at the first try: ${pct(both.settled, both.level)}`);
-  console.log(`The orders can change who wins: ${pct(both.swing, N)}`);
-  console.log(`Planning well against a random order: wins ${pct(one.winA, N)}, loses ${pct(N - one.winA - one.level, N)}\n`);
-  console.log('Situation                       wants                     helps hinders drawn rounds');
-  SITUATIONS.forEach((s, i) => {
-    const n = (k) => POWERS.filter((p) => p[k][s.id]).length;
-    const drawn = beats[i].reduce((x, r, a) => x + r.filter((v, b) => a !== b && !v).length, 0);
-    console.log(`${s.name.padEnd(32)}${wants(s).map((w) => w.label).join(' ').padEnd(26)}${String(n('helps')).padEnd(6)}${String(n('hinders')).padEnd(8)}${pct(drawn, P.length * (P.length - 1))}`);
-  });
-  console.log('\nWin rate of decided battles, by power');
-  for (const [p, w] of POWERS.map((p, i) => [p, wins[i]]).sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1])) {
-    console.log(`${p.name.padEnd(24)}${SCALES.map((c) => `${c.stat} ${p[c.stat]}`).join(' ')}  ${pct(...w)}`);
-  }
+  console.log('Players   tie for best   tie for last');
+  for (let n = 2; n <= 6; n++) { const o = run(n, () => true, N / 4); console.log(`${n}         ${pct(o.tie, o.rounds).padEnd(15)}${pct(o.lastTie, o.rounds)}`); }
+  const one = run(4, (i) => i === 0, N / 2);
+  console.log(`\nOne planner against three random players: best alone ${pct(one.best, one.rounds)}, last ${pct(one.last, one.rounds)}`);
+  const all = run(4, () => true, N);
+  const list = (defs, e) => defs.map((d, i) => [d, e[i][0] / e[i][1]]).sort((a, b) => b[1] - a[1]);
+  console.log('\nPoints per situation (4 players), by character');
+  for (const [c, v] of list(CHARACTERS, all.person)) console.log(`${c.name.padEnd(24)}${NEEDS[c.need].name.padEnd(12)}${v.toFixed(2)}`);
+  console.log('\nPoints per situation (4 players), by power');
+  for (const [p, v] of list(POWERS, all.power)) console.log(`${p.name.padEnd(24)}${SCALES.map((s) => at(p, s)).join(', ').padEnd(44)}${v.toFixed(2)}`);
 }
