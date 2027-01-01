@@ -340,7 +340,7 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 @container (min-width: 180px) {
   .proscons .card-title { font-size: .92em; -webkit-line-clamp: 1; }
   .proscons .card-sub { display: block; font-size: .56em; }
-  .pc-side { display: block; font-size: .58em; line-height: 1.16; }
+  .pc-side { display: block; font-size: .62em; line-height: 1.2; }
   .pc-mark { display: none; }
   .pc-point { display: flex; gap: .35em; align-items: flex-start; margin: .12em 0; }
   .pc-icon { font-size: 1.15em; flex: none; }
@@ -459,15 +459,16 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .pz-piece-touched { stroke: rgba(30, 30, 30, .6); stroke-width: .06; stroke-dasharray: .16 .1; }
 
 /* ---------- duels (widgets/duelpanel.js) */
-.scales { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.scale { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.scale-line { flex: 1; position: relative; height: 1.3em; margin: 0 .55em; background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
-.scale-line b { position: absolute; top: 0; transform: translateX(-50%); width: 1.3em; height: 1.3em; line-height: 1.3em; border-radius: 50%; text-align: center; background: #26221c; color: #fff; font-size: 1em; }
-.proscons .scales { display: none; }
-.pc-ends { font-weight: 700; }
+.traits { display: flex; flex-wrap: wrap; gap: 4px 6px; flex: none; }
+.trait { background: #26221c; color: #fff; border-radius: 1em; padding: .1em .6em; white-space: nowrap; font-size: 12px; line-height: 1.5; }
+.trait b { font-size: 1.15em; }
+.proscons .traits { order: 1; flex-wrap: nowrap; justify-content: space-between; gap: .15em; }
+.proscons .trait { font-size: .95em; padding: 0; background: none; color: inherit; line-height: 1.2; }
+.proscons .trait-name { display: none; }
 @container (min-width: 180px) {
-  .proscons .scales { display: grid; grid-template-columns: 1fr; gap: .1em; font-size: .62em; flex: none; }
-  .proscons .pc-ends { display: none; }
+  .proscons .traits { order: 0; gap: .3em; margin: .15em 0; }
+  .proscons .trait { flex: 1; text-align: center; font-size: .78em; padding: .15em .1em .2em; border-radius: .5em; background: #26221c; color: #fff; }
+  .proscons .trait-name { display: block; font-size: .72em; line-height: 1.1; }
 }
 .duel { container-type: inline-size; width: 100%; box-sizing: border-box; background: var(--surface, #fff); color: var(--ink, #1f2328); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .duel:empty { display: none; }
@@ -493,7 +494,7 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .duel-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
 .duel-grid > .duel-hero-head, .duel-grid > .duel-strip { grid-column: 1 / -1; }
 .duel-strip { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 5px 0 2px; border-top: 1px solid rgba(127,127,127,.25); }
-.duel-strip .scales { grid-column: 1 / -1; grid-row: 2; }
+.duel-strip .traits { grid-column: 1 / -1; grid-row: 2; padding-bottom: 2px; }
 .duel-lists { display: flex; gap: 6px; justify-self: end; font-size: 15px; white-space: nowrap; }
 .duel-icons { border-radius: 6px; padding: 1px 4px; display: inline-flex; gap: 3px; }
 .duel-icons.pro { background: rgba(46,139,87,.24); }

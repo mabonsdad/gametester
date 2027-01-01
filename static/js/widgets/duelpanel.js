@@ -3,10 +3,9 @@
 // and settle a tie by a vote or a secret situation. Used by the Playtest table
 // and the player view.
 //
-// The cards show each power's place on the scales and the situations it is good
-// and bad at. Spotting which of those are on the table is up to the player: the
+// The cards show what each power is good for and the situations it is good and bad at. Spotting which of those are on the table is up to the player: the
 // sums are only shown when the powers are revealed.
-import { cardFace, h, modal, scaleBars } from '../ui.js';
+import { cardFace, h, modal, traitChips } from '../ui.js';
 import { t, tn } from '../i18n.js';
 import { HERO_NAMES, needOf, prosCons } from '../duel.js';
 import { activePlayer, cardDef, duelCfg, duelCharacter, duelReady, duelSeen, duelSituations, duelTeam, duelToDo, duelVoters, duelWins, isCharacter, player } from '../engine.js';
@@ -85,7 +84,7 @@ export function duelPanel(project, st, { me, act, next, self = null }) {
     const hand = handOf(project, st, me);
     const chosen = picks.list.filter(Boolean);
     const missing = [picks.character ? '' : t('a character'), chosen.length < D.size ? tn(D.size - chosen.length, '{n} more power', '{n} more powers') : ''].filter(Boolean);
-    const pick = (u, on, onclick) => h('button', { class: `duel-pick ${on ? 'on' : ''}`, 'aria-pressed': String(on), onclick }, cardFace(def(u), { size: isCharacter(def(u)) ? 150 : 215 }));
+    const pick = (u, on, onclick) => h('button', { class: `duel-pick ${on ? 'on' : ''}`, 'aria-pressed': String(on), onclick }, cardFace(def(u), { size: 215 }));
     return [
       title(t('{who}: build your hero', { who: who(me) })),
       h('h3', {}, t('1. Who are you? Choose one.')),
@@ -108,21 +107,26 @@ export function duelPanel(project, st, { me, act, next, self = null }) {
       h('span', { class: 'duel-need' }, t('Needs {what}', { what: `${need.name} ${need.icon}` })));
   }
 
-  // A power as one line: its scales, then the situations it is good and bad at.
-  function strip(u) {
+  // The pictures of the situations a card is good and bad at.
+  const lists = (u) => {
     const points = prosCons(def(u).rules);
     const icons = (mark, label) => h('span', { class: `duel-icons ${mark === '+' ? 'pro' : 'con'}` }, label, points.filter((p) => p.mark === mark).map((p) => h('span', { title: `${p.name}: ${p.why}` }, p.icon)));
+    return points.length ? h('span', { class: 'duel-lists' }, icons('+', '👍'), icons('-', '👎')) : null;
+  };
+
+  // A power as two lines: its numbers, and the situations it is good and bad at.
+  function strip(u) {
     return h('div', { class: 'duel-strip' },
       h('b', { class: 'duel-power-name' }, `${def(u).icon || ''} ${def(u).name}`),
-      scaleBars(def(u).stats),
-      h('span', { class: 'duel-lists' }, icons('+', '👍'), icons('-', '👎')));
+      traitChips(def(u).stats),
+      lists(u));
   }
 
   function heroHead(pid) {
     const c = def(duelCharacter(project, st, pid));
     const need = needOf(c);
     return h('div', { class: 'duel-hero-head' }, h('b', {}, who(pid)), h('span', {}, hero(pid)),
-      h('span', { class: 'duel-character', title: c.description || '' }, `${c.icon || ''} ${c.name}: +1 ${need ? `${need.name} ${need.icon}` : ''}`));
+      h('span', { class: 'duel-character', title: c.description || '' }, `${c.icon || ''} ${c.name}: +1 ${need ? `${need.name} ${need.icon}` : ''}`), lists(duelCharacter(project, st, pid)));
   }
 
   const rivals = () => h('div', { class: 'duel-rivals' }, st.players.filter((p) => p.id !== me && st.duel.names[p.id])
@@ -162,8 +166,8 @@ export function duelPanel(project, st, { me, act, next, self = null }) {
           }, picks.list[i] === u ? `✓ ${def(s).icon || ''}` : t('Send')))]))),
       h('button', { class: 'btn primary', disabled: picks.list.some((x) => !x), onclick: () => send(() => act({ type: 'plan', order: [...picks.list] })) }, t('Lock it in')),
       h('details', { class: 'duel-help' }, h('summary', {}, t('How does a power score?')),
-        h('p', {}, t('Look at the scale the situation needs. Score the number if the power is at that end, or lose it if it is at the other end.')),
-        h('p', {}, t('Is the picture of the situation next to 👍? Add 2. Next to 👎? Take away 2. Does it suit your character? Add 1.'))),
+        h('p', {}, t('Look at what the situation needs. If your power has it, score the number. If not, score 0.')),
+        h('p', {}, t('Is the picture of the situation next to 👍 on your power or your character? Add 2. Next to 👎? Take away 2. Does it need what your character is good for? Add 1.'))),
       !spare.length ? null : h('section', { class: 'duel-hero duel-spare' },
         h('b', {}, canSwap ? t('Your spare powers: swap one in, once per game') : t('Your spare powers (you have used your swap)')),
         spare.map((u) => h('div', { class: 'duel-spare-row' }, strip(u), canSwap ? h('button', { class: 'btn small', 'aria-label': t('Swap in {power}', { power: def(u).name }), onclick: () => duelHandCard(project, st, u, { me, act }) }, `🔁 ${t('Swap in')}`) : null))),
@@ -172,7 +176,7 @@ export function duelPanel(project, st, { me, act, next, self = null }) {
     ];
   }
 
-  const partText = (p) => (p.kind === 'fit' ? `${p.name} ${signed(p.value)}` : p.kind === 'character' ? `${p.name} ${signed(p.value)}` : `${p.kind === 'help' ? '👍' : '👎'} ${signed(p.value)}`);
+  const partText = (p) => (p.kind === 'fit' ? `${p.name} ${signed(p.value)}` : p.kind === 'character' ? `${p.name} ${signed(p.value)}` : `${p.kind === 'help' ? '👍' : '👎'} ${p.kind !== 'fit' && p.icon ? `${p.icon} ` : ''}${signed(p.value)}`);
   const entry = (e, { cls = '', tag = '' } = {}) => h('div', { class: `duel-entry ${cls}` },
     h('span', {}, who(e.pid)),
     h('b', {}, e.card ? `${def(e.card).icon || ''} ${def(e.card).name}` : hero(e.pid)),

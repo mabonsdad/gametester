@@ -4,24 +4,24 @@
 //   node tools/hero_balance.mjs --json > x.json  the project, ready for Import JSON
 //   node tools/hero_balance.mjs --table          the situations and powers as Markdown (docs/HEROES.md)
 import { CHARACTERS, POWERS, SITUATIONS, characterCard, heroesProject, powerCard, situationCard } from '../static/js/heroes.js';
-import { NEEDS, SCALES, placing, rateOrders, scoreOf } from '../static/js/duel.js';
+import { NEEDS, placing, rateOrders, scoreOf, traits } from '../static/js/duel.js';
 import { makeRng } from '../static/js/puzzle/rng.js';
 
 const arg = process.argv[2];
 const sit = (id) => SITUATIONS.find((s) => s.id === id);
-const at = (p, s) => (p[s.stat] ? `${(p[s.stat] > 0 ? s.high : s.low).icon} ${(p[s.stat] > 0 ? s.high : s.low).name} ${Math.abs(p[s.stat])}` : `${s.name} 0`);
+const cell = ([id, why]) => `${sit(id).icon} **${sit(id).name}**: ${why}`;
+const numbers = (p) => traits(p).map((x) => `${x.icon} ${x.name} ${x.value}`).join(', ');
 
 if (arg === '--json') {
   console.log(JSON.stringify({ ...heroesProject(), id: 'p_heroes', created: 0, updated: 0 }, null, 2));
 } else if (arg === '--table') {
-  console.log('## The characters\n\n| Character | +1 when a situation needs |\n|---|---|');
-  for (const c of CHARACTERS) console.log(`| ${c.icon} **${c.name}**: ${c.tagline} | ${NEEDS[c.need].icon} ${NEEDS[c.need].name} |`);
+  console.log('## The characters\n\n| Character | +1 when a situation needs | 👍 +2 | 👎 −2 |\n|---|---|---|---|');
+  for (const c of CHARACTERS) console.log(`| ${c.icon} **${c.name}**: ${c.tagline} | ${NEEDS[c.need].icon} ${NEEDS[c.need].name} | ${Object.entries(c.helps).map(cell).join('<br>')} | ${Object.entries(c.hinders).map(cell).join('<br>')} |`);
   console.log('\n## The situations\n\n| Situation | Kind | Needs |\n|---|---|---|');
   for (const s of SITUATIONS) console.log(`| ${s.icon} ${s.name} | ${s.kind} | ${NEEDS[s.need].icon} ${NEEDS[s.need].name} |`);
   console.log('\n## The powers\n');
   for (const p of POWERS) {
-    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **${SCALES.map((s) => at(p, s)).join(', ')}**\n\n| 👍 +2 | 👎 −2 |\n|---|---|`);
-    const cell = ([id, why]) => `${sit(id).icon} **${sit(id).name}**: ${why}`;
+    console.log(`### ${p.icon} ${p.name}\n\n*${p.tagline}* **${numbers(p)}**\n\n| 👍 +2 | 👎 −2 |\n|---|---|`);
     const X = Object.entries(p.hinders);
     Object.entries(p.helps).forEach((h, i) => console.log(`| ${cell(h)} | ${cell(X[i])} |`));
     console.log('');
@@ -33,7 +33,7 @@ if (arg === '--json') {
   const S = SITUATIONS.map(situationCard);
   const C = CHARACTERS.map(characterCard);
   const V = P.map((p) => S.map((s) => scoreOf(s, [p]).total));
-  const X = C.map((c) => S.map((s) => scoreOf(s, [], c).total)); // 1 where the character suits
+  const X = C.map((c) => S.map((s) => scoreOf(s, [], c).total)); // what the character adds
   const pct = (x, n) => `${((100 * x) / n).toFixed(0)}%`;
   const pick = (n, k) => { const d = Array.from({ length: n }, (_, i) => i); for (let i = 0; i < k; i++) { const j = i + rand.int(n - i); [d[i], d[j]] = [d[j], d[i]]; } return d.slice(0, k); };
 
@@ -79,5 +79,5 @@ if (arg === '--json') {
   console.log('\nSituations won, per situation played (4 players), by character');
   for (const [c, v] of list(CHARACTERS, all.person)) console.log(`${c.name.padEnd(24)}${NEEDS[c.need].name.padEnd(12)}${v.toFixed(2)}`);
   console.log('\nSituations won, per situation played (4 players), by power');
-  for (const [p, v] of list(POWERS, all.power)) console.log(`${p.name.padEnd(24)}${SCALES.map((s) => at(p, s)).join(', ').padEnd(44)}${v.toFixed(2)}`);
+  for (const [p, v] of list(POWERS, all.power)) console.log(`${p.name.padEnd(24)}${numbers(p).padEnd(44)}${v.toFixed(2)}`);
 }
