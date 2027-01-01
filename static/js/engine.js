@@ -979,14 +979,16 @@ function checkEnd(project, st, at) {
 // Everyone builds a hero (a character, a name and `size` powers), then plays
 // `battles` battles together. A battle turns up `size` situations; each player
 // secretly decides which power meets which. They are revealed one at a time: the
-// best score gets `best` points and the last gets `last` (see duel.js for the
-// scoring). A tie for best goes to a vote or, with nobody to vote, to a secret
-// situation (duelShowdown). st.duel holds the state:
+// best score wins `best` points (see duel.js for the scoring). A tie for best goes
+// to a vote or, with nobody to vote, to a secret situation (duelShowdown). Whoever
+// won the most situations in the battle gets `bonus` more (all of them, if level).
+// Nobody has to wait to build or plan: anyone who has not done it yet may
+// (duelToDo); the turn stays with the first of them. st.duel holds the state:
 //   { battle, stage: 'build' | 'plan' | 'result', names: { pid }, plans: { pid: [uid] }, swapped: { pid }, results }
 // and each revealed situation is a result:
-//   { sit, entries: [{ pid, card, total, parts }], tied: [pid], winner: pid | 'share' | null, last: [pid], showdown }
+//   { sit, entries: [{ pid, card, total, parts }], tied: [pid], winner: pid | 'share' | null, votes: { pid }, showdown, bonus: [pid] }
 
-const DUEL_DEFAULTS = { size: 3, battles: 3, best: 2, last: -1, handZone: 'hand', teamZone: 'hero', characterZone: 'character', situationZone: 'situations', arenaZone: 'arena', usedZone: 'used', counter: 'score' };
+const DUEL_DEFAULTS = { size: 3, battles: 3, best: 1, bonus: 1, handZone: 'hand', teamZone: 'hero', characterZone: 'character', situationZone: 'situations', arenaZone: 'arena', usedZone: 'used', counter: 'score' };
 export const isDuel = (project) => automation(project).style === 'duel';
 export const duelCfg = (project) => ({ ...DUEL_DEFAULTS, ...(automation(project).duel || {}) });
 export const duelTeam = (project, st, pid) => st.zones[`${pid}.${duelCfg(project).teamZone}`].cards;
@@ -995,6 +997,12 @@ export const isCharacter = (def) => (def?.tags || []).includes('character');
 export const duelSituations = (project, st) => st.zones[duelCfg(project).arenaZone].cards.slice(0, duelCfg(project).size);
 // Projects made before the scales went from evil to good (and so on) cannot be judged by these rules.
 export const duelReady = (project) => project.cards.some((c) => /^needs /i.test(c.rules || '') && needOf(c)) && zoneDef(project, duelCfg(project).characterZone);
+
+// Whether a player still has to build their hero, or to plan this battle.
+export const duelToDo = (project, st, pid) => st.status === 'playing' && !st.pending && !!st.duel
+  && (st.duel.stage === 'build' ? !duelTeam(project, st, pid).length : st.duel.stage === 'plan' && !st.duel.plans[pid]);
+// Which result is on the table: a Next sent for an older one is ignored (online, two people may press it).
+export const duelSeen = (st) => (st.pending ? `${st.duel.battle}.${st.duel.results.length}.${st.duel.results.at(-1).winner ? 1 : 0}` : '');
 
 const defsOf = (project, st, uids) => uids.map((u) => cardDef(project, st, u));
 
@@ -1033,7 +1041,7 @@ function duelNextBattle(project, st) {
 export function duelBotOrder(project, st, pid, random = Math.random) {
   const sits = defsOf(project, st, duelSituations(project, st));
   const table = (id) => defsOf(project, st, duelTeam(project, st, id)).map((p) => sits.map((s) => scoreOf(s, [p], cardDef(project, st, duelCharacter(project, st, id))).total));
-  const rated = rateOrders(table(pid), st.players.filter((p) => p.id !== pid).map((p) => table(p.id)), duelCfg(project));
+  const rated = rateOrders(table(pid), st.players.filter((p) => p.id !== pid).map((p) => table(p.id)));
   const top = Math.max(...rated.map((r) => r.value));
   const good = rated.filter((r) => r.value >= top - 0.25);
   return good[Math.floor(random() * good.length)].order.map((i) => duelTeam(project, st, pid)[i]);
@@ -1041,18 +1049,14 @@ export function duelBotOrder(project, st, pid, random = Math.random) {
 
 // Turn over what everyone sent to the next situation.
 function duelReveal(project, st) {
-  const D = duelCfg(project);
   const H = st.duel;
   const i = H.results.length;
   const sit = duelSituations(project, st)[i];
   const entries = st.players.map((p) => ({ pid: p.id, card: H.plans[p.id][i], ...scoreOf(cardDef(project, st, sit), defsOf(project, st, [H.plans[p.id][i]]), cardDef(project, st, duelCharacter(project, st, p.id))) }));
-  const { best, last } = placing(entries.map((e) => e.total));
-  const res = { sit, entries, tied: best.map((k) => entries[k].pid), winner: null, last: last.map((k) => entries[k].pid) };
+  const res = { sit, entries, tied: placing(entries.map((e) => e.total)).map((k) => entries[k].pid), winner: null };
   H.results.push(res);
   H.stage = 'result';
   log(st, 'system', 'play', `${cardName(project, st, sit)}: ${entries.map((e) => `${player(st, e.pid).name}'s ${cardName(project, st, e.card)} ${signed(e.total)}`).join(', ')}.`);
-  for (const pid of res.last) player(st, pid).counters[D.counter] += D.last;
-  if (res.last.length) log(st, 'system', 'score', `Last: ${res.last.map((id) => player(st, id).name).join(' and ')} (${signed(D.last)}).`);
   if (res.tied.length === 1) duelWin(project, st, res, res.tied[0]);
   else log(st, 'system', 'note', `${res.tied.map((id) => player(st, id).name).join(' and ')} tie for best: ${duelVoters(st, res).length ? 'argue it out, then vote' : 'a secret situation will decide'}.`);
   st.pending = { type: 'duel' };
@@ -1062,6 +1066,9 @@ const signed = (n) => (n > 0 ? `+${n}` : String(n));
 // People at the table who can vote on a tie: not the tied players, and not AI seats.
 export const duelVoters = (st, res) => st.players.filter((p) => p.controller === 'human' && !res.tied.includes(p.id));
 
+// How many situations each player has won in this battle (a shared one counts for each).
+export const duelWins = (st) => Object.fromEntries(st.players.map((p) => [p.id, st.duel.results.filter((r) => r.winner === p.id || (r.winner === 'share' && r.tied.includes(p.id))).length]));
+
 // winner: a player id or 'share' (everyone who tied).
 function duelWin(project, st, res, winner, how = '') {
   const D = duelCfg(project);
@@ -1069,6 +1076,12 @@ function duelWin(project, st, res, winner, how = '') {
   const ids = winner === 'share' ? res.tied : [winner];
   for (const id of ids) player(st, id).counters[D.counter] += D.best;
   log(st, 'system', 'score', `Best${how}: ${ids.map((id) => player(st, id).name).join(' and ')} (${signed(D.best)}).`);
+  if (st.duel.results.length < D.size || !D.bonus) return;
+  const wins = duelWins(st);
+  const most = Math.max(...Object.values(wins));
+  res.bonus = st.players.filter((p) => wins[p.id] === most).map((p) => p.id);
+  for (const id of res.bonus) player(st, id).counters[D.counter] += D.bonus;
+  log(st, 'system', 'score', `Most wins in battle ${st.duel.battle}: ${res.bonus.map((id) => player(st, id).name).join(' and ')} (${signed(D.bonus)}).`);
 }
 
 // A tie that nobody votes on: turn over a secret situation, which the tied heroes
@@ -1082,7 +1095,7 @@ function duelShowdown(project, st, res) {
   while (st.zones[D.situationZone].cards.length > keep) {
     const sit = duelTurnUp(project, st);
     const entries = left.map((pid) => ({ pid, ...scoreOf(cardDef(project, st, sit), defsOf(project, st, duelTeam(project, st, pid)), cardDef(project, st, duelCharacter(project, st, pid))) }));
-    left = placing(entries.map((e) => e.total)).best.map((k) => entries[k].pid);
+    left = placing(entries.map((e) => e.total)).map((k) => entries[k].pid);
     res.showdown.push({ sit, entries, best: left });
     log(st, 'system', 'setup', `Secret situation: ${cardName(project, st, sit)}. All powers together: ${entries.map((e) => `${player(st, e.pid).name} ${signed(e.total)}`).join(', ')}.`);
     if (left.length === 1) return duelWin(project, st, res, left[0], ' in the secret situation');
@@ -1122,10 +1135,29 @@ function duelMixCharacters(project, st) {
     const [i, k] = [from.indexOf(mine[0]), other.z.cards.indexOf(other.u)];
     from[i] = other.u;
     other.z.cards[k] = mine[0];
+    // (The cards know where they are too: who may see them depends on it.)
+    const [x, y] = [st.cards[mine[0]], st.cards[other.u]];
+    [x.zone, y.zone, x.faceUp, y.faceUp] = [y.zone, x.zone, y.faceUp, x.faceUp];
   }
 }
 
-// build { character, cards, name }, swap { give, take }, plan { order } and vote { winner }.
+// Online each voter has their own screen: when they have all voted the most votes win,
+// and a tied vote goes to a secret situation.
+function duelBallot(project, st, res, pid, choice) {
+  if (res.votes?.[pid] === choice) return;
+  const votes = { ...res.votes, [pid]: choice };
+  res.votes = votes;
+  log(st, pid, 'note', `${player(st, pid).name} votes: ${choice === 'share' ? 'share it' : player(st, choice).name}.`);
+  if (duelVoters(st, res).some((p) => !votes[p.id])) return;
+  const count = (c) => Object.values(votes).filter((v) => v === c).length;
+  const most = Math.max(...Object.values(votes).map(count));
+  const top = [...new Set(Object.values(votes))].filter((c) => count(c) === most);
+  if (top.length === 1) duelWin(project, st, res, top[0], ', on a vote');
+  else duelShowdown(project, st, res);
+}
+
+// build { character, cards, name }, swap { give, take }, plan { order } and vote { winner, ballot }
+// (ballot: this is one player's own vote, not the table's decision).
 // Building and planning end the turn. endTurn (an AI that did not answer) chooses for the player.
 function duelApply(project, st, a, actor) {
   const why = checkDuel(project, st, a, actor);
@@ -1140,7 +1172,8 @@ function duelApply(project, st, a, actor) {
     return;
   }
   if (why) throw new Error(why);
-  if (a.type === 'vote') duelWin(project, st, H.results.at(-1), a.winner, ', on a vote');
+  if (a.type === 'vote' && a.ballot) duelBallot(project, st, H.results.at(-1), actor, a.winner);
+  else if (a.type === 'vote') duelWin(project, st, H.results.at(-1), a.winner, ', on a vote');
   else if (a.type === 'build') {
     const free = HERO_NAMES.filter((n) => !Object.values(H.names).includes(n));
     H.names[actor] = String(a.name || '').trim().slice(0, 30) || free[Math.floor(rand(st) * free.length)];
@@ -1149,7 +1182,7 @@ function duelApply(project, st, a, actor) {
     for (const u of a.cards) placeCard(project, st, u, team, { faceUp: true });
     log(st, actor, 'play', `${who} is ${H.names[actor]} (${cardName(project, st, a.character)}): ${a.cards.map((u) => cardName(project, st, u)).join(', ')}.`);
     const next = st.players.find((p) => !duelTeam(project, st, p.id).length);
-    if (next) duelTurnTo(project, st, next.id);
+    if (next) { if (next.id !== activePlayer(st).id) duelTurnTo(project, st, next.id); }
     else duelNextBattle(project, st);
   } else if (a.type === 'swap') {
     placeCard(project, st, a.give, `${actor}.${D.handZone}`, { faceUp: true });
@@ -1161,7 +1194,7 @@ function duelApply(project, st, a, actor) {
     // (Not what they chose, even in the full log: a rival may be looking at the same screen.)
     log(st, actor, 'play', `${who} has decided which power to use when.`);
     const next = duelOrder(st).find((pid) => !H.plans[pid]);
-    if (next) duelTurnTo(project, st, next);
+    if (next) { if (next !== activePlayer(st).id) duelTurnTo(project, st, next); }
     else duelReveal(project, st);
   }
 }
@@ -1181,10 +1214,11 @@ function checkDuel(project, st, a, actor) {
     const r = st.pending && st.duel.results.at(-1);
     if (!r || r.winner) return 'There is nothing to vote on.';
     if (!duelVoters(st, r).length) return 'There is nobody to vote: turn over the secret situation.';
+    if (a.ballot && !duelVoters(st, r).some((p) => p.id === actor)) return 'The players who tied cannot vote.';
     return a.winner === 'share' || r.tied.includes(a.winner) ? null : 'Vote for one of the players who tied.';
   }
   if (st.pending) return 'Look at the result first, then press Next.';
-  if (actor !== activePlayer(st).id) return 'It is not your turn.';
+  if (!duelToDo(project, st, actor)) return 'You are ready: wait for the others.';
   const hand = duelHand(project, st, actor, false);
   const team = duelTeam(project, st, actor);
   if (st.duel.stage === 'build') {
@@ -4016,7 +4050,7 @@ export function describeAutomation(project) {
     const D = duelCfg(project);
     lines.push(`Each player builds a hero from their hand: one character, ${D.size} powers and a name. In each of ${D.battles} battles ${D.size} situations are turned up. Everyone sees them and every hero, and secretly decides which power meets which situation.`);
     lines.push(`Each situation needs one thing. A power scores its number on that scale (minus if it is at the other end), +${BONUS} if the situation is on its helps list, -${BONUS} if it is on its hinders list, and +${CHARACTER} if the character suits it.`);
-    lines.push(`Situations are revealed one at a time: the best score gets ${signed(D.best)} and the last gets ${signed(D.last)}. If players tie for best they argue and the others vote. With nobody to vote, the tied heroes face a secret situation with all their powers together. Once per game a player may swap a power in their hero before planning.`);
+    lines.push(`Situations are revealed one at a time: the best score wins ${signed(D.best)}. After the ${D.size} situations, whoever won the most gets ${signed(D.bonus)} more (everyone who is level gets it). If players tie for best they argue and the others vote. With nobody to vote, the tied heroes face a secret situation with all their powers together. Once per game a player may swap a power in their hero before planning.`);
   }
   if (A.style === 'tricks') {
     lines.push(`Trick-taking: on your turn, play one card from your hand to the ${zname(T.zone)}. When everyone has played, the trick is won by the highest card${T.wonZone ? ` and goes face down to the winner's "${zname(T.wonZone)}"` : ''}. The winner leads the next trick.`);

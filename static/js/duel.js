@@ -46,12 +46,10 @@ export function scoreOf(sit, powers, character) {
   return { total: parts.reduce((n, p) => n + p.value, 0), parts };
 }
 
-// The best and the last of a list of scores, as indexes. If everyone is level, nobody is last.
+// Who has the best of a list of scores, as indexes.
 export function placing(totals) {
   const hi = Math.max(...totals);
-  const lo = Math.min(...totals);
-  const at = (v) => totals.map((x, i) => (x === v ? i : -1)).filter((i) => i >= 0);
-  return { best: at(hi), last: hi === lo ? [] : at(lo) };
+  return totals.map((x, i) => (x === hi ? i : -1)).filter((i) => i >= 0);
 }
 
 export function orders(list) {
@@ -59,19 +57,16 @@ export function orders(list) {
   return list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest]));
 }
 
-// How many points each order of my cards is worth, on average, if every rival is
+// How many situations each order of my cards should win, on average, if every rival is
 // equally likely to send any of their cards. mine[card][situation] is a score;
 // rivals is a list of the same tables. -> [{ order: [card index], value }]
-export function rateOrders(mine, rivals, { best = 2, last = -1 } = {}) {
+export function rateOrders(mine, rivals) {
   const worth = mine.map((row) => row.map((x, q) => {
     let top = 1;
-    let bottom = 1;
     for (const r of rivals) {
-      const share = (f) => r.reduce((n, card) => n + (card[q] === x ? 0.5 : f(card[q]) ? 1 : 0), 0) / r.length;
-      top *= share((y) => y < x);
-      bottom *= share((y) => y > x);
+      top *= r.reduce((n, card) => n + (card[q] === x ? 0.5 : card[q] < x ? 1 : 0), 0) / r.length;
     }
-    return best * top + last * bottom;
+    return top;
   }));
   return orders(mine.map((_, i) => i)).map((order) => ({ order, value: order.reduce((n, k, q) => n + worth[k][q], 0) }));
 }

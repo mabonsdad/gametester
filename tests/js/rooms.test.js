@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { heroesProject } from '../../static/js/heroes.js';
 import { normalizeProject, werewolfProject } from '../../static/js/model.js';
-import { legalMoves } from '../../static/js/engine.js';
+import { duelSeen, duelTeam, duelToDo, isCharacter, legalMoves } from '../../static/js/engine.js';
 import { FileStore, getJSON, putJSON } from '../../backend/rooms/store.mjs';
 import * as rooms from '../../backend/rooms/rooms.mjs';
 import { handle } from '../../backend/rooms/http.mjs';
@@ -232,4 +233,69 @@ test('rooms: a person whose sets are raided is asked whether to give up a Defend
   assert.equal(vr.state.hand?.ward ?? null, null);
   assert.ok(vr.state.log.some((e) => /Ana did not answer in time/.test(e.text)));
   assert.equal(vr.state.zones['p1.night'].cards.length, 4, 'her other Defender: it costs her less than her Execution');
+});
+
+test('rooms: a super hero game for four people plays to the end, with nobody waiting for a turn', async () => {
+  const { ctx, store, tick } = await setup();
+  await putJSON(store, 'projects/p_test/project.json', { ...normalizeProject(heroesProject()), id: 'p_test' });
+  const made = await rooms.createRoom(ctx, { shareToken: TOKEN, name: 'A', seats: seats('human', 'open', 'open', 'open') });
+  const code = made.code;
+  const secrets = [made.secret];
+  for (const name of ['B', 'C', 'D']) {
+    const j = await rooms.join(ctx, code, { name });
+    await rooms.setReady(ctx, code, { secret: j.secret, ready: true });
+    secrets.push(j.secret);
+  }
+  const { game } = await rooms.start(ctx, code, { secret: made.secret });
+  const look = (secret) => rooms.view(ctx, code, { secret });
+  const send = (secret, action) => rooms.act(ctx, code, { secret, action });
+  const build = (v) => {
+    const hand = v.state.zones[`${v.pid}.hand`].cards;
+    const person = (u) => isCharacter(game.cards.find((c) => c.id === v.state.cards[u].defId));
+    return { type: 'build', character: hand.find(person), cards: hand.filter((u) => !person(u)).slice(0, 3), name: '' };
+  };
+  for (const s of [...secrets].reverse()) await send(s, build(await look(s))); // the last player first
+  await assert.rejects(send(secrets[0], { type: 'endGame' }), /not a move/);
+  for (let k = 0; k < 60; k++) {
+    tick(3000);
+    let v = await look(secrets[0]);
+    if (v.status === 'ended') break;
+    if (!v.state.pending) {
+      for (const s of [...secrets].reverse()) {
+        v = await look(s);
+        for (const [pid, x] of Object.entries(v.state.duel.plans)) assert.deepEqual(x, [], `${v.pid} cannot see what ${pid} decided`);
+        if (duelToDo(game, v.state, v.pid)) await send(s, { type: 'plan', order: [...duelTeam(game, v.state, v.pid)] });
+      }
+      continue;
+    }
+    const r = v.state.duel.results.at(-1);
+    const seen = duelSeen(v.state);
+    const voters = ['p1', 'p2', 'p3', 'p4'].filter((x) => !r.tied.includes(x));
+    if (!r.winner && voters.length) {
+      await assert.rejects(send(secrets[Number(r.tied[0][1]) - 1], { type: 'vote', winner: r.tied[0], seen }), /cannot vote/);
+      await assert.rejects(send(secrets[Number(r.tied[0][1]) - 1], { type: 'continue', seen }), /voting/);
+      for (const x of voters) v = await send(secrets[Number(x[1]) - 1], { type: 'vote', winner: r.tied[1], seen });
+      v = await send(secrets[Number(voters[0][1]) - 1], { type: 'vote', winner: r.tied[0], seen }); // too late: nothing happens
+      assert.equal(v.state.duel.results.at(-1).winner, r.tied[1]);
+    } else {
+      // Two people press Next: it only counts once.
+      const a = await send(secrets[3], { type: 'continue', seen });
+      const b = await send(secrets[1], { type: 'continue', seen });
+      assert.equal(duelSeen(b.state), duelSeen(a.state));
+    }
+  }
+  assert.equal((await look(secrets[0])).status, 'ended');
+});
+
+test('rooms: a super hero game goes on when everyone else has left a result on the table', async () => {
+  const { ctx, store, tick } = await setup();
+  await putJSON(store, 'projects/p_test/project.json', { ...normalizeProject(heroesProject()), id: 'p_test' });
+  const made = await rooms.createRoom(ctx, { shareToken: TOKEN, name: 'A', seats: seats('human', 'basic', 'basic') });
+  await rooms.start(ctx, made.code, { secret: made.secret });
+  tick(rooms.AWAY_MS + 5000);
+  const { value: room } = await getJSON(store, `rooms/${made.code}.json`);
+  assert.equal(room.state.duel.stage, 'build');
+  await rooms.leave(ctx, made.code, { secret: made.secret }).catch(() => {});
+  const { value: after } = await getJSON(store, `rooms/${made.code}.json`);
+  assert.equal(after.state.status, 'ended');
 });

@@ -29,9 +29,9 @@ Each situation needs **one** thing. Five situations need each end of each scale.
    joke as the reason.
 3. **Character:** +1 if the situation needs what the character is good for.
 
-Best score +2 points, last -1, everyone else 0. Players who tie for last all lose
-1; if everyone is level, nobody is last. The running total is the **Superhero
-Rankings**.
+The best score wins the situation: **1 point**. After a battle's three situations,
+whoever won the most gets **1 bonus point**; everyone who is level on the most gets
+it. The running total is the **Superhero Rankings**.
 
 **A tie for best** is argued out and the others vote. With nobody to vote (or no
 decision) the tied heroes face a **secret situation** with all three powers at
@@ -43,7 +43,13 @@ Everyone is dealt 2 characters (always good at different things) and 5 powers,
 and builds a hero: one character, three powers and a name. Then 3 battles of 3
 situations, and everybody plays in all of them. The situations and every hero are
 face up; each player secretly decides which power meets which situation; then they
-are revealed one at a time. Once per game a player may swap in a spare power.
+are revealed one at a time. Once per game a player may swap in a spare power
+("Swap in" beside it, or tap it in the hand) before planning.
+
+In an online room everyone builds and plans at the same time. Anyone may press Next
+on a result; only the voters can settle a tie, each on their own screen, and a tied
+vote goes to a secret situation. If everyone who could decide is away for two
+minutes, the game goes on without them.
 
 **The table does not add up the scores for you.** The cards show the scales and
 the pictures of the situations each power is good and bad at. Noticing that one
@@ -58,7 +64,7 @@ table and in the player view. The scoring reads the words on the cards, so
 editing a card in the card designer changes how it scores: keep the `+ 🌋
 Volcano: reason` lines (the name must match the situation's title), `Needs GOOD`
 on a situation, and the numbers called morality, style and aptitude. The points
-can be changed with `automation.duel` (`best`, `last`, `battles`).
+can be changed with `automation.duel` (`best`, `bonus`, `battles`).
 
 Copies made before these rules cannot be played; the app asks for a new copy.
 
@@ -67,12 +73,14 @@ Copies made before these rules cannot be played; the app asks for a new copy.
 `node tools/hero_balance.mjs` plays battles between random heroes. With everyone
 planning well:
 
-* a tie for best happens in 14% of situations with 2 players, 28% with 4 and 33%
+* a tie for best happens in 15% of situations with 2 players, 28% with 4 and 33%
   with 6;
-* one careful planner against three random players is best alone in 36% of
-  situations and last in 14%, so the choice matters;
-* all twelve characters are worth the same, to within 0.03 points per situation;
-* powers earn -0.04 to 0.44 points per situation (average 0.20).
+* the battle bonus goes to one player in 71% of battles with 3 players, 55% with 4
+  and 36% with 6. Otherwise three players won one situation each and all get it;
+* one careful planner against three random players earns 1.97 points a battle (a
+  random player among random players: 1.20), so the choice matters;
+* all twelve characters are worth the same;
+* powers win 17% to 34% of the situations they are sent to (average 25%).
 
 `--table` prints the lists below and `--json` prints the project for Import JSON.
 
@@ -80,9 +88,8 @@ planning well:
 
 * **Do people miss a 👍 or 👎?** A little is fun. If it feels unfair, highlight
   the picture when its situation is on the table.
-* **Does coming last change what people do?** In simulation it does not: playing
-  only to be best does as well as also avoiding last, even with a bigger penalty.
-  A bonus for never coming last in a battle is one idea, not built.
+* **Is the bonus worth having when three people share it?** With more players that
+  is most battles. It could go only to somebody who wins two or more.
 * **Do people bluff**, or does each power have one obvious place to go?
 * **Are there too many votes** with 5 or 6 players?
 
