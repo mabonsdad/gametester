@@ -30,7 +30,7 @@ export const STYLES = {
   free: 'Free-form: any card can go anywhere; players apply the rules',
   tricks: 'Trick-taking: play one card to a trick; highest wins (Whist, Hearts, Spades…)',
   shedding: 'Shedding: match the colour or value of the top card; first to empty their hand wins',
-  duel: 'Duels: secretly match your cards to situations, best and last score (Super, Probably)',
+  duel: 'Duels: secretly match your cards to situations, the best score wins (Super, Probably)',
   sets: 'Set collection: lay sets in front of you; a few actions per turn; best combination scores',
 };
 export const SETS_END = {

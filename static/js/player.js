@@ -10,7 +10,7 @@ import * as api from './api.js';
 import { isAI, randomBot } from './ai.js';
 import {
   activePlayer, announcementRules, apply, automation, canStack, cardDef, cardEffects, checkAction, clone, competitors, createGame,
-  describeAutomation, dropGroups, isAutomated, isDuel, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
+  describeAutomation, dropGroups, duelSeen, duelToDo, isAutomated, isDuel, isSets, lastTurnFor, isShedding, isTricks, isVisibleTo, legalMoves, player, playerPower, setsBreakdown, setsCfg, setsCompiled, spiritDef,
   shedColours, shedTop, teamOf, zoneTricks,
 } from './engine.js';
 import { SUITS, applyVariants, normalizeProject, uid, zoneDef } from './model.js';
@@ -24,7 +24,7 @@ import { scoreEntries } from './highscores.js';
 import { cardFacts, cardUnlockPage, factsSetArt, markTourSeen, setsTourPages, showTour, spiritUnlockPage, tourKey, tourSeen } from './tour.js';
 import { dropQueued, flushSaves, isOnline, keepForOffline, lastLink, parseLink, queueSave, registerOffline, rememberLink, watchFit } from './appshell.js';
 import { confetti } from './confetti.js';
-import { duelPanel } from './widgets/duelpanel.js';
+import { duelHandCard, duelPanel } from './widgets/duelpanel.js';
 import { closeTips, setTipsOn, showTips, spotlightOpen, tipsOn } from './tips.js';
 import { addOptions, canGuide, handSets, rigDeal, rigTake, smallerSet, stealSetup } from './guide.js';
 import { LANGUAGES, N_, detectLocale, list, locale, localizeProject, ordinal, renderMessage, setLocale, t, tn, tx } from './i18n.js';
@@ -99,7 +99,7 @@ const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) ||
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ } };
 const me = () => player(st, HUMAN);
 // (Not while a raid waits for its victim's answer: see askWard.)
-const myTurn = () => st.status === 'playing' && !st.pending && !st.hand?.ward && activePlayer(st).id === HUMAN;
+const myTurn = () => st.status === 'playing' && !st.pending && !st.hand?.ward && (st.duel ? duelToDo(game, st, HUMAN) : activePlayer(st).id === HUMAN);
 const isMate = (pid) => pid === HUMAN || (teamOf(st, HUMAN)?.players || []).includes(pid);
 // A card's name, as you know it (a face-down card you cannot see is not named).
 const cname = (u) => (st?.cards?.[u] && !isVisibleTo(game, st, u, HUMAN) ? t('face-down card') : cardDef(game, st, u)?.name || u);
@@ -1012,7 +1012,7 @@ let guessShown = false; // the last online move was drawn before the server answ
 // This seat's view with the move played, or null when the move would turn up
 // a card this seat cannot see yet (or the copy cannot play it).
 function guessMove(action) {
-  if (!st || action?.type === 'endTurn') return null;
+  if (!st || action?.type === 'endTurn' || isDuel(game)) return null; // (a duel move can turn up hidden cards and others' plans)
   try {
     const s2 = clone(st);
     apply(game, s2, { actor: HUMAN, ...action });
@@ -1531,6 +1531,8 @@ async function act(action) {
 
 function continuePlay() {
   if (!st.pending) return;
+  // Online the server moves on, for everyone.
+  if (room?.secret) return roomAct({ type: 'continue', seen: duelSeen(st) });
   const from = st.log.length;
   tele('continue', { after: st.pending.type });
   apply(game, st, { type: 'continue', actor: 'designer' });
@@ -1546,6 +1548,7 @@ function playCard(u) {
     const o = takeOptions(selMarket).find((x) => st.zones[x.to]?.defId === 'hand');
     if (o) return act(o.action);
   }
+  if (isDuel(game)) return duelHandCard(game, st, u, { me: HUMAN, act });
   const lm = legalMoves(game, st, HUMAN);
   if (!lm) return freeFormMenu(u);
   if (lm.options) {
@@ -2181,7 +2184,7 @@ function topBar() {
 
 function opponent(p, winners) {
   const n = st.zones[`${p.id}.hand`]?.cards.length ?? 0;
-  const active = st.status === 'playing' && !st.pending && activePlayer(st).id === p.id;
+  const active = st.duel ? duelToDo(game, st, p.id) : st.status === 'playing' && !st.pending && activePlayer(st).id === p.id;
   const team = teamOf(st, p.id);
   const partner = team && isMate(p.id);
   const chips = [];
@@ -2751,7 +2754,7 @@ function statusLine() {
   if (isShedding(game) && H) bits.push(h('span', { class: 'muted' }, st.dir === 1 ? `⟳ ${t('play goes clockwise')}` : `⟲ ${t('play is reversed')}`));
   if (st.status === 'playing' && !st.pending) {
     const a = activePlayer(st);
-    bits.unshift(h('span', { class: `pv-whose ${a.id === HUMAN ? 'me' : ''}` }, a.id === HUMAN ? t(theme.yourTurn) : thinking ? t('{who} is thinking…', { who: a.name }) : t("{who}'s turn", { who: a.name })));
+    bits.unshift(h('span', { class: `pv-whose ${a.id === HUMAN || myTurn() ? 'me' : ''}` }, a.id === HUMAN || myTurn() ? t(theme.yourTurn) : thinking ? t('{who} is thinking…', { who: a.name }) : t("{who}'s turn", { who: a.name })));
   }
   return h('div', { class: 'pv-status' }, bits);
 }
@@ -2763,7 +2766,7 @@ function tableArea() {
   const shared = st.zoneOrder.filter((z) => !st.zones[z].owner && !(noPile && z === S.discardZone));
   return h('section', { class: 'pv-table' },
     isSets(game) ? null : statusLine(),
-    isDuel(game) ? (st.status === 'playing' ? duelPanel(game, st, { me: myTurn() ? HUMAN : null, act, next: continuePlay }) : null) : h('div', { class: 'pv-zones' }, shared.map(zoneView)),
+    isDuel(game) ? (st.status === 'playing' ? duelPanel(game, st, { me: myTurn() ? HUMAN : null, act, next: continuePlay, self: room?.secret ? HUMAN : null }) : null) : h('div', { class: 'pv-zones' }, shared.map(zoneView)),
     pauseBanner());
 }
 
@@ -2943,7 +2946,7 @@ function handCard(u, lm, sets) {
   } else if (myTurn()) {
     el.classList.add('ok');
   }
-  if (myTurn()) {
+  if (myTurn() || isDuel(game)) {
     el.addEventListener('click', () => playCard(u));
     if (sets && lm?.options && (!lm.discarding || coverDiscard(lm)) && !lm.cards[u]) {
       el.classList.add('pv-draggable');

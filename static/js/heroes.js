@@ -281,15 +281,15 @@ export function heroesProject() {
       + '- Is the situation next to 👍 on your power? Add 2. Next to 👎? Take away 2.\n'
       + '- Does the situation need what your character is good for? Add 1.\n'
       + 'Read the cards carefully: it is easy to miss a 👍 or a 👎 until it is too late.\n\n'
-      + 'BEST AND LAST\n'
-      + 'The best score gets 2 points. The last loses 1 point. Everyone else is safe. If players tie for last, they all lose 1. If everyone has the same score, nobody is last.\n\n'
+      + 'POINTS\n'
+      + 'The best score in each situation wins 1 point. After the three situations, whoever won the most gets 1 bonus point. If several players are level on the most, they all get the bonus.\n\n'
       + 'A TIE FOR BEST? ARGUE!\n'
       + 'The tied players each have 30 seconds to say why their hero did better. The other players vote.\n\n'
       + 'NOBODY TO VOTE? A SECRET SITUATION\n'
       + 'If everyone tied, or the vote is tied, turn over one more situation that nobody has seen. The tied heroes face it with all three powers at once: add up everything. The best score wins. Still tied? Turn over another.',
     endGame: 'The game ends after 3 battles (9 situations).',
     scoring: 'The most points tops the Superhero Rankings. Ties are shared, with bad grace.',
-    aiHints: 'You cannot win everything: decide which situations to fight for and which power to throw away. Look at what every rival could send. If somebody is sure to win a situation, send just enough not to be last. Build a hero whose powers are good at different things.',
+    aiHints: 'You cannot win everything: decide which situations to fight for and which power to throw away. Look at what every rival could send. If somebody is sure to win a situation, send your worst power there. Winning two situations in a battle usually wins the bonus too. Build a hero whose powers are good at different things.',
   };
   p.automation.style = 'duel';
   p.automation.enforce = 'strict';

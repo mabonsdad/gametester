@@ -39,7 +39,7 @@ if (arg === '--json') {
 
   // plans: does each seat plan (true) or choose at random?
   const run = (n, plans, battles) => {
-    const o = { rounds: 0, tie: 0, lastTie: 0, best: 0, last: 0, power: P.map(() => [0, 0]), person: C.map(() => [0, 0]) };
+    const o = { rounds: 0, tie: 0, best: 0, points: 0, bonus: [0, 0, 0, 0, 0, 0, 0], power: P.map(() => [0, 0]), person: C.map(() => [0, 0]) };
     for (let g = 0; g < battles; g++) {
       const cards = pick(P.length, 3 * n);
       const sits = pick(S.length, 3);
@@ -51,29 +51,33 @@ if (arg === '--json') {
         const top = Math.max(...rated.map((r) => r.value));
         return rand.pick(rated.filter((r) => r.value >= top - 0.25)).order;
       });
+      const wins = Array(n).fill(0);
       for (let q = 0; q < 3; q++) {
         o.rounds++;
-        const { best, last } = placing(table.map((t, i) => t[order[i][q]][q]));
+        const best = placing(table.map((t, i) => t[order[i][q]][q]));
         if (best.length > 1) o.tie++;
-        if (last.length > 1) o.lastTie++;
         if (best.length === 1 && best[0] === 0) o.best++;
-        if (last.includes(0)) o.last++;
+        wins[rand.pick(best)]++; // (a tie: somebody wins the vote or the secret situation)
         for (let i = 0; i < n; i++) {
-          const pts = (best.includes(i) ? 2 / best.length : 0) - (last.includes(i) ? 1 : 0);
+          const pts = best.includes(i) ? 1 / best.length : 0;
           for (const e of [o.power[cards[3 * i + order[i][q]]], o.person[who[i]]]) { e[0] += pts; e[1]++; }
         }
       }
+      const most = placing(wins);
+      o.bonus[most.length]++;
+      o.points += wins[0] + (most.includes(0) ? 1 : 0);
     }
     return o;
   };
-  console.log('Players   tie for best   tie for last');
-  for (let n = 2; n <= 6; n++) { const o = run(n, () => true, N / 4); console.log(`${n}         ${pct(o.tie, o.rounds).padEnd(15)}${pct(o.lastTie, o.rounds)}`); }
+  console.log('Players   tie for best   battle bonus goes to 1 / 2 / 3 players');
+  for (let n = 2; n <= 6; n++) { const o = run(n, () => true, N / 4); console.log(`${n}         ${pct(o.tie, o.rounds).padEnd(15)}${[1, 2, 3].map((k) => pct(o.bonus[k], o.rounds / 3)).join(' / ')}`); }
   const one = run(4, (i) => i === 0, N / 2);
-  console.log(`\nOne planner against three random players: best alone ${pct(one.best, one.rounds)}, last ${pct(one.last, one.rounds)}`);
+  const level = run(4, () => false, N / 2);
+  console.log(`\nOne planner against three random players: best alone ${pct(one.best, one.rounds)}, ${(one.points / (one.rounds / 3)).toFixed(2)} points a battle (a random player: ${(level.points / (level.rounds / 3)).toFixed(2)})`);
   const all = run(4, () => true, N);
   const list = (defs, e) => defs.map((d, i) => [d, e[i][0] / e[i][1]]).sort((a, b) => b[1] - a[1]);
-  console.log('\nPoints per situation (4 players), by character');
+  console.log('\nSituations won, per situation played (4 players), by character');
   for (const [c, v] of list(CHARACTERS, all.person)) console.log(`${c.name.padEnd(24)}${NEEDS[c.need].name.padEnd(12)}${v.toFixed(2)}`);
-  console.log('\nPoints per situation (4 players), by power');
+  console.log('\nSituations won, per situation played (4 players), by power');
   for (const [p, v] of list(POWERS, all.power)) console.log(`${p.name.padEnd(24)}${SCALES.map((s) => at(p, s)).join(', ').padEnd(44)}${v.toFixed(2)}`);
 }

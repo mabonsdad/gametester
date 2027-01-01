@@ -66,10 +66,10 @@ test('A score: the one scale, then 👍 or 👎, then the character', () => {
   assert.equal(score(sit('cat'), [card('flight', 3, 0, 0), card('laser-eyes', -2, 0, 0), card('sticky-hands', 1, 0, 0)], person('heart-of-gold')), 2 + 2 - 2 + 2 + 1);
 });
 
-test('Best and last, and orders rated against what everyone may send', () => {
-  assert.deepEqual(placing([5, 3, 3, 0]), { best: [0], last: [3] });
-  assert.deepEqual(placing([1, 4, 4, 1]), { best: [1, 2], last: [0, 3] });
-  assert.deepEqual(placing([2, 2]), { best: [0, 1], last: [] });
+test('The best, and orders rated against what everyone may send', () => {
+  assert.deepEqual(placing([5, 3, 3, 0]), [0]);
+  assert.deepEqual(placing([1, 4, 4, 1]), [1, 2]);
+  assert.deepEqual(placing([2, 2]), [0, 1]);
   assert.equal(orders([1, 2, 3]).length, 6);
   const mine = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
   const rated = rateOrders(mine, [[[1, 1, 1], [2, 2, 2], [3, 3, 3]]]);
@@ -97,6 +97,7 @@ test('The two characters you choose from are good at different things', () => {
     const all = st.players.map((x) => cards(st, `${x.id}.hand`).filter((u) => defOf(p, st, u).tags.includes('character')));
     for (const two of all) assert.equal(new Set(two.map((u) => needOf(defOf(p, st, u)).id)).size, 2);
     assert.equal(new Set([...all.flat(), ...cards(st, 'characters')]).size, CHARACTERS.length);
+    for (const z of Object.values(st.zones)) for (const u of z.cards) assert.equal(st.cards[u].zone, z.id, 'every card knows where it is');
   }
 });
 
@@ -120,7 +121,7 @@ test('Plans stay secret until everyone is ready; situations are revealed one at 
   const [r] = st.duel.results;
   assert.deepEqual(r.entries.map((e) => e.pid), ['p1', 'p2', 'p3']);
   assert.equal(r.entries[0].card, order[0]);
-  for (const x of st.players) assert.equal(x.counters.score, (r.winner === x.id ? 2 : 0) - (r.last.includes(x.id) ? 1 : 0));
+  for (const x of st.players) assert.equal(x.counters.score, r.winner === x.id ? 1 : 0);
 });
 
 test('One swap per game, before planning', () => {
@@ -141,13 +142,13 @@ test('A tie for best goes to a vote, or to a secret situation if nobody decides'
     // Make it a tie.
     for (const x of st.players) x.counters.score = 0;
     const [res] = st.duel.results;
-    Object.assign(res, { winner: null, tied: ['p1', 'p2'], last: [], showdown: undefined });
+    Object.assign(res, { winner: null, tied: ['p1', 'p2'], showdown: undefined });
     const scores = () => st.players.map((x) => x.counters.score);
     if (how === 'p2' || how === 'share') {
       assert.throws(() => apply(p, st, { type: 'vote', winner: 'p3', actor: 'p3' }), /who tied/);
       apply(p, st, { type: 'vote', winner: how, actor: 'p3' });
       assert.throws(() => apply(p, st, { type: 'vote', winner: how, actor: 'p3' }), /nothing to vote/);
-      assert.deepEqual(scores(), how === 'p2' ? [0, 2, 0] : [2, 2, 0]);
+      assert.deepEqual(scores(), how === 'p2' ? [0, 1, 0] : [1, 1, 0]);
     } else {
       if (how === 'duo') assert.throws(() => apply(p, st, { type: 'vote', winner: 'p1', actor: 'p1' }), /nobody to vote/);
       const secret = cards(st, 'situations').at(-1);
@@ -158,7 +159,7 @@ test('A tie for best goes to a vote, or to a secret situation if nobody decides'
       const want = ['p1', 'p2'].map((id) => scoreOf(defOf(p, st, last.sit), cards(st, `${id}.hero`).map((u) => defOf(p, st, u)), defOf(p, st, cards(st, `${id}.character`)[0])).total);
       assert.deepEqual(last.entries.map((e) => e.total), want);
       assert.equal(res.winner, want[0] > want[1] ? 'p1' : 'p2');
-      assert.equal(scores().reduce((a, b) => a + b), 2);
+      assert.equal(scores().reduce((a, b) => a + b), 1);
     }
     next(p, st);
     assert.equal(st.duel.results.length, 2, 'on to the next situation');
@@ -198,4 +199,35 @@ test('A copy made with the older rules says so', () => {
   for (const c of p.cards) if (c.tags.includes('heroic') || c.tags.includes('mundane')) c.rules = '✨ Showy (most Style)';
   p.cards = p.cards.filter((c) => !c.tags.includes('character'));
   assert.throws(() => createGame(p, { players: [{ name: 'A', controller: 'human' }, { name: 'B', controller: 'human' }], seed: 1 }), /older rules/);
+});
+
+test('The most wins in a battle earn a bonus, shared by everyone who is level', () => {
+  for (const [winners, want] of [[['p1', 'p1', 'p2'], [3, 1, 0]], [['p1', 'p2', 'p3'], [2, 2, 2]], [['share', 'p2', 'p3'], [1, 3, 1]], [['p3', 'p3', 'p3'], [0, 0, 4]]]) {
+    const [p, st] = game(3);
+    buildAll(p, st);
+    planAll(p, st);
+    for (const x of st.players) x.counters.score = 0;
+    for (const [i, winner] of winners.entries()) {
+      // Force the outcome: a tie that the table settles.
+      const before = st.players.map((x) => x.counters.score);
+      const r = st.duel.results[i];
+      if (r.winner) { st.players.forEach((x) => { x.counters.score = before[x.seat] - (r.winner === x.id && i ? 1 : 0); }); }
+      if (r.bonus) { for (const id of r.bonus) st.players.find((x) => x.id === id).counters.score -= 1; delete r.bonus; }
+      Object.assign(r, { winner: null, tied: winner === 'share' ? ['p1', 'p2'] : [winner, winner === 'p1' ? 'p2' : 'p1'] });
+      apply(p, st, { type: 'vote', winner, actor: 'p1' });
+      if (i < 2) next(p, st);
+    }
+    assert.deepEqual(st.players.map((x) => x.counters.score), want, winners.join());
+    assert.equal(st.duel.results[2].bonus.length, want.filter((x) => x === Math.max(...want)).length);
+  }
+});
+
+test('Nobody waits for a turn to build or plan', () => {
+  const [p, st] = game(4);
+  for (const id of ['p3', 'p1', 'p4']) apply(p, st, buildAction(p, st, id));
+  assert.match(checkAction(p, st, buildAction(p, st, 'p3')) || '', /ready/);
+  assert.equal(activePlayer(st).id, 'p2');
+  apply(p, st, buildAction(p, st, 'p2'));
+  for (const id of ['p4', 'p2', 'p3', 'p1']) apply(p, st, { type: 'plan', order: cards(st, `${id}.hero`), actor: id });
+  assert.equal(st.duel.results.length, 1);
 });

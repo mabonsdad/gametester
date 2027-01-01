@@ -11,7 +11,7 @@
 // Lifecycle: waiting (seats fill up) -> playing -> ended, or closed.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
-  activePlayer, apply, checkAction, clone, createGame, isSets, isVisibleTo, legalMoves, setsBotTurn, setsCfg,
+  activePlayer, apply, checkAction, clone, createGame, duelSeen, duelToDo, duelVoters, isDuel, isSets, isVisibleTo, legalMoves, setsBotTurn, setsCfg,
 } from '../../static/js/engine.js';
 import { applyVariants, normalizeProject } from '../../static/js/model.js';
 import { withoutCards } from '../../static/js/progress.js';
@@ -154,6 +154,8 @@ export function seatView(project, st, pid) {
     v.cards[a || u] = a ? { uid: a, defId: null, zone: c.zone, faceUp: false } : clone(c);
   }
   for (const k of ['zones', 'stacks', 'autoSets', 'made', 'spent', 'hand', 'lastTrick', 'lastHand', 'pending', 'catchable', 'announce']) if (k in v) v[k] = swap(v[k]);
+  // What the others have decided in secret stays secret (but not that they have).
+  if (v.duel) v.duel.plans = Object.fromEntries(Object.entries(v.duel.plans).map(([p, x]) => [p, p === pid ? x : []]));
   // (Others are told the public message only: msg holds the full one, card names and all.)
   v.log = st.log.map((e) => (e.actor === pid ? swap(e) : { ...e, text: e.publicText ?? e.text, msg: e.publicMsg, publicMsg: undefined, data: undefined }));
   return v;
@@ -170,7 +172,7 @@ function viewFor(room, i, { withGame = false, now = Date.now() } = {}) {
     out.state = seatView(game, room.state, pid);
     const ward = room.state.hand?.ward;
     // While a raid waits for its victim's answer, only the victim has moves.
-    const mine = room.state.status === 'playing' && (ward ? ward.victim === pid : activePlayer(room.state).id === pid);
+    const mine = room.state.status === 'playing' && (ward ? ward.victim === pid : isDuel(game) ? duelToDo(game, room.state, pid) : activePlayer(room.state).id === pid);
     out.legal = mine ? legalMoves(game, room.state, pid) : null;
     if (ward && room.wardSince) out.wardEnds = room.wardSince + WARD_MS;
     if (withGame) out.game = game;
@@ -203,6 +205,14 @@ function runBots(ctx, room) {
       continue;
     }
     room.wardSince = null;
+    // A duel's result waits for somebody to press Next (or to vote). If everyone
+    // who could is away, the game goes on without them.
+    if (isDuel(game) && st.pending) {
+      if (duelDeciders(st).some((p) => { const s = room.seats[room.seatOf[p.id]]; return !s.left && ctx.now() - (s.lastSeen || 0) <= AWAY_MS; })) return;
+      apply(game, st, { type: 'continue', actor: 'system' });
+      room.turnStarted = ctx.now();
+      continue;
+    }
     const p = activePlayer(st);
     const seat = room.seats[room.seatOf[p.id]];
     const human = p.controller === 'human';
@@ -219,10 +229,18 @@ function runBots(ctx, room) {
       if (st.status !== 'playing' || activePlayer(st).id !== p.id || st.turn.number !== turn) break;
     }
     if (st.hand?.ward) continue; // (answered above, or waited for)
+    if (isDuel(game) && st.pending) { room.turnStarted = ctx.now(); continue; } // (everyone has decided: the result is shown)
     if (st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turn) finishTurn(game, st, p);
     if (st.turn.number !== turn) room.turnStarted = ctx.now();
     if (st.status === 'playing' && activePlayer(st).id === p.id && st.turn.number === turn) return; // stuck: leave it for the next request
   }
+}
+
+// Who may move a duel game on from its result: the people who can vote on a tie, or anyone.
+function duelDeciders(st) {
+  const res = st.duel.results.at(-1);
+  const voters = res.winner ? [] : duelVoters(st, res);
+  return voters.length ? voters : st.players.filter((p) => p.controller === 'human');
 }
 
 // The game as a session, like the player view's, for review in the test bench.
@@ -454,20 +472,29 @@ export async function view(ctx, code, { secret, since, withGame } = {}) {
 export async function act(ctx, code, { secret, action } = {}) {
   const out = await mutate(ctx, code, (room) => {
     const i = seatOf(room, secret);
+    if (room.status === 'ended' && ['continue', 'vote'].includes(action?.type) && isDuel(room.game)) return { write: false, result: viewFor(room, i, { now: ctx.now() }) }; // (someone else pressed Next first)
     if (room.status !== 'playing') throw new RoomError('The game is not being played', 409);
     const pid = room.pidOf[i];
     const st = room.state;
     if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new RoomError('Send a move');
     // (A raid's victim answers out of turn: whether to give up a Defender.)
     const answering = action.type === 'ward' && st.hand?.ward?.victim === pid;
-    if (activePlayer(st).id !== pid && !answering) throw new RoomError(st.hand?.ward ? 'Waiting for another player to decide' : 'It is not your turn', 409);
-    const full = { ...action, actor: pid };
+    // (In a duel game everyone builds and plans at the same time, and votes.)
+    const duel = isDuel(room.game);
+    if (duel && !['build', 'swap', 'plan', 'vote', 'continue'].includes(action.type)) throw new RoomError('That is not a move in this game', 422);
+    if (duel && ['continue', 'vote'].includes(action.type)) {
+      // The others have settled it already (this was sent for an older result): show where the game is now.
+      if (!st.pending || action.seen !== duelSeen(st)) return { write: false, result: viewFor(room, i, { now: ctx.now() }) };
+      if (action.type === 'continue' && !duelDeciders(st).some((p) => p.id === pid)) throw new RoomError('The others are voting', 409);
+    }
+    if (!duel && activePlayer(st).id !== pid && !answering) throw new RoomError(st.hand?.ward ? 'Waiting for another player to decide' : 'It is not your turn', 409);
+    const full = { ...action, actor: pid, ...(duel && action.type === 'vote' ? { ballot: true } : {}) };
     const why = checkAction(room.game, st, full);
     if (why) throw new RoomError(why, 422);
     const turn = st.turn.number;
     apply(room.game, st, full);
     room.seats[i].lastSeen = ctx.now();
-    if (st.turn.number !== turn) room.turnStarted = ctx.now();
+    if (st.turn.number !== turn || duel) room.turnStarted = ctx.now();
     runBots(ctx, room);
     if (st.status === 'ended') room.status = 'ended';
     return { write: true, result: (r) => viewFor(r, i, { now: ctx.now() }) };
