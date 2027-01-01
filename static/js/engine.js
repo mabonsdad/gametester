@@ -4049,7 +4049,7 @@ export function describeAutomation(project) {
   if (A.style === 'duel') {
     const D = duelCfg(project);
     lines.push(`Each player builds a hero from their hand: one character, ${D.size} powers and a name. In each of ${D.battles} battles ${D.size} situations are turned up. Everyone sees them and every hero, and secretly decides which power meets which situation.`);
-    lines.push(`Each situation needs one thing. A power scores its number on that scale (minus if it is at the other end), +${BONUS} if the situation is on its helps list, -${BONUS} if it is on its hinders list, and +${CHARACTER} if the character suits it.`);
+    lines.push(`Each situation needs one thing. A power scores its number for that (0 if it does not have it), +${BONUS} if the situation is on the power's or the character's helps list, -${BONUS} if it is on a hinders list, and +${CHARACTER} if the character suits it.`);
     lines.push(`Situations are revealed one at a time: the best score wins ${signed(D.best)}. After the ${D.size} situations, whoever won the most gets ${signed(D.bonus)} more (everyone who is level gets it). If players tie for best they argue and the others vote. With nobody to vote, the tied heroes face a secret situation with all their powers together. Once per game a player may swap a power in their hero before planning.`);
   }
   if (A.style === 'tricks') {

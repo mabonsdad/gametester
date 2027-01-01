@@ -4,10 +4,11 @@
 // Everything is read from the cards, so a designer can change a card in the
 // editor and the judging follows:
 //   * a situation needs one thing: "Needs GOOD 😇" (one end of a scale below);
-//   * a power sits on each scale (its numbers, -3 to 3) and lists what it is made
-//     for and what it is bad at, one per line: "+ 🌋 Volcano: why it helps" or
+//   * a power has a number for one end of each scale (1 to 4, negative for the low
+//     end) and lists what it is made for and what it is bad at, one per line: "+ 🌋 Volcano: why it helps" or
 //     "- 🐈 Cat up a tree: why it hinders" (the name is the situation's title);
-//   * a character suits one end of a scale: "+1 when a situation needs CLEVER 🧠".
+//   * a character suits one end of a scale: "+1 when a situation needs CLEVER 🧠",
+//     and has its own list of situations.
 //
 // Pure functions: the flow of the game (choosing, revealing, voting) is in engine.js.
 
@@ -18,6 +19,9 @@ export const SCALES = [
 ];
 // The six things a situation can need: id -> { id, name, icon, stat, sign }.
 export const NEEDS = Object.fromEntries(SCALES.flatMap((s) => [{ ...s.low, stat: s.stat, sign: -1 }, { ...s.high, stat: s.stat, sign: 1 }]).map((n) => [n.id, n]));
+
+// What a power is good for: [{ name, icon, value }], at most one for each scale.
+export const traits = (stats) => SCALES.map((s) => { const v = Number(stats?.[s.stat]) || 0; return v ? { ...(v > 0 ? s.high : s.low), value: Math.abs(v) } : null; }).filter(Boolean);
 
 export const BONUS = 2; // for a situation on the card's own lists
 export const CHARACTER = 1; // for a character that suits the situation
@@ -38,9 +42,9 @@ export const pointsFor = (card, sit) => prosCons(card?.rules).filter((p) => p.na
 export function scoreOf(sit, powers, character) {
   const need = needOf(sit);
   const parts = [];
-  if (need) parts.push({ kind: 'fit', name: need.name, value: need.sign * powers.reduce((n, p) => n + (Number(p?.stats?.[need.stat]) || 0), 0) || 0 });
-  for (const card of powers) {
-    for (const p of pointsFor(card, sit)) parts.push({ kind: p.mark === '+' ? 'help' : 'hinder', name: card.name, value: p.mark === '+' ? BONUS : -BONUS, why: p.why });
+  if (need) parts.push({ kind: 'fit', name: need.name, value: powers.reduce((n, p) => n + Math.max(0, need.sign * (Number(p?.stats?.[need.stat]) || 0)), 0) });
+  for (const card of [...powers, character]) {
+    for (const p of pointsFor(card, sit)) parts.push({ kind: p.mark === '+' ? 'help' : 'hinder', name: card.name, icon: card.icon, value: p.mark === '+' ? BONUS : -BONUS, why: p.why });
   }
   if (need && needOf(character) === need) parts.push({ kind: 'character', name: character.name, value: CHARACTER });
   return { total: parts.reduce((n, p) => n + p.value, 0), parts };

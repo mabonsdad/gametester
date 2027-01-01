@@ -9,7 +9,7 @@ import {
   activePlayer, announcementRules, announcementsDue, apply, automation, cardDef, cardEffects, clone, describeAutomation, duelBotOrder, duelCfg, duelCharacter, duelSituations, duelTeam, isCharacter, isDuel, isSets, isShedding, isTricks,
   isVisibleTo, legalMoves, player, playerPower, resolveZone, setsBotTurn, setsBreakdown, setsCfg, shedTop, teamOf,
 } from './engine.js';
-import { SCALES } from './duel.js';
+import { traits } from './duel.js';
 import { zoneDef } from './model.js';
 
 export const CONTROLLERS = {
@@ -204,7 +204,7 @@ export function buildUserPrompt(project, st, pid) {
   if (isDuel(project) && st.duel) {
     const list = (zid) => (st.zones[zid]?.cards || []).map(nm).join(', ') || 'none';
     const D = duelCfg(project);
-    const nums = (u) => SCALES.map((x) => { const v = Number(cardDef(project, st, u).stats?.[x.stat]) || 0; return v ? `${(v > 0 ? x.high : x.low).name} ${Math.abs(v)}` : `${x.name} 0`; }).join(', ');
+    const nums = (u) => traits(cardDef(project, st, u).stats).map((x) => `${x.name} ${x.value}`).join(', ');
     const powers = (uids) => uids.map((u) => `${nm(u)} [${nums(u)}]`).join('; ');
     if (st.duel.stage === 'build') {
       const hand = st.zones[`${pid}.${D.handZone}`].cards;
@@ -213,7 +213,7 @@ export function buildUserPrompt(project, st, pid) {
     } else {
       trickInfo = `
 Battle ${st.duel.battle} of ${D.battles}. The situations, in order: ${duelSituations(project, st).map((u) => `${nm(u)} [${cardDef(project, st, u).rules}]`).join('; ')}.
-Every hero (the cards also list the situations each power is good and bad at):
+Every hero (the cards also list the situations each power and character is good and bad at):
 ${st.players.map((p) => `- ${p.id === pid ? 'You' : p.name}: ${nm(duelCharacter(project, st, p.id))}; ${powers(duelTeam(project, st, p.id))}`).join('\n')}
 In your hand: ${list(`${pid}.${D.handZone}`)}${st.duel.swapped[pid] ? ' (you have used your swap)' : ' (you may swap one in, once per game)'}.
 The others choose their order in secret too.

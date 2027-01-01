@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHARACTERS, POWERS, SITUATIONS, characterCard, heroesProject, powerCard, situationCard } from '../../static/js/heroes.js';
-import { NEEDS, SCALES, needOf, orders, placing, prosCons, rateOrders, scoreOf } from '../../static/js/duel.js';
+import { NEEDS, needOf, orders, placing, prosCons, rateOrders, scoreOf, traits } from '../../static/js/duel.js';
 import { activePlayer, apply, checkAction, createGame, duelSituations } from '../../static/js/engine.js';
 import { buildPrompt } from '../../static/js/ai.js';
 import { finishTurn, takeAiTurn } from '../../static/js/turns.js';
@@ -28,17 +28,39 @@ const buildAll = (p, st) => { for (const x of st.players) apply(p, st, buildActi
 const plan = (p, st) => { const id = activePlayer(st).id; apply(p, st, { type: 'plan', order: cards(st, `${id}.hero`), actor: id }); };
 const planAll = (p, st) => { while (!st.pending) plan(p, st); };
 
-test('Every power sits on three scales and has three different situations on each side', () => {
+const on = (c, mark) => prosCons(c.rules).filter((x) => x.mark === mark).map((x) => x.name);
+const names = SITUATIONS.map((s) => s.name);
+const times = (list) => names.map((n) => list.filter((x) => x === n).length);
+
+test('Every power has three numbers from 1 to 4, and two situations on each side, spread evenly', () => {
   assert.ok(POWERS.length >= 50);
   assert.equal(new Set(POWERS.map((p) => p.id)).size, POWERS.length);
-  const names = SITUATIONS.map((s) => s.name);
+  const total = {};
   for (const p of POWERS) {
-    for (const { stat } of SCALES) assert.ok(Number.isInteger(p[stat]) && Math.abs(p[stat]) <= 3, `${p.name} ${stat}`);
-    // Read back from the card's words, as the judging does.
-    const points = prosCons(powerCard(p).rules);
-    for (const mark of ['+', '-']) assert.equal(points.filter((x) => x.mark === mark && x.why && names.includes(x.name)).length, 3, `${p.name} ${mark}`);
-    assert.equal(new Set(points.map((x) => x.name)).size, 6, `${p.name}: nothing is on both lists`);
+    // Read back from the card, as the judging does.
+    const card = powerCard(p);
+    const list = traits(card.stats);
+    assert.equal(list.length, 3, p.name);
+    for (const x of list) { assert.ok(x.value >= 1 && x.value <= 4, `${p.name} ${x.name}`); total[x.id] = (total[x.id] || 0) + x.value; }
+    assert.equal(list.reduce((n, x) => n + x.value, 0), 7, `${p.name}: the numbers add up to 7`);
+    for (const mark of ['+', '-']) assert.equal(on(card, mark).filter((x) => names.includes(x)).length, 2, `${p.name} ${mark}`);
+    assert.equal(new Set([...on(card, '+'), ...on(card, '-')]).size, 4, `${p.name}: nothing is on both lists`);
   }
+  for (const [id, n] of Object.entries(total)) assert.ok(Math.abs(n - 350 / 6) < 3, `${id} is worth about as much as the others (${n})`);
+  for (const mark of ['+', '-']) for (const n of times(POWERS.flatMap((p) => on(powerCard(p), mark)))) assert.ok(n === 3 || n === 4, `each situation is on 3 or 4 powers (${mark}${n})`);
+});
+
+test('Every character helps in two situations and hinders in one, spread over all of them', () => {
+  const all = CHARACTERS.map(characterCard);
+  for (const c of all) {
+    assert.equal(on(c, '+').length, 2, c.name);
+    assert.equal(on(c, '-').length, 1, c.name);
+    for (const n of [...on(c, '+'), ...on(c, '-')]) assert.notEqual(needOf(situationCard(SITUATIONS.find((s) => s.name === n))).id, needOf(c).id, `${c.name}: ${n} is not one they are good at anyway`);
+  }
+  const plus = times(all.flatMap((c) => on(c, '+')));
+  const minus = times(all.flatMap((c) => on(c, '-')));
+  assert.ok(plus.every((n) => n <= 1) && minus.every((n) => n <= 1), 'no situation twice');
+  assert.ok(plus.every((n, i) => n + minus[i] >= 1), 'every situation is on a character');
 });
 
 test('Every situation needs one thing, each need equally often, and helps and hinders some powers', () => {
@@ -51,19 +73,19 @@ test('Every situation needs one thing, each need equally often, and helps and hi
   }
 });
 
-test('A score: the one scale, then 👍 or 👎, then the character', () => {
+test('A score: the one number, then 👍 or 👎, then the character', () => {
   const card = (id, morality, style, aptitude) => ({ ...power(id), stats: { morality, style, aptitude } });
   const score = (...a) => scoreOf(...a).total;
-  // The cat needs GOOD, and is on Flight's good list and on Laser Eyes' bad one.
-  assert.equal(score(sit('cat'), [card('flight', 3, 3, 0)], person('big-brain')), 5);
-  assert.equal(score(sit('cat'), [card('flight', 3, 3, 0)], person('heart-of-gold')), 6);
-  assert.equal(score(sit('cat'), [card('laser-eyes', -2, 2, -3)], person('heart-of-gold')), -3);
+  // The cat needs GOOD, and is on Sticky Hands' good list and on Pigeon Army's bad one.
+  assert.equal(score(sit('cat'), [card('sticky-hands', 3, 3, 0)], person('big-brain')), 5);
+  assert.equal(score(sit('cat'), [card('sticky-hands', 3, 3, 0)], person('heart-of-gold')), 6);
+  assert.equal(score(sit('cat'), [card('pigeon-army', -2, 2, -3)], person('big-brain')), -2, 'being evil does not count against it: 0, then 👎');
   // Being at the "low" end is worth just as much when that is what is needed.
   assert.equal(score(sit('train'), [card('flight', 3, 3, -3)]), 3);
-  const parts = scoreOf(sit('cat'), [card('flight', 3, 3, 0)], person('heart-of-gold')).parts;
+  const parts = scoreOf(sit('cat'), [card('sticky-hands', 3, 3, 0)], person('heart-of-gold')).parts;
   assert.deepEqual(parts.map((x) => [x.kind, x.value]), [['fit', 3], ['help', 2], ['character', 1]]);
   // A whole hero: every power's number and lists, and the character once.
-  assert.equal(score(sit('cat'), [card('flight', 3, 0, 0), card('laser-eyes', -2, 0, 0), card('sticky-hands', 1, 0, 0)], person('heart-of-gold')), 2 + 2 - 2 + 2 + 1);
+  assert.equal(score(sit('cat'), [card('sticky-hands', 3, 0, 0), card('pigeon-army', -2, 0, 0), card('x-ray-vision', 1, 0, 0)], person('heart-of-gold')), 3 + 1 + 2 - 2 + 1);
 });
 
 test('The best, and orders rated against what everyone may send', () => {
